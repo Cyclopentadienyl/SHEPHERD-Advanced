@@ -1394,7 +1394,7 @@ def _keys(notices: Iterable[Mapping[str, Any]]) -> str:
 
 def notice_block(notice: Any, *, consequence: Optional[str] = None, also: Iterable[Any] = (),
                  steps: Iterable[str] = (), go: bool = True, state: str = "", more: str = "",
-                 keep: str = "", describes: str = "") -> str:
+                 keep: str = "") -> str:
     """**The one notice** (a setting's state, said once per screen where it
     empties a region; the text brief's §1 and §10): one line, its status mark
     in a column of its own, the state (`summary`), what it means here
@@ -1420,11 +1420,9 @@ def notice_block(notice: Any, *, consequence: Optional[str] = None, also: Iterab
     notice's last line (R-DETAILS), never a second "Details ›" or one alone
     under it (the sweep's L7, C1; LOOK5); `keep`: what that region shows
     (`keep_as`), so its next drawing keeps that disclosure as the reader
-    left it. `describes`: the element ids of the controls
-    this notice dims where it is drawn in the same bar as them (R-WHY, the
-    cause said once there: no phrase beside them), space-separated
-    (``data-for``); the shell's head script points their
-    ``aria-describedby`` at it."""
+    left it. It names no control: a control it dims has its phrase after it
+    (R-WHY, `reason_phrase`), even in the bar the notice is drawn in
+    (checkpoint A's question 1, the owner's (b) of 2026-12-09)."""
     found = _as_notice(notice)
     if found is None:
         return ""
@@ -1444,8 +1442,6 @@ def notice_block(notice: Any, *, consequence: Optional[str] = None, also: Iterab
     also_keys = _keys(extra)
     if also_keys:
         keys += f' data-notice-also="{e(also_keys)}"'
-    if describes:
-        keys += f' data-for="{e(describes)}"'
     keys += _live(found)
     listed = "".join(f"<li>{literal_html(step)}</li>" for step in steps)
     ol = (f'<ol class="shep-nb-steps">{f"<li>{act}</li>" if act else ""}{listed}</ol>'
@@ -1667,13 +1663,12 @@ def reason_phrase(cause: Any, *, control: Optional[str] = None) -> str:
 
     `control`: the element id of the control it explains (``data-for``,
     several ids space-separated); the shell's head script sets that
-    control's ``aria-describedby`` to the phrase (`why_id`). **One cause
-    said in the same bar**: where the cause's own notice is drawn in the
-    same bar as the dimmed control (the bar's facts slot, the adjacent row of
-    the same component), no phrase is added; the notice names the controls
-    instead (`notice_block`'s ``describes``) and their ``aria-describedby``
-    points at it. Everywhere else a dimmed control has its phrase or a line
-    in its page's words (`need_words`) beside it. "" for no known cause."""
+    control's ``aria-describedby`` to the phrase (`why_id`). A dimmed control
+    has its phrase or a line in its page's words (`need_words`) after it, even
+    where the cause's own notice is drawn in the same bar (checkpoint A's
+    question 1, the owner's (b) of 2026-12-09: a notice elsewhere in the bar is
+    not next to the controls it would name); a cause shared by several
+    controls is said once, after them, naming each. "" for no known cause."""
     key = reason_key(cause)
     if key is None:
         return ""
@@ -1706,15 +1701,42 @@ RESULT_WORDS = {mode: f"{name} task" if mode in TASK_NAMES else name
                 for mode, name in MEASUREMENT_NAMES.items()}
 
 
+#: The ⓘ key of each described measurement's explanation (`mode_head_html`).
+MODE_HELP = {mode: f"measurement-{mode}" for mode in RESULT_WORDS}
+
+
+def _note_parts(mode: Optional[str]) -> Tuple[str, str]:
+    """A described measurement's governed note (`caveats.mode_note`) as its must-know sentence
+    (its first, words unchanged) and its explanation (the sentences after it, one a line, words
+    unchanged); ("", "") for a mode with no note."""
+    lead, rest = first_sentence(mode_note(mode))
+    return lead, "\n".join(_SENTENCE_END.split(rest)) if rest else ""
+
+
+#: **Each described measurement's ⓘ text** (checkpoint A's answers, the measurement note RV-M1,
+#: 2026-12-09): the note's explanation, never its must-know sentence (that is page text where the
+#: number is, `mode_head_html`, so no help text is drawn on the page). Every page that draws a
+#: measurement's label registers them (Models with Results, Test).
+MODE_HELP_TOPICS = {MODE_HELP[mode]: (f"{words} result", _note_parts(mode)[1])
+                    for mode, words in RESULT_WORDS.items() if _note_parts(mode)[1]}
+
+
 def mode_head_html(mode: Optional[str], tail: str = "") -> str:
-    """**A measurement's label and its caveat, on the page** (Models' Recorded results, Results'
-    table, Test's result): the mode's label (`caveats.mode_label`) with `tail`, bold, then, for a
-    described measurement, its governed note (`caveats.mode_note`) as page text after it, its
-    words unchanged. The note is a caveat, a lasting state that stays where its numbers are read
-    (the skill's §9a), never only behind an ⓘ (§7: a bubble explains, it does not warn), and no
-    help text repeats it (LR3b finish, review RV-M1: the note had gone into an ⓘ on every page)."""
-    note = mode_note(mode)
-    return f"<b>{e(mode_label(mode) + tail)}</b>" + (f" {e(note)}" if note else "")
+    """**A measurement's label and its caveat where its numbers are read** (Models' Recorded
+    results, Results' table, Test's result: this one renderer for the three): the mode's label
+    (`caveats.mode_label`) with `tail`, bold; then, for a described measurement, the one sentence
+    of its governed note that changes how its numbers read (its first, "uncalibrated"), visible
+    page text, words unchanged; and its explanation, the note's other sentences, one click away
+    behind the ⓘ after it (`MODE_HELP_TOPICS`). Checkpoint A's answers (2026-12-09): the
+    must-know sentence is shown, the explanation is behind ⓘ (the skill's §7: a bubble explains,
+    it never warns); LR3b's review RV-M1 had put the whole note on the page."""
+    lead, rest = _note_parts(mode)
+    head = f"<b>{e(mode_label(mode) + tail)}</b>"
+    if not lead:
+        return head
+    key = MODE_HELP.get(mode or "")
+    more = help_button(key, MODE_HELP_TOPICS[key][0]) if rest and key in MODE_HELP_TOPICS else ""
+    return f"{head} {e(lead)}{more}"
 
 
 def phrase_line(cause: Any, *, control: Optional[str] = None, lock: bool = False) -> str:
@@ -2110,7 +2132,9 @@ def measured_html(measured: Any, *, package: bool = False, row: bool = False) ->
 
     As a line (the default: Results' Result cell, under the result's name, a record's
     block): ``another_server``, the
-    plain line `MEASURED_ELSEWHERE` on one line (``shep-measured``), with `package` its
+    plain line `MEASURED_ELSEWHERE`, wrapping at its spaces where its box is narrower
+    (``shep-measured``; checkpoint A's answers, EXEMPT-1 (b), 2026-12-09: in Results' Result
+    cell it never widens the name column the frame pins), with `package` its
     package after one " · " ("Measured on another server · package demo-disease-20261202",
     "package" and the name one unit, `package_html`); ``here``, nothing; anything else, the grey line
     "○ Where measured: cannot be verified" (`WHERE_UNVERIFIED`): a missing read (None, a value
@@ -2136,7 +2160,7 @@ def measured_html(measured: Any, *, package: bool = False, row: bool = False) ->
     if where == "here":
         return ""
     if where == "another_server":
-        line = f'<span class="shep-nowrap">{e(MEASURED_ELSEWHERE)}</span>'
+        line = e(MEASURED_ELSEWHERE)
         if package and isinstance(name, str) and name:
             line += SEP + package_html(name)
         return f'<p class="shep-measured">{line}</p>'

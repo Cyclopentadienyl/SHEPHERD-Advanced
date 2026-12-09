@@ -2100,6 +2100,25 @@ shared rule or a page's item in LR4, never by a page override.
   LR1_FINDINGS with their reasons; none converted. **Left:** before/after readings at question 10's listed stops
   (checkpoint B's shots); the known lines question 2 takes out of the gate not enumerated (checkpoint B's run);
   `narrow-box`'s ten-glyph floor and the half-frame pin rule kept, for Codex.)*
+
+  *(2026-12-09, M as built: the owner's answers on the pilot pages. **Question 1 (b)**: the gate's relations read
+  words before a dimmed control as an `adjacency` line (its same-bar reading, `readBefore`, retired), so A6 and A3 are
+  gate lines until fixed, and the fix removes them: Training's facts-slot notice names no action
+  (`notice_block(describes=…)` deleted) and Start and Continue… have the cause's phrase once, after them, grouped
+  with them; Models' read-only Export has its own D8 phrase after it (Load's `also`/`also_described` deleted).
+  **RV-M1**: `renderers.mode_head_html`, the one renderer of Test, Models and Results, shows the note's must-know
+  sentence (its first) where the number is and the rest behind the ⓘ after it (`MODE_HELP_TOPICS`). **EXEMPT-1
+  (b)**: "Measured on another server" wraps at its spaces (`measured_html`'s `nowrap` deleted), so Results' name
+  column stays under half its frame and pinned in DejaVu Sans at the detail's 1280 × 720 width; EXEMPT-1 retired.
+  **Compare's heads (Codex's (ii))**: the shared frame's pass moves a sideways frame's header down inside the frame
+  to its region's top (`shell` `heads`, `--shep-tbl-head-y`), so every sideways table keeps its heads in view read
+  down, with no second vertical region; the header's room is its rows' scroll margin. **The model tree's place**
+  keeps (1) no control behind the header and (2) the located row whole, then the browser's nearest position; its
+  cut-line criteria and the walk test's cut-line cost deleted, the hold kept. **Training's run bar state test**
+  reads a relation (the state's first line box overlaps the facts' by more than half a line), not a 1 px
+  tolerance. Regressions fail at `9106553` and pass after (`evidence/lr4m/`). **Left, not verified:** the LR1 walk
+  at C1_compare and T1_results (DejaVu) on the real page; the stuck heads judged by the gate's focus and fold rules
+  on the real page; checkpoint B's shots.)*
 - **Pass condition:** for each page, LR1's gate zero under the conditions its change touches, its visual-review report
   delivered, its listed special cases gone, and no page override left for a rule a component holds.
 - **Not verified, at the end of the programme unless done:** whole pages and flows against every AA criterion (so no

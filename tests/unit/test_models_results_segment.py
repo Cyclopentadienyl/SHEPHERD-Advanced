@@ -1843,3 +1843,116 @@ def test_a_kg_link_prediction_table_shows_plain_names_four_decimals_and_units_on
     hostile = copy.deepcopy(kg)
     hostile["metrics"][0]["unit"] = HOSTILE
     assert HOSTILE not in rs.protocol_table_html("kg_link_prediction", [hostile], names=["h"])
+
+
+#: A Results table and a Compare of four results in one region whose frames are as wide as the
+#: Results frame in Models' detail at 1280 x 720 (444 px, LR3b's probe), in DejaVu Sans (EXEMPT-1's
+#: condition): the name column pinned and in view at the
+#: frame's far end, its "Measured on another server" inside its cell; Compare scrolled to its
+#: middle with each result's head in view over the rows read under it.
+_IDENTITY_JS = r"""
+const ENGINE = require('playwright')[process.env.SHEP_WALK_BROWSER || 'chromium'];
+(async () => {
+  const [css, js, body] = [process.argv[2], process.argv[3], process.argv[4]].map((p) => require('fs').readFileSync(p, 'utf8'));
+  const browser = await ENGINE.launch();
+  const page = await (await browser.newContext({ viewport: { width: 1280, height: 720 } })).newPage();
+  await page.setContent(`<!doctype html><html data-font="dejavu"><head><style>${css}</style></head><body style="margin: 0">${body}</body></html>`);
+  await page.addScriptTag({ content: js });
+  await page.evaluate(() => document.fonts.ready);
+  const settle = () => page.evaluate(() => new Promise((r) => setTimeout(() => requestAnimationFrame(() => requestAnimationFrame(r)), 150)));
+  await settle();
+  const box = (e) => { const b = e.getBoundingClientRect(); return { top: b.top, bottom: b.bottom, left: b.left, right: b.right }; };
+  const font = await page.evaluate(() => getComputedStyle(document.querySelector('#res td')).fontFamily);
+  // Results: the frame scrolled to its far end.
+  await page.evaluate(() => { const w = document.querySelector('#res .shep-tbl-wrap'); w.scrollLeft = w.scrollWidth; });
+  await settle();
+  const res = await page.evaluate(() => {
+    const b = (e) => { const r = e.getBoundingClientRect(); return { top: r.top, bottom: r.bottom, left: r.left, right: r.right }; };
+    const w = document.querySelector('#res .shep-tbl-wrap'), note = w.querySelector('.shep-measured');
+    const range = document.createRange(); range.selectNodeContents(note);
+    return { wide: w.scrollWidth > w.clientWidth + 1, pinned: w.hasAttribute('data-shep-tbl-pin'),
+             frame: b(w), cell: b(note.closest('td')),
+             words: [...range.getClientRects()].filter((q) => q.width > 1).map((q) => ({ left: q.left, right: q.right })) };
+  });
+  // Compare: its region scrolled until the frame's middle is at the region's top.
+  await page.evaluate(() => {
+    const rg = document.getElementById('rg'), w = document.querySelector('#cmp .shep-tbl-wrap');
+    const at = w.getBoundingClientRect();
+    rg.scrollTop += at.top + at.height / 2 - rg.getBoundingClientRect().top;
+  });
+  await settle();
+  const cmp = await page.evaluate(() => {
+    const b = (e) => { const r = e.getBoundingClientRect(); return { top: r.top, bottom: r.bottom, left: r.left, right: r.right }; };
+    const rg = document.getElementById('rg'), w = document.querySelector('#cmp .shep-tbl-wrap');
+    const view = rg.getBoundingClientRect();
+    const heads = [...w.querySelectorAll('thead th')].filter((th) => { const r = th.getBoundingClientRect(); return r.right > view.left && r.left < view.right; });
+    return { form: w.getAttribute('data-shep-tbl'), region: { top: view.top, bottom: view.bottom }, frame: b(w),
+             heads: heads.map((th) => { const r = th.getBoundingClientRect(), range = document.createRange();
+               range.selectNodeContents(th);
+               const words = [...range.getClientRects()].filter((q) => q.width > 1);
+               const hit = document.elementFromPoint(Math.min(r.right, view.right) - 4, (r.top + r.bottom) / 2);
+               return { text: th.textContent.trim().slice(0, 40), top: Math.min(...words.map((q) => q.top)),
+                        bottom: Math.max(...words.map((q) => q.bottom)), onTop: !!hit && th.contains(hit) }; }) };
+  });
+  console.log(JSON.stringify({ font, res, cmp }));
+  await browser.close();
+})();
+"""
+
+
+def test_results_rows_keep_their_name_and_compare_its_heads_in_a_browser(
+        world, monkeypatch, tmp_path):
+    """Checkpoint A's answers of 2026-12-09, in DejaVu Sans in frames as wide as Results' in
+    Models' detail at 1280 x 720 (the shared frame's pass and style sheet, the page's own):
+
+    - **EXEMPT-1 / X1, the owner's (b)**: "Measured on another server" wraps in its Result cell
+      and never widens the name column, so the frame pins the column (§2: under half the frame)
+      and a row scrolled to the frame's far end keeps its name in view, the note's words inside
+      the cell. With the line kept whole (`shep-nowrap`, LR3b) the cell took half the frame or
+      more there, the column was not pinned, and the rows lost their names sideways.
+    - **Codex's point (ii)**: a Compare of four results, wider than its frame, read down to its
+      middle keeps each result's head in view at the region's top, its words whole in the region's
+      view and drawn over the rows read under it; before, its heads had scrolled out of view with
+      the frame's top."""
+    from src.webui.components import models_page as mp
+    from src.webui.components import results_segment as rs
+    from src.webui.style import SHELL_CSS
+    from tests.fixtures.browser import node_with_playwright, run_node
+    from tests.unit.test_webui_shell import _page_shell_js
+
+    if node_with_playwright() is None:
+        pytest.skip("Node with Playwright is not installed")
+    state, _scope, _rows = _shown(_state(world, monkeypatch), protocol="disease")
+    row = next(row for row in _results(state) if row["protocol"] == "disease")
+    rows = [copy.deepcopy(row) for _ in range(4)]
+    for one in rows[:2]:
+        one["measured"] = "another_server"
+        one["imported"] = {"package": "demo-disease-20261202",
+                           "imported_at": "2026-12-02T08:10:00Z"}
+    names = [f"2026-10-1{i} 12:00 UTC · ee08b61{i}c2d4" for i in range(4)]
+    dejavu = ("html[data-font='dejavu'] .gradio-container, html[data-font='dejavu'] "
+              ".gradio-container * { font-family: 'DejaVu Sans', sans-serif !important; } "
+              ".gradio-container { font-size: 15px; }")
+    body = (f'<div class="gradio-container"><div id="{mp._PAGE[1:]}"><div id="rg" style="width: '
+            f'444px; height: 600px; overflow: auto"><div id="res">'
+            f'{rs.protocol_table_html("disease", rows, names=names)}</div><div id="cmp">'
+            f'{rs.compare_html(rows, False, names=names)}</div></div></div></div>')
+    css_path, js_path, body_path = tmp_path / "page.css", tmp_path / "head.js", tmp_path / "b.html"
+    css_path.write_text(SHELL_CSS + mp.PAGE_CSS + dejavu, encoding="utf-8")
+    js_path.write_text(_page_shell_js(), encoding="utf-8")
+    body_path.write_text(body, encoding="utf-8")
+    seen = run_node(_IDENTITY_JS, tmp_path, str(css_path), str(js_path), str(body_path))
+    assert "DejaVu Sans" in seen["font"], seen["font"]
+    res = seen["res"]
+    assert res["wide"], res                                   # the condition: a sideways frame
+    frame, cell = res["frame"], res["cell"]
+    assert res["pinned"] and frame["left"] <= cell["left"] and cell["right"] <= frame["right"], res
+    assert res["words"] and all(cell["left"] <= w["left"] and w["right"] <= cell["right"]
+                                for w in res["words"]), res
+    cmp = seen["cmp"]
+    assert cmp["form"] == "x" and cmp["frame"]["top"] < cmp["region"]["top"], cmp
+    assert cmp["heads"], cmp
+    for head in cmp["heads"]:
+        assert cmp["region"]["top"] <= head["top"] and head["bottom"] < cmp["region"]["bottom"], (
+            head, cmp["region"])
+        assert head["onTop"], head

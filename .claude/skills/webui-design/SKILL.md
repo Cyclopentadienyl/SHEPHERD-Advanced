@@ -127,7 +127,10 @@ that still carries a superseded rule is listed in the PLAN's §3.2.
   - **a table that fits its width** lies in its area's vertical region, its frame scrolling neither way, its header
     sticky to that region (the room under the header kept by the shared pass);
   - **a sideways table** has, by default, a frame with no height cap, which adds no vertical region, and a header
-    that is not sticky (stacked, every table takes this form: `style.py`'s stacked rules). Side by side, where its
+    the shared pass keeps in view as the table is read down: moved down inside its own frame to its region's top,
+    over the rows read under it, as a sticky header would be (`shell` `heads`; checkpoint A's answers, 2026-12-09:
+    Compare keeps each column's identity, not only every value within reach). Stacked, every table takes this
+    form (`style.py`'s stacked rules). Side by side, where its
     column headers must stay in view as it is read down, the frame is instead its area's one vertical region:
     nothing else in that area scrolls, what heads the table sits in the area's header row, and its header is sticky
     in the frame.
@@ -505,9 +508,11 @@ reason drawn once per screen.
 Beside each dimmed control stands either its cause's phrase, five words at most, a focusable link-styled button keyed
 to that source (`reason_phrase`: a notice's is brought into view with the focus on its link, a chip's or a help
 text's opens the help bubble at the phrase), or, for a cause of the page's own, one line in the page's words led by the need
-(`need_words`: "Choose a dataset to start.", "Load a model first."). Where the cause's own notice is drawn in the same
-bar as the controls it dims, nothing is added beside them: the notice names them (`notice_block(describes=…)`). The
-control's `aria-describedby` names its phrase or notice. Two causes are never one phrase, and the words never say
+(`need_words`: "Choose a dataset to start.", "Load a model first."). It follows the controls it explains, grouped
+with them, even where the cause's own notice is drawn in the same bar: a notice elsewhere in the bar is not next to
+the controls it would name (checkpoint A's question 1, the owner's (b) of 2026-12-09; D6's same-bar notice and
+`notice_block(describes=…)` are retired), and a cause shared by several controls is said once, after them, naming
+each. The control's `aria-describedby` names its phrase or line. Two causes are never one phrase, and the words never say
 "disabled", "see above", "see below" or "(see <place>)": the dimmed look says the control cannot be used.
 
 ## 9a. Toasts and the page's messages (LR-T; LR-S, the owner's supplement of 2026-12-07 agreed with Codex)

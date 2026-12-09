@@ -2279,7 +2279,7 @@ _SHELL_JS = r"""
       if (w.hasAttribute(PIN) !== pin) { w.toggleAttribute(PIN, pin); }
       setVar(w, PIN_W, pinW + 'px');
       var th = t.tHead ? t.tHead.querySelector('th') : null, stuck = false;
-      if (th) { var hs = getComputedStyle(th); stuck = hs.position === 'sticky' && hs.top !== 'auto'; }
+      if (th) { var hs = getComputedStyle(th); stuck = form === 'x' || (hs.position === 'sticky' && hs.top !== 'auto'); }
       setVar(w, HEAD_H, (stuck ? t.tHead.offsetHeight : 0) + 'px');
       var added = w.hasAttribute(TBL_STOP);
       var stop = sideways && (added || (!w.hasAttribute('tabindex') && !w.querySelector(FOCUS_STOP)));
@@ -2299,7 +2299,35 @@ _SHELL_JS = r"""
         w.removeAttribute('aria-label');
       }
     }
+    heads();
   }
+  // **A sideways frame keeps its heads in view as it is read down** (checkpoint A's answers,
+  // Codex's point (ii), 2026-12-09: Compare keeps each column's identity, not only every value
+  // within reach). Its header cannot stick to the region it is read down in (a sideways frame is
+  // its header's scrollport, `tables` above), so the pass moves the header down inside its own
+  // frame by as much as the frame's top lies above that region's top, never past the table's
+  // last row (HEAD_Y, `style.py`): the heads stay at the region's top, over the rows read under
+  // them, as a sticky header does; the header's room (HEAD_H) is a focused row's scroll margin.
+  var HEAD_Y = '--shep-tbl-head-y';
+  function heads() {
+    var all = document.querySelectorAll('.shep-tbl-wrap[' + TBL + '="x"]');
+    for (var i = 0; i < all.length; i++) {
+      var w = all[i], t = w.querySelector(':scope > table'), h = t ? t.tHead : null, y = 0;
+      if (h) {
+        var top = 0;
+        for (var p = w.parentElement; p && p !== document.body; p = p.parentElement) {
+          if (scrolls(getComputedStyle(p).overflowY) && p.scrollHeight > p.clientHeight + 1) {
+            top = p.getBoundingClientRect().top + p.clientTop;
+            break;
+          }
+        }
+        var room = t.offsetHeight - h.offsetHeight;
+        y = Math.max(0, Math.min(room, top - w.getBoundingClientRect().top - w.clientTop));
+      }
+      setVar(w, HEAD_Y, y + 'px');
+    }
+  }
+  document.addEventListener('scroll', heads, true);
   // **The compact navigation** (LR-S2 §2; LR2i; the module docstring): the same two tablists
   // presented as one control that names the area and the page shown, with the stage beside it,
   // and opens a list of every area and page (COMPACT_NAV), drawn while the header has no room for

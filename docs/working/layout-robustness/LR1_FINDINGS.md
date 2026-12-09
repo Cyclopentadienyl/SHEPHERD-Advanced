@@ -1774,3 +1774,16 @@ Built from `9106553`, commits `1cbbae6`, `e0c9274`, `aa529e2`, `82437d8` (eviden
   - Visual-review rules (they never fail a test): `row-top` and `row-control-top` (2 px), `centred`, `split-group`
     and `tab-lines` (8 and 4 px rows), `edge` (0.4 of the width), `row-height` (1.5 times).
 - **Not done:** before/after at question 10's listed stops (checkpoint B takes the shots); no screenshots taken.
+
+## LR4m: the owner's answers on the pilot pages (`wt/lr4m`, 2026-12-09)
+
+From `9106553`. Evidence in `evidence/lr4m/` (PROGRESS.md, logs). The gate lines this lane's pages had:
+
+| Line | Before | After |
+| --- | --- | --- |
+| A6, Training first use: Start and Continue…'s words come before them (the facts slot's notice) | `adjacency` at 1850 × 960, 1280 × 720, 1100 × 1050 (the gate's new reading; the old one passed it as `reason-place`) | none: the phrase after both, once |
+| A3, Models read-only: Export with its workspace…'s words are Load's, before it | `adjacency` at 1850 × 960 and 1280 × 720 | none: Export's own D8 phrase after it |
+| X1 / EXEMPT-1, Results in DejaVu Sans at 1280 × 720: rows nameless sideways | the name cell half its frame or more, unpinned | the note wraps; the column pinned (static page at the detail's width) |
+| Compare read down: the result heads scroll away with the frame's top | heads out of view at the frame's middle | heads at the region's top (static page, four results) |
+
+EXEMPT-1 is retired. Not rerun on the real page: the walk at T1_results and C1_compare; checkpoint B's run takes them.

@@ -1624,19 +1624,15 @@ LOOK_JS = r"""
       const k = regionOf(b), grp = b.closest('.shep-grp'), bar = outermost(b, '.shep-bar');
       const nearBy = reasons.filter((q) => ((grp && grp.contains(q)) || (bar && bar.contains(q)))
         || (regionOf(q) === k && besideOrUnder(q.getBoundingClientRect(), r)));
-      // R-WHY's same-bar rule, read from data: the cause's own notice drawn in the same bar names
-      // the controls it dims (``data-for``), and no phrase is added beside them.
-      const sameBar = bar ? [...bar.querySelectorAll('[data-notice][data-for], .shep-nb[data-for]')]
-        .filter((n) => visible(n) && (n.getAttribute('data-for') || '').split(/\s+/).includes(b.id)) : [];
       // dimmed: the words that describe it (``aria-describedby``) or stand beside it as its
       // reason never say "disabled" (SW-C11: the dimmed look says it; the words say its need).
       const described = (b.getAttribute('aria-describedby') || '').split(/\s+/).filter(Boolean)
         .map((id) => document.getElementById(id)).filter(Boolean);
-      const said11 = [...described, ...nearBy, ...sameBar].find((q) => /\bdisabled\b/i.test(q.textContent || ''));
+      const said11 = [...described, ...nearBy].find((q) => /\bdisabled\b/i.test(q.textContent || ''));
       if (said11) {
         out.dimmed.push(`${named(b)} "${say(b)}" said "disabled" by ${named(said11)} ("${clip(said11.textContent || '', 40)}")`);
       }
-      if (nearBy.length || sameBar.length) { continue; }
+      if (nearBy.length) { continue; }
       const region = typeof k === 'number' ? (k >= 0 ? panels[k] : null) : k;
       const said = !!region && [...region.querySelectorAll('[data-notice], [data-notice-rel]')].some((n) => visible(n) && drawn(n));
       if (said && !b.matches('.primary')) { continue; }
@@ -1888,8 +1884,9 @@ LOOK_JS = r"""
      in the stop's picture.
      - adjacency: each dimmed button (`dimmedOf`) has an ``aria-describedby`` naming words that
        exist, are drawn and say something; they come next in reading order (no other control
-       between them, but one described by the same words, a ⓘ or a Copy; just before it is
-       ``readBefore``, the same-bar notice's place, visual review); and they are seen with
+       between them, but one described by the same words, a ⓘ or a Copy; never before it:
+       the owner's answer 1 (b) of 2026-12-09, a phrase follows the controls it explains); and
+       they are seen with
        it when either is brought into view; a phrase (``shep-why``) points at a reason that is
        there (a notice drawn, a place to open, or a help text with words);
      - reach: a folded fact is one activation away: a closed disclosure's toggle is drawn and
@@ -2000,10 +1997,10 @@ LOOK_JS = r"""
     && !b.matches('.shep-i, .shep-copy, .shep-link, [role=tab]') && !underLayer(b)
     && b.getBoundingClientRect().width >= 2 && b.getBoundingClientRect().height >= 2);
   /* A dimmed control and its words, next in reading order: no control between them but one the
-     same words describe, a ⓘ, its cover or a Copy. The words may come just before it: R-WHY's
-     same-bar rule (the owner's D6) draws the cause's own notice in the bar's facts slot, before
-     the controls it names (``data-for``); where they stand is ``reason-place``'s (`relations`'
-     ``readBefore``), visual review. */
+     same words describe, a ⓘ, its cover or a Copy. Words before it are not next to it
+     (checkpoint A's question 1, the owner's (b) of 2026-12-09: D6's same-bar notice, drawn in
+     the bar's facts slot before the controls it named, is retired): `relations` reads that as an
+     ``adjacency`` line of its own. */
   const readOrder = (c, t) => {
     const others = (follows(c, t) ? controlsBetween(c, t) : controlsBetween(t, c)).filter((x) => x !== c
       && !x.matches('.shep-i, .shep-i-cover, .shep-copy')
@@ -2026,7 +2023,7 @@ LOOK_JS = r"""
   };
   const relations = async () => {
     const { tab } = shownPage(), scope = tab || document.body;
-    const out = { adjacency: [], readBefore: [], reach: [], nextStep: [], sideways: [], sidewaysRegion: [], nestX: [], hintOrder: [],
+    const out = { adjacency: [], reach: [], nextStep: [], sideways: [], sidewaysRegion: [], nestX: [], hintOrder: [],
                   targets: [], cueSides: [] };
     // adjacency
     for (const b of dimmedOf(scope)) {
@@ -2043,7 +2040,9 @@ LOOK_JS = r"""
       const t = words.find((w) => !readOrder(b, w)) || words[0];
       const order = readOrder(b, t);
       if (order) { out.adjacency.push(`${what} and its words ${named(t)} "${clip(t.innerText, 30)}": ${order}`); }
-      if (!follows(b, t)) { out.readBefore.push(`${what}: its words ${named(t)} "${clip(t.innerText, 30)}" come before it in reading order`); }
+      if (!follows(b, t)) {
+        out.adjacency.push(`${what}: its words ${named(t)} "${clip(t.innerText, 30)}" come before it in reading order, not after the controls they explain`);
+      }
       const seen = together(b, t);
       if (!seen.fromA || !seen.fromB) {
         out.adjacency.push(`${what} and its words ${named(t)} "${clip(t.innerText, 30)}" not seen together when `
@@ -4370,9 +4369,6 @@ def layout_findings(seen: list[dict[str, Any]], rules: tuple[str, ...] = LAYOUT_
         if "scroll-relation" in rules:
             for what in scroll_lines(stop):
                 found("scroll-relation", what)
-        if "reason-place" in rules:
-            for what in relations.get("readBefore", ()):
-                found("reason-place", what)
         if "unsafe-output" in rules:
             for what in stop["check"].get("unsafe") or ():
                 found("unsafe-output", what)

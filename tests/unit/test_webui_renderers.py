@@ -1819,7 +1819,7 @@ def test_a_dimmed_controls_words_never_say_disabled_or_see_above(monkeypatch):
     datasets = dsp.use_note_html({"rows": [{"name": "w", "trainable": False,
                                             "manifest": "absent"}]}, "w")
     lines = {"Training": training["facts"], "Training drawer": training["drawer_reason"],
-             "Training chosen": chosen["facts"], "Training locked": locked["phrase"],
+             "Training chosen": chosen["phrase"], "Training locked": locked["phrase"],
              "Fine-tune": finetune["reason"], "Test start": test_start,
              "Test run": tp.listing_why_html(first_use, {}),
              "Datasets": datasets, "phrase": r.phrase_line(ws, control="b")}
@@ -1834,8 +1834,8 @@ def test_a_dimmed_controls_words_never_say_disabled_or_see_above(monkeypatch):
             LOCK)
         assert marks == 1, (where, html)
     # A local cause is a sentence led by the need, never the control's name.
-    assert re.sub(r"<[^>]+>", "", chosen["facts"]).endswith("Choose a dataset to start.")
-    assert "Start" not in re.sub(r"<[^>]+>", "", chosen["facts"])
+    assert re.sub(r"<[^>]+>", "", chosen["phrase"]).endswith("Choose a dataset to start.")
+    assert "Start" not in re.sub(r"<[^>]+>", "", chosen["phrase"])
     # A keyed cause is its phrase, a link keyed to its one source.
     assert 'data-why="workspaces_root"' in lines["Test run"]
     assert 'data-why="d8"' in locked["phrase"] and 'data-for="shep-train-start' in locked["phrase"]
@@ -2453,23 +2453,24 @@ def test_every_notices_action_ends_with_its_targets_place_and_the_link_binds_it(
         assert "shep-unit" not in r._go({"action": action, "target": where}, True), (action, where)
 
 
-def test_a_notice_drawn_in_the_bar_of_the_controls_it_dims_names_them():
-    """R-WHY's same-bar rule (amendment 2; the L8 S1 check, S1C-10: no caller and no unit test,
-    only the walk's static page read it): where a cause's own notice is drawn in the same bar as
-    the controls it dims, no phrase is added beside them; the notice names them (``data-for``,
-    space-separated, escaped), the shell's head script points their ``aria-describedby`` at it.
-    Its key and its merged notices' keys stay, and a notice drawn elsewhere names no control."""
+def test_a_notice_names_no_control_and_its_phrase_follows_the_controls_it_dims():
+    """Checkpoint A's question 1, the owner's (b) of 2026-12-09: R-WHY's same-bar rule (a
+    notice drawn in the bar of the controls it dims named them, ``describes``, and no phrase
+    stood beside them) is retired: a phrase elsewhere in the bar is not next to every control it
+    names. The notice keeps its key and its merged notices' keys and names no control; the
+    controls it dims have its phrase after them, once for the controls it is for, naming each
+    (``data-for``, space-separated, escaped), keyed to the notice drawn."""
     ws, gpu, _registry = _notices()
-    both = r.notice_block(ws, also=(gpu,), describes="shep-train-start shep-train-continue")
+    both = r.notice_block(ws, also=(gpu,))
     head = both[:both.index(">") + 1]
     assert head == ('<div class="shep-nb shep-nb-neutral" data-notice="workspaces_root" '
-                    'data-notice-also="gpu_lock" data-for="shep-train-start shep-train-continue" '
-                    'role="status">'), head
-    assert both.count("data-for=") == 1 and "shep-why" not in both
-    assert "data-for" not in r.notice_block(ws, also=(gpu,))
-    hostile = r.notice_block(ws, describes='a" onclick="x')
+                    'data-notice-also="gpu_lock" role="status">'), head
+    assert "data-for" not in both and "shep-why" not in both
+    phrase = r.phrase_line(gpu, control="shep-train-start shep-train-continue")
+    assert 'data-for="shep-train-start shep-train-continue"' in phrase
+    assert 'data-why-notice="gpu_lock workspaces_root' in phrase
+    hostile = r.phrase_line(ws, control='a" onclick="x')
     assert 'data-for="a&quot; onclick=&quot;x"' in hostile and 'onclick="x"' not in hostile
-    # The phrase a control would otherwise carry is the notice's own cause: never both.
     assert r.reason_key(ws) == "workspaces_root"
 
 

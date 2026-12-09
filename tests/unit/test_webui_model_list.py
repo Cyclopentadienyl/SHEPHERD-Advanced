@@ -1366,9 +1366,10 @@ def _tree_standin(tmp_path, part):
 
 def test_a_row_chosen_where_it_stands_in_view_keeps_the_readers_scroll(tmp_path):
     """**CHOICE-JUMP-1** (the recheck of the LR fix, 2026-12-09): a row the operator chooses is
-    located again (`MODEL_LIST_JS`' ``|chosen``), and the tree's order (no control behind the
-    header, the row whole, no line of words cut by the header's edge, none behind it) placed it
-    even where it stood whole in view: the list moved 4 to 13 px under the reader's pointer, to
+    located again (`MODEL_LIST_JS`' ``|chosen``), and the tree's order (then: no control behind
+    the header, the row whole, no line of words cut by the header's edge, none behind it; since
+    checkpoint A's answers the first two, then the browser's nearest position) placed it even
+    where it stood whole in view: the list moved 4 to 13 px under the reader's pointer, to
     clear the header's edge of another row's words or fold, after the server's answer. On the
     stand-in tree (`_TREE_STANDIN_JS` ``choice``), in Chromium: chosen where it stands whole
     between the header's edge and the foot's room, whatever the reader's scroll leaves behind the

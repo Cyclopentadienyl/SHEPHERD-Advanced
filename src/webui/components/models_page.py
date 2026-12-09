@@ -951,7 +951,7 @@ def records_block_html(views: Sequence[Mapping[str, Any]], contest: Mapping[str,
             parts.append('<p class="shep-mp-p">Dataset of every record below: '
                          f'{r.dataset_origin_html(next(iter(origins)))}.</p>')
         for mode, group in _by_mode(views):
-            # The label and its caveat on the page (`renderers.mode_head_html`).
+            # The label, its must-know sentence and its ⓘ (`renderers.mode_head_html`).
             parts.append(f'<p class="shep-mp-p">{r.mode_head_html(mode, ".")}</p>')
             for view in group:
                 key = view.get("key")
@@ -1945,6 +1945,9 @@ def create_models_page(ctx: Any) -> None:
 
     ctx.help.topics(PAGE_HELP)
     ctx.help.topics(rs.SEGMENT_HELP)
+    # A measurement's explanation, behind the ⓘ after its must-know sentence (Recorded results,
+    # Results: `renderers.mode_head_html`).
+    ctx.help.topics(r.MODE_HELP_TOPICS)
     data_state = gr.State({"readonly": False, "listing_key": None, "versions": [], "ledgers": {},
                            "contest": {}, "usage": {}})
     #: True from "Reload with …" until the page reads its data after that Load.
@@ -2019,8 +2022,7 @@ def create_models_page(ctx: Any) -> None:
     with gr.Row(elem_classes=["shep-page", "shep-models"], equal_height=False):
         # The details' "Saved files" pick through the list's one selection.
         handle = ctx.create_model_list("research", head=head, tools=tools, foot=foot, body=body,
-                                       picks=lambda: [parts["detail_top"]], aside=aside,
-                                       also_described=(me.EXPORT_ID,))
+                                       picks=lambda: [parts["detail_top"]], aside=aside)
 
     control_inputs = [parts["order"], parts["task"]]
     page_outputs = [data_state, handle.view, parts["task"], parts["order"], parts["options"],
@@ -2490,10 +2492,11 @@ PAGE_CSS = f"""
 {_PAGE} .shep-rs-units + .shep-mp-p {{ margin-top: 16px; }}
 {_PAGE} .shep-rs-tbl td {{ overflow-wrap: break-word; vertical-align: top; }}
 /* A result's identity cell is as narrow as its widest unbreakable piece (its 12-hex fingerprint),
-   its time and fingerprint wrapping under its date (LR3b, EXEMPT-1): drawn one line wide it took
-   half its frame or more at 1280 x 720 in DejaVu Sans, so the frame could not pin it (the skill's
-   §2: under half) and a row scrolled sideways lost its name. A cell's 1px width asks the table for
-   its column's least width, which its content then sets. */
+   its time and fingerprint wrapping under its date (LR3b) and "Measured on another server" at its
+   spaces (checkpoint A's answers, EXEMPT-1 (b), 2026-12-09): drawn one line wide it took half its
+   frame or more at 1280 x 720 in DejaVu Sans, so the frame could not pin it (the skill's §2: under
+   half) and a row scrolled sideways lost its name. A cell's 1px width asks the table for its
+   column's least width, which its content then sets. */
 {_PAGE} .shep-rs-tbl td.shep-rs-name {{ width: 1px; }}
 {_PAGE} .shep-rs-unread td {{ overflow-wrap: anywhere; vertical-align: top; }}
 /* Compare's cells break at a value's spaces and before its tokens' own separators only (B72-C4;

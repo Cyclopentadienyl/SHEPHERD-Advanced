@@ -2089,7 +2089,7 @@ CHOOSE_A_MODEL = r.need_words("choose a model in the list first")
 
 def load_reason_html(item: Optional[Mapping[str, Any]],
                      listing: Optional[Mapping[str, Any]] = None, *,
-                     control: Optional[str] = None, also: Sequence[str] = ()) -> str:
+                     control: Optional[str] = None) -> str:
     """Beside the Load button, why it is off: for a listing D8 refused, its
     reason with the lock and its phrase (`chips.operator_only`, the skill's
     §3); on a server with no usable GPU (the listing's ``no_gpu``, the
@@ -2102,16 +2102,15 @@ def load_reason_html(item: Optional[Mapping[str, Any]],
     `renderers.unreadable_words`); nothing otherwise. Every dimmed Load says
     why, in the shared form. `control`: the element id of the Load it
     explains, the instance's own (`create_model_list`): a phrase names it
-    (R-WHY's ``data-for``), so the dimmed Load is described by its phrase;
-    `also`, a page's controls D8 dims with it (Models' Export with its
-    workspace…, `docs/working/packages/SPEC.md` E.7), which the D8 phrase
-    names too: one line for the cause they share."""
+    (R-WHY's ``data-for``), so the dimmed Load is described by its phrase. A
+    page's own control D8 dims too (Models' Export with its workspace…, SPEC
+    E.7) has its own phrase after it, never Load's from before it (checkpoint
+    A's question 1, the owner's (b) of 2026-12-09)."""
     if (listing or {}).get("refused"):
         from src.webui.components.chips import LOCK
 
-        named = " ".join((control, *also)) if control else None
         return (f'<div class="shep-reason shep-reason-grey">{LOCK} '
-                f'{refused_line(listing or {}, control=named)}</div>')
+                f'{refused_line(listing or {}, control=control)}</div>')
     if (listing or {}).get("no_gpu"):
         # No choice would enable it (BACKLOG 84): the cause's phrase, whose bubble says why.
         return r.phrase_line("no_gpu", control=control)
@@ -2202,7 +2201,7 @@ class ListDrawing(NamedTuple):
 def list_drawing(listing: Mapping[str, Any], key: Any, preset: Preset, *,
                  show_older: Any = False, view: Any = None, search: Any = "",
                  fold: Any = None, said: Any = None,
-                 load_id: Optional[str] = None, also: Sequence[str] = ()) -> ListDrawing:
+                 load_id: Optional[str] = None) -> ListDrawing:
     """**Everything the list shows, from one state** (G07; the review of
     00258f4, SL-R1): the rows, the count, and what describes the selection
     (the facts, Load, its reason, the note), all from the same listing,
@@ -2215,16 +2214,14 @@ def list_drawing(listing: Mapping[str, Any], key: Any, preset: Preset, *,
     the selection drawn is the one it was said for, else the selection's own
     (`load_reason_html`); a search, a fold or "Show older runs" keeps them
     (the review of 5171661). `load_id`: the element id of this instance's
-    Load, which its reason's phrase names (R-WHY); `also`, the page's
-    controls that share Load's D8 cause, which that phrase names too."""
+    Load, which its reason's phrase names (R-WHY)."""
     view = view_for_listing(view, listing, listing)
     fold = fold if isinstance(fold, Mapping) else {}
     item = find_item(listing, key)
     key = key if item is not None else None
     older, search = bool(show_older), search or ""
     reason = (str(said.get("html") or "") if isinstance(said, Mapping)
-              and said.get("key") == key else load_reason_html(item, listing, control=load_id,
-                                                                  also=also))
+              and said.get("key") == key else load_reason_html(item, listing, control=load_id))
     return ListDrawing(
         list_html(listing, key, preset, show_older=older, view=view, search=search, fold=fold),
         count_line(listing, preset, older, view, search=search, fold=fold),
@@ -2771,20 +2768,22 @@ element.addEventListener('click', function (e) {
 // header's own scroll container, when that scrolls down), by this order:
 // (1) no control of a row behind the header; (2) the row whole in the
 // region's view, between the header's edge and the region's foot, else as
-// much of it as can be; (3) no line of a row's words cut by the header's
-// edge; (4) no line of words behind it; then as near as can be to where the
-// browser's nearest scroll brings the row, clear of the foot's room (every
-// region's scroll padding). The row is never scrolled wholly out of view.
+// much of it as can be; then as near as can be to where the browser's
+// nearest scroll brings the row, clear of the foot's room (every region's
+// scroll padding). The row is never scrolled wholly out of view. A line of
+// words the header's edge cuts or covers is an ordinary scroll's, never
+// avoided by moving the region (checkpoint A's answers, Codex's point (ii),
+// 2026-12-09: no mechanism aligns scroll positions so that no line is cut).
 // Brought up to that room alone, the model in use had left its run's row,
 // its name and fold, behind the header (Diagnosis' Change model drawer at
 // 1280 x 720); taken back to the run row's top, it had left the view. A row
 // the reader chooses where it stands whole between the header's edge and the
 // foot's room keeps the reader's scroll (``keep``: `place` moves nothing and
-// says so), whatever that scroll leaves behind the header or cut by its edge:
-// the order places a row the page has to move. Placed by the order, a row
-// chosen in view had moved the list 4 to 13 px under the pointer after the
-// server's answer, to clear the header of another row's words or fold (the
-// recheck of the LR fix, 2026-12-09).
+// says so), whatever that scroll leaves behind the header: the order places a
+// row the page has to move. Placed by the order, a row chosen in view had
+// moved the list 4 to 13 px under the pointer after the server's answer, to
+// clear the header of another row's words or fold (the recheck of the LR fix,
+// 2026-12-09).
 var headRegion = function (table) {
   for (var a = table ? table.parentElement : null; a && a !== document.body; a = a.parentElement) {
     var cs = getComputedStyle(a);
@@ -2810,36 +2809,23 @@ var place = function (row, keep) {
   var at = L[0] - s < H - 0.5 ? L[0] - H
     : L[1] - s > V - room + 0.5 ? (L[1] - L[0] > V - room - H ? L[0] - H : L[1] - (V - room)) : s;
   at = Math.min(max, Math.max(0, at));
-  // The positions that show some of the row; what the header can cover there.
+  // The positions that show some of the row; the controls the header can cover there.
   var lo = Math.max(0, L[0] - V), hi = Math.min(max, L[1] - H), best = Math.round(at);
   if (H > 0 && lo <= hi) {
-    var parts = [], ends = [lo, hi, at, L[1] - V, L[0] - H];
+    var ctls = [], ends = [lo, hi, at, L[1] - V, L[0] - H];
     Array.prototype.forEach.call(table.querySelectorAll(':scope > tbody > tr'), function (tr) {
       var r = tr.getBoundingClientRect(), ry = y(r);
       if (!r.height || ry[1] < lo || ry[0] > hi + H) { return; }
       Array.prototype.forEach.call(tr.querySelectorAll('button, a[href], input, select, textarea, summary'), function (c) {
         var b = c.getBoundingClientRect();
-        if (b.height) { parts.push({ctl: true, y: y(b)}); }
+        if (b.height) { ctls.push(y(b)); }
       });
-      var walk = document.createTreeWalker(tr, NodeFilter.SHOW_TEXT);
-      for (var n = walk.nextNode(); n; n = walk.nextNode()) {
-        if (!n.textContent.trim()) { continue; }
-        var range = document.createRange();
-        range.selectNodeContents(n);
-        Array.prototype.forEach.call(range.getClientRects(), function (b) {
-          if (b.height) { parts.push({ctl: false, y: y(b)}); }
-        });
-      }
     });
-    parts.forEach(function (q) { ends.push(q.y[0] - H + 0.5, q.y[1] - H - 0.5, q.y[1] - 0.5); });
+    ctls.forEach(function (q) { ends.push(q[0] - H + 0.5, q[1] - 0.5); });
     var cost = function (p) {
       var shown = Math.max(0, Math.min(L[1] - p, V) - Math.max(L[0] - p, H));
-      var c = [0, Math.max(0, L[1] - L[0] - shown - 0.5), 0, 0, Math.abs(p - at)];
-      parts.forEach(function (q) {
-        var a = q.y[0] - p, b = q.y[1] - p;
-        if (b <= 0.5 || a >= H - 0.5) { return; }
-        c[q.ctl ? 0 : b > H + 0.5 ? 2 : 3] += 1;
-      });
+      var c = [0, Math.max(0, L[1] - L[0] - shown - 0.5), Math.abs(p - at)];
+      ctls.forEach(function (q) { if (q[1] - p > 0.5 && q[0] - p < H - 0.5) { c[0] += 1; } });
       return c;
     };
     var bc = null;
@@ -2847,7 +2833,7 @@ var place = function (row, keep) {
       [Math.floor(e), Math.ceil(e)].forEach(function (p) {
         if (p < lo || p > hi) { return; }
         var c = cost(p), k = 0;
-        while (bc && k < 4 && c[k] === bc[k]) { k++; }
+        while (bc && k < 2 && c[k] === bc[k]) { k++; }
         if (!bc || c[k] < bc[k]) { bc = c; best = p; }
       });
     });
@@ -3840,7 +3826,7 @@ def create_model_list(ctx: Any, preset: str = "clinical", *, elem_id: Optional[s
                       picks: Optional[Callable[[], Sequence[Any]]] = None,
                       view: Optional[Mapping[str, Any]] = None,
                       aside: Optional[Callable[[], Any]] = None,
-                      also_described: Sequence[str] = ()) -> ModelList:
+                      ) -> ModelList:
     """Build the shared list in the current layout context and wire its events.
 
     `ctx` is the page context (`src.webui.shell.PageContext`): its chips are
@@ -3880,10 +3866,7 @@ def create_model_list(ctx: Any, preset: str = "clinical", *, elem_id: Optional[s
     serve, and none while the server cannot load, `list_drawing`). `aside`,
     when given, is called inside a hidden column after the confirmation
     (``<elem_id>-aside``, ``shep-model-aside``), which a page shows in the
-    foot's place (Models' export, `docs/working/packages/SPEC.md` E.7);
-    `also_described`, the element ids of the page's controls that share Load's
-    causes (no model chosen, D8): Load's reason names them too (its phrase's
-    ``data-for``), so one line says why both are dimmed."""
+    foot's place (Models' export, `docs/working/packages/SPEC.md` E.7)."""
     chosen = PRESETS[preset]
     elem_id = elem_id or f"shep-models-{preset}"
     # What Load's "No usable GPU here" opens (R-WHY's ``no_gpu``, BACKLOG 84).
@@ -4252,7 +4235,7 @@ def create_model_list(ctx: Any, preset: str = "clinical", *, elem_id: Optional[s
         try:
             drawing = list_drawing(data, key, chosen, show_older=older, view=current_view,
                                    search=query, fold=session.folds(fold_state), said=said_now,
-                                   load_id=load.elem_id, also=tuple(also_described))
+                                   load_id=load.elem_id)
         except Exception:  # noqa: BLE001 - the next change draws the list again
             logger.exception("The model list could not be drawn")
             return (gr.update(),) * 6

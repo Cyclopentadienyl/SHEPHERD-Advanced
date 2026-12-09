@@ -1391,8 +1391,9 @@ def dataset_choices_update(ws: Mapping[str, Any], *, interactive: bool = True) -
 
 
 # --------------------------------------------------------------------------- the chip
-#: The controls the run bar's reason explains (R-WHY's ``data-for``): Start and Continue…, and
-#: the Continue drawer's start.
+#: The controls the run bar's reason explains (R-WHY's ``data-for``): Start and Continue…, the
+#: reason said once after them, grouped with them (checkpoint A's question 1, the owner's (b) of
+#: 2026-12-09); and the Continue drawer's start.
 RUN_BAR_ACTIONS = "shep-train-start shep-train-continue"
 DRAWER_START = "shep-train-resume"
 LOCK_ICON = ('<svg class="shep-lock" width="12" height="12" viewBox="0 0 16 16" aria-hidden="true" '
@@ -1423,27 +1424,31 @@ def details_html(ws: Mapping[str, Any]) -> str:
 NOTHING_LISTED = {"summary": "The server lists no dataset yet.",
                   "action": "Build one on the server with a command in Datasets",
                   "target": "datasets"}
-#: The facts slot's statement with datasets listed and none chosen: the need.
+#: Why Start and Continue… are dimmed with datasets listed and none chosen: the need, said once
+#: after them (no fact of a dataset, so the facts slot says nothing then).
 NONE_CHOSEN = r.need_words("choose a dataset to start")
+#: Why Start and Continue… are dimmed with no dataset listed (the facts slot says why none is).
+NONE_LISTED = r.need_words("no dataset is listed yet")
 #: What the workspaces folder's notice means on this page (`renderers.notice_block`'s
 #: consequence, the page's own words): with no folder, or one that cannot be used, nothing
-#: trains, so Start and Continue… are dimmed, said by the one notice beside them.
+#: trains, so Start and Continue… are dimmed, with the notice's phrase after them.
 NEEDS_FOLDER = "Training needs one."
 
 
 def dataset_cause(ws: Optional[Mapping[str, Any]]) -> Any:
-    """**Why no dataset is chosen**, as the facts slot says it in the shared
+    """**Why no dataset can be chosen**, as the facts slot says it in the shared
     notice's form (`renderers.notice_block`), by its cause and never by its
     words: the workspaces folder's notice (not set, or not usable); the
     listing's own problem, in its parts (`workspaces.listing_notice`: what is so, where
-    to check, its words under "Details ›"); none listed (`NOTHING_LISTED`); none chosen
-    (`NONE_CHOSEN`)."""
+    to check, its words under "Details ›"); none listed (`NOTHING_LISTED`). None while
+    datasets are listed and none is chosen: that is no fact of a dataset, only the actions'
+    need (`NONE_CHOSEN`, after them)."""
     ws = ws or {}
     if ws.get("notice"):
         return ws["notice"]
     if ws.get("problem"):
         return listing_notice(ws["problem"])
-    return NONE_CHOSEN if ws.get("choices") else NOTHING_LISTED
+    return None if ws.get("choices") else NOTHING_LISTED
 
 
 def chip_html(ws: Optional[Mapping[str, Any]], *, in_use: bool = False,
@@ -1455,16 +1460,19 @@ def chip_html(ws: Optional[Mapping[str, Any]], *, in_use: bool = False,
     verified, not trainable), and "Details ›" with its popover. With none,
     the one dataset-level cause (`dataset_cause`), said once on the screen in
     the shared notice's form with its next step, the notices that follow from
-    it merged into its Details (`also`: the GPU lock's), naming the run
-    bar's actions it dims (R-WHY's same-bar rule: no phrase beside them;
-    their ``aria-describedby`` points at it)."""
+    it merged into its Details (`also`: the GPU lock's); nothing with datasets
+    listed and none chosen. It names no action: the run bar's actions it dims
+    have their reason after them, grouped with them (`run_bar_view`'s phrase:
+    checkpoint A's question 1, the owner's (b) of 2026-12-09, D6's same-bar
+    notice retired)."""
     ws = ws or {}
     row = ws.get("row")
     if not row:
         cause = dataset_cause(ws)
+        if cause is None:
+            return ""
         folder = isinstance(cause, Mapping) and cause.get("key") == WORKSPACES_ROOT_NOTICE.key
-        said = r.notice_block(cause, also=also, describes=RUN_BAR_ACTIONS,
-                              consequence=NEEDS_FOLDER if folder else None)
+        said = r.notice_block(cause, also=also, consequence=NEEDS_FOLDER if folder else None)
         return f'<div class="shep-rb-chip shep-rb-cause">{said}</div>'
     lead = '<span class="shep-rb-inuse">in use by the running job</span>' if in_use else ""
     identity = r.dataset_identity_html(row, name=False, digits=ws.get("digits") or r.SHORT_HEX)
@@ -1731,12 +1739,16 @@ def run_bar_view(status: Mapping[str, Any], ws: Mapping[str, Any], mode: Mapping
     happening). ``start``, ``cont``, ``stop`` and ``resume`` (interactive or
     not); ``stop_shown`` (Stop is drawn only while a training job runs or
     stops, R-39); ``facts``, the facts slot under Dataset (`chip_html`: the
-    identity, or the one dataset-level cause in the shared notice's form,
-    which names the actions it dims, so nothing beside them repeats it);
-    ``phrase``, beside the actions, only for a cause of the actions' own
-    (R-WHY: D8's "Operator controls only", the GPU chip's "GPU in use" with
-    "Open Test ›" for a test run, "GPU lock not usable"), a phrase keyed to
-    the one place its whole reason is said; ``one_line``, whether the bar
+    identity, or the one dataset-level cause in the shared notice's form);
+    ``phrase``, after the actions and grouped with them, the reason Start and
+    Continue… are dimmed, said once for both (checkpoint A's question 1, the
+    owner's (b) of 2026-12-09: a reason drawn elsewhere in the bar is not next
+    to the controls it names): a cause's phrase keyed to the one place its
+    whole reason is said (R-WHY: D8's "Operator controls only", the GPU
+    chip's "GPU in use" with "Open Test ›" for a test run, "GPU lock not
+    usable", a setting's notice drawn in the facts slot: "Needs a workspaces
+    folder"), else the need in the page's words ("Choose a dataset to
+    start."); ``one_line``, whether the bar
     may take its one-line form (the facts are the identity and no phrase is
     drawn: a message never shares a line with fields, the skill's §2; the
     shared fit then decides by what is drawn, never a window size);
@@ -1793,14 +1805,22 @@ def _run_bar_actions(status: Mapping[str, Any], ws: Mapping[str, Any], mode: Map
         """The drawer's start's local cause, in the page's words led by the need."""
         view["drawer_reason"] = drawer_line(r.DISABLED_MARK, r.need_words(cause))
 
+    def need(words: str) -> None:
+        """A cause of the page's own beside the actions, in its words led by the need (R-WHY's
+        ``need_words``), naming the actions it dims; the drawer's start's the same words."""
+        view["phrase"] = (f'<div class="shep-rb-phrase">'
+                          f'{r.marked_line("neutral", words, control=RUN_BAR_ACTIONS)}</div>')
+        local(words)
+
     if not access.allowed:
         phrase("d8", locked=True)
     elif training_busy:
         view["stop"] = s == "running" and not confirming(status, mode)
         local("a training job is running" if s == "running" else "the training job is stopping")
     elif follows:
-        # Said in the facts slot; the drawer's start, away from it, its phrase.
-        view["drawer_reason"] = r.phrase_line(lock, control=DRAWER_START)
+        # The notice is said in the facts slot; the actions it dims, and the drawer's start, have
+        # its phrase after them (keyed to the notice drawn, the lock's merged into it).
+        phrase(lock)
     elif lock:
         # The lock's own problem (the folder set): the GPU chip's reason, one activation away.
         phrase(lock)
@@ -1809,11 +1829,13 @@ def _run_bar_actions(status: Mapping[str, Any], ws: Mapping[str, Any], mode: Map
                      if gpu.get("test") else "")
         phrase("gpu_busy", then=open_test)
     elif not row:
-        # Said in the facts slot (its notice, the listing's problem, none listed, none chosen).
-        if shown.get("notice"):
-            view["drawer_reason"] = r.phrase_line(shown["notice"], control=DRAWER_START)
+        # A setting's notice (said in the facts slot): its phrase after the actions; else the
+        # need (the listing's problem or none listed said in the facts slot, none chosen nowhere
+        # else).
+        if r.reason_key(shown.get("notice")):
+            phrase(shown["notice"])
         else:
-            local("choose a dataset to start" if ws.get("choices") else "no dataset is listed yet")
+            need(NONE_CHOSEN if ws.get("choices") else NONE_LISTED)
     elif not row.get("trainable"):
         # Said in the facts slot, the identity's own "not trainable" fact.
         local(f"not trainable: {r.not_trainable_words(row)}")
@@ -5583,6 +5605,13 @@ PAGE_CSS = charts.CHART_CSS + f"""
    group's basis, ``auto``: its note, the job's state, adds none, `style.py`), never from a basis
    of the page's own: it moves under the inputs only when its actions do not fit beside them. */
 {_PAGE} .shep-rb-run {{ --shep-grp-basis: auto; }}
+/* The actions' reason, after them (checkpoint A's question 1, the owner's (b) of 2026-12-09), adds
+   no width of its own either (``contain: inline-size``, as Models' Load reason): the actions' group
+   takes the run group's room and the reason the room left beside the actions, on one line there,
+   else its own line under them (the shell's ``besides()``); the actions never leave the inputs'
+   line for their reason (RB-WRAP-1's relation). */
+{_PAGE} .shep-rb-run > .shep-rb-act {{ flex-grow: 1 !important; }}
+{_PAGE} .shep-rb-act > .shep-beside {{ contain: inline-size; }}
 /* A cause in the facts slot is the shared notice: its words take the slot's width, the fields'
    above it, its "Details ›" on its last line (R-DETAILS). */
 {_PAGE} .shep-rb-cause > .shep-nb {{ max-width: none; }}
