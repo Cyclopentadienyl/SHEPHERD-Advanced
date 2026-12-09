@@ -11171,7 +11171,7 @@ _DS_FACTS_JS = r"""() => {
   return { main, primary, d8: /Operator controls only/.test(document.querySelector('#shep-page-datasets, body').innerText),
            list: words('#shep-ds-table, #shep-ds-src-table, #shep-ds-ev-table, #shep-ds-ev-line'),
            details: words('#shep-ds-details, #shep-ds-src-details, #shep-ds-ev-details, #shep-ds-build-hd, #shep-ds-build-lead, #shep-ds-build-body .shep-ds-stages, #shep-ds-src-form, #shep-ds-ev-preview-out'),
-           foot: words('#shep-ds-new-note, #shep-ds-use-note, #shep-ds-src-note, #shep-ds-build-note, #shep-ds-ev-open-why, #shep-ds-ev-import-note') };
+           foot: words('#shep-ds-new-note, #shep-ds-both-note, #shep-ds-use-note, #shep-ds-src-note, #shep-ds-build-note, #shep-ds-ev-open-why, #shep-ds-ev-import-note') };
 }"""
 
 #: **What each Datasets state must show**, by its stop's tag (`datasets_states.views`): words in

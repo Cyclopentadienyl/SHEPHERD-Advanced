@@ -1839,7 +1839,8 @@ def _text(markup) -> str:
 #: `build_form.draw`'s components by name, in its order.
 _DRAWN = ("details", "panel", "head", "lead", "fields", *bf.FIELDS, "name_note",
           *[f"note_{role}" for role in ("mondo", "hpo", "phenotype_hpoa", "genes_to_phenotype")],
-          "samples_note", "build", "cancel", "close", "foot", "new", "new_note", "drawn")
+          "samples_note", "build", "cancel", "close", "foot", "new", "new_note", "both_note",
+          "drawn")
 assert len(_DRAWN) == bf.DRAWN
 
 OPERATOR_ACCESS = {"allowed": True, "reason": None}
@@ -2007,7 +2008,9 @@ def test_every_build_handler_that_acts_refuses_a_request_d8_refuses(built, monke
     locked = _draw(data, access=READ_ONLY_ACCESS)
     assert locked["build"]["interactive"] is False and "🔒" in locked["build"]["value"]
     assert "Operator controls only" in _text(locked["foot"])
-    assert locked["new"]["interactive"] is False and "Operator controls only" in _text(locked["new_note"])
+    # D8 dims both list openers: said once, under both (the owner's answer 1 (b), LR1's A7).
+    assert locked["new"]["interactive"] is False and locked["new_note"] == ""
+    assert "Operator controls only" in _text(locked["both_note"])
     assert all(locked[key]["interactive"] is False for key in bf.FIELDS)
     running = _draw(data, _build_job("running", built["digests"], progress={"stage": "building"}),
                     _slot()[0], bf.JOB, access=READ_ONLY_ACCESS)
@@ -2754,13 +2757,16 @@ const QUEUE_JS = __QUEUE_JS__;
   await page.click('#shep-page-datasets-button', { force: true });
   await page.waitForSelector('#shep-ds-new', { state: 'visible' });
   const words = (sel) => page.$eval(sel, (e) => e.textContent.replace(/\s+/g, ' ').trim()).catch(() => '');
+  // New workspace…'s line: its own, or the one under both list openers (LR1's A7).
+  const lines = () => page.$$eval('#shep-ds-new-note, #shep-ds-both-note', (es) => es.map((e) =>
+    e.textContent.replace(/\s+/g, ' ').trim()).filter(Boolean).join(' '));
   await quiet();
-  const out = { build: [await words('#shep-ds-new-note')] };
+  const out = { build: [await lines()] };
   fs.writeFileSync(flag, 'build');
   await page.waitForFunction(() => /build is running/.test(
-    (document.querySelector('#shep-ds-new-note') || {}).textContent || ''), null, { timeout: 20000 })
+    [...document.querySelectorAll('#shep-ds-new-note, #shep-ds-both-note')].map((e) => e.textContent).join(' ')), null, { timeout: 20000 })
     .catch(() => {});
-  out.build.push(await words('#shep-ds-new-note'));
+  out.build.push(await lines());
   await page.click('#shep-ds-view label:has-text("Sources")');
   await page.waitForSelector('#shep-ds-src-main', { state: 'visible' });
   await quiet();

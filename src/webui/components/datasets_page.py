@@ -813,18 +813,24 @@ def create_datasets_page(ctx: Any) -> None:
                     table = plain_html('<p class="shep-ds-empty shep-empty">Reading the server’s '
                                        'workspace list…</p>', elem_id="shep-ds-table",
                                        js_on_load=_ROWS_JS)
-                with gr.Row(elem_classes=["shep-panel-ft"]):
-                    # New workspace… (`build_form`) and Import package… (`datasets_packages`):
-                    # each form opens in the details' place; one line for a cause both share,
-                    # their words after them (the shared ``shep-beside``).
-                    new_button = gr.Button(bf.NEW, variant="secondary", interactive=False,
-                                           elem_id=bf.NEW_ID, scale=0)
-                    import_button = gr.Button(pp.IMPORT, variant="secondary", interactive=False,
-                                              elem_id=dp.IMPORT_ID, scale=0)
-                    new_note = plain_html("", elem_id="shep-ds-new-note",
-                                          elem_classes=["shep-beside"], js_on_load=bf.SHOW_JS)
-                    import_note = plain_html("", elem_id=dp.IMPORT_NOTE_ID,
-                                             elem_classes=["shep-beside"])
+                with gr.Row(elem_classes=["shep-panel-ft", "shep-bar"]):
+                    # New workspace… (`build_form`) and Import package… (`datasets_packages`),
+                    # each form opening in the details' place: two groups of the shared bar,
+                    # each opener's own line right after it (``shep-beside``), and a cause both
+                    # share said once, the bar's note under both (`build_form.BOTH_NOTE_ID`;
+                    # the owner's answer 1 (b), 2026-12-09; LR1's A7).
+                    with gr.Row(elem_classes=["shep-grp"]):
+                        new_button = gr.Button(bf.NEW, variant="secondary", interactive=False,
+                                               elem_id=bf.NEW_ID, scale=0)
+                        new_note = plain_html("", elem_id="shep-ds-new-note",
+                                              elem_classes=["shep-beside"], js_on_load=bf.SHOW_JS)
+                    with gr.Row(elem_classes=["shep-grp"]):
+                        import_button = gr.Button(pp.IMPORT, variant="secondary",
+                                                  interactive=False, elem_id=dp.IMPORT_ID, scale=0)
+                        import_note = plain_html("", elem_id=dp.IMPORT_NOTE_ID,
+                                                 elem_classes=["shep-beside"])
+                    both_note = plain_html("", elem_id=bf.BOTH_NOTE_ID,
+                                           elem_classes=["shep-bar-note"], js_on_load=bf.SHOW_JS)
             with gr.Column(elem_classes=["shep-panel", "shep-sized", "shep-ds-details"],
                            elem_id="shep-ds-ws-side") as ws_side:
                 details = plain_html(details_html({}, None), elem_id="shep-ds-details",
@@ -845,12 +851,12 @@ def create_datasets_page(ctx: Any) -> None:
                                                  elem_classes=["shep-beside"], js_on_load=bf.SHOW_JS)
             build = bf.create_build_view(ctx, bf.BuildHost(
                 access=access, view=view, data=data_state, selection=SELECTION, details=ws_side,
-                new_button=new_button, new_note=new_note))
+                new_button=new_button, new_note=new_note, both_note=both_note))
             packages_view = dp.create_package_panel(ctx, dp.PackageHost(
                 access=access, view=view, data=data_state, selection=SELECTION, details=ws_side,
                 place=build.place, selected=selected, import_button=import_button,
                 import_note=import_note, export_button=export_button, export_note=export_note,
-                new_note=new_note, table=table, table_html=table_html,
+                new_note=new_note, both_note=both_note, table=table, table_html=table_html,
                 run_bar=ctx.training_workspace))
             sources = sv.create_sources_view(ctx, sv.SourcesHost(
                 access=access, view=view, selection=SELECTION))

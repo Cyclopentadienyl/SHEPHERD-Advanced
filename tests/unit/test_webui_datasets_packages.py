@@ -552,7 +552,9 @@ def test_no_control_stands_between_a_foots_act_and_its_words():
     is never left unchecked (the finish review's F2: Sources' Save foot, Save, Close, then
     Save's words, was not in a hand-picked list). Fails at `d2998fc`: Close stood between
     Import package or Cancel and its words (the package walk's 8 lines), and between Build,
-    Import, Export package and theirs; and at `bef8a5f`, between Save and its words."""
+    Import, Export package and theirs; and at `bef8a5f`, between Save and its words. Fails at
+    `9106553` (LR1's A7): Import package… stood between New workspace… and its own line, and a
+    cause both share had no place under both."""
     import gradio as gr
 
     from src.webui.app import create_gradio_app
@@ -586,13 +588,12 @@ def test_no_control_stands_between_a_foots_act_and_its_words():
                "shep-ds-ev-import-note": (ei.IMPORT_ID,), "shep-ds-use-note": (dsp.USE_ID,),
                dp.EXPORT_NOTE_ID: (dp.EXPORT_ID,), "shep-ds-src-save-note": (sv.SAVE_ID,),
                "shep-ds-src-note": (sv.GET_ID, sv.CANCEL_ID), "shep-ds-ev-open-why": (ei.OPEN_ID,),
-               "shep-ds-ev-test-note": (ei.TEST_ID,)}
-    # Workspaces' list foot (New workspace…, Import package…, then their lines, one line for a
-    # cause both share) is LR1's A7, the bar's own question for LR4, not an act and its words.
-    elsewhere = {"shep-ds-new-note", dp.IMPORT_NOTE_ID}
+               "shep-ds-ev-test-note": (ei.TEST_ID,),
+               # Workspaces' list foot (LR1's A7, LR4p3): each opener's own line after it.
+               "shep-ds-new-note": (bf.NEW_ID,), dp.IMPORT_NOTE_ID: (dp.IMPORT_ID,)}
     found = {b.elem_id for foot in feet for b in inside(foot)
              if "shep-beside" in (getattr(b, "elem_classes", None) or [])}
-    assert found == set(acts_of) | elsewhere, found ^ (set(acts_of) | elsewhere)
+    assert found == set(acts_of), found ^ set(acts_of)
     for words, acts in acts_of.items():
         assert ids.count(words) == 1, words
         for act in acts:
@@ -600,6 +601,16 @@ def test_no_control_stands_between_a_foots_act_and_its_words():
             between = [b.elem_id for b in order[first + 1:last]
                        if isinstance(b, gr.Button) and b.elem_id not in acts]
             assert between == [], (act, words, between)
+    # A cause both openers share is said once, grouped with both (the owner's answer 1 (b),
+    # 2026-12-09): the foot's note under the two, after both and their own lines, in their foot.
+    assert ids.count(bf.BOTH_NOTE_ID) == 1
+    both = ids.index(bf.BOTH_NOTE_ID)
+    assert max(ids.index(x) for x in (bf.NEW_ID, dp.IMPORT_ID, "shep-ds-new-note",
+                                      dp.IMPORT_NOTE_ID)) < both
+    assert [b.elem_id for b in order[ids.index(bf.NEW_ID) + 1:both]
+            if isinstance(b, gr.Button)] == [dp.IMPORT_ID]
+    assert any(order[both] in inside(foot) and order[ids.index(bf.NEW_ID)] in inside(foot)
+               for foot in feet)
 
 
 def test_a_dimmed_package_control_names_the_need_line_beside_it(world, monkeypatch):
@@ -1304,7 +1315,7 @@ _PKG_JS = r"""() => {
            rowLook: row && shown(row) ? getComputedStyle(row).backgroundColor : null,
            plainLook: plain ? getComputedStyle(plain).backgroundColor : null,
            text: words('#shep-ds-pkg-panel'), details: words('#shep-ds-details'),
-           lists: words('#shep-ds-new-note, #shep-ds-import-note'),
+           lists: words('#shep-ds-new-note, #shep-ds-import-note, #shep-ds-both-note'),
            export: words('#shep-ds-export-note, #shep-ds-use-note'), height: innerHeight,
            gaps: (__BOX_GAPS__)('#shep-ds-pkg-body') };
 }""".replace("__BOX_GAPS__", ps.BOX_GAPS_JS)
@@ -1923,9 +1934,9 @@ const { chromium } = require('playwright');
   await page.click('#shep-ds-pkg-go');
   await has('#shep-ds-pkg-panel', 'Cancel import');
   out.running = await words('#shep-ds-pkg-panel');
-  // The slot's line both list buttons share is New workspace…'s, drawn again on the tick.
-  await has('#shep-ds-new-note', 'A package import is running');
-  out.importNote = await words('#shep-ds-new-note');
+  // The slot's line both list buttons share, said once under both, drawn again on the tick.
+  await has('#shep-ds-both-note', 'A package import is running');
+  out.importNote = await words('#shep-ds-both-note');
   await has('#shep-ds-details', 'New: imported from');
   out.done = await words('#shep-ds-details');
   out.selected = await page.$eval('#shep-ds-table tr.shep-on', (r) => r.getAttribute('data-key')).catch(() => null);
