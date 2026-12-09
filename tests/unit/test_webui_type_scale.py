@@ -217,7 +217,9 @@ const MEASURE = () => {
       host.innerHTML = '<div style="width: 260px"><details class="shep-more"><summary>Details › of a summary '
         + 'long enough to wrap</summary></details><details class="shep-rec-fold"><summary>Earlier records, '
         + 'three of them</summary></details><button class="shep-copy"><span class="shep-copy-label">Copy'
-        + '</span></button></div><div class="shep-field-row"><button>Start</button></div>';
+        + '</span></button></div><div class="shep-field-row"><button>Start</button></div>'
+        + '<span class="dr14-label" style="font-size: var(--shep-label-size)">Epochs<button class="shep-i">__I_ICON__</button></span>'
+        + '<button class="shep-copy shep-copy-icon">__COPY_ICON__<span class="shep-copy-label">Copy</span></button>';
       document.querySelector('.gradio-container').appendChild(host);
       const read = (sel) => {
         const e = host.querySelector(sel), cs = getComputedStyle(e), range = document.createRange();
@@ -228,6 +230,15 @@ const MEASURE = () => {
       };
       const out = { more: read('.shep-more > summary'), fold: read('.shep-rec-fold > summary'),
                     copy: read('button.shep-copy'), field: read('.shep-field-row > button') };
+      // DR-14: the ⓘ's mark beside a label's words and Copy's mark in its own, each with its text's
+      // size and the hit box it is drawn in.
+      const mark = (sel, text) => {
+        const b = host.querySelector(sel), m = b.querySelector('svg').getBoundingClientRect(), box = b.getBoundingClientRect();
+        return { mark: m.height, text: parseFloat(getComputedStyle(host.querySelector(text)).fontSize),
+                 box: Math.min(box.width, box.height) };
+      };
+      out.info = mark('.dr14-label > button.shep-i', '.dr14-label');
+      out.copy_mark = mark('button.shep-copy-icon', 'button.shep-copy-icon');
       host.remove();
       return out;
     });
@@ -246,7 +257,8 @@ def test_the_text_follows_the_browsers_default_font_size_in_a_browser(tmp_path):
     bubble's text 15) and every one of them, and every text Models draws, exactly doubled at
     32 px, none under the 14 px floor read as 0.875rem of the setting. On 0d4d1a0 (px tokens
     and theme) every size stayed put at 32 px. The shared boxes of a line of text (a Details ›
-    summary, a record fold, Copy, a field row's button) grow with it."""
+    summary, a record fold, Copy, a field row's button) grow with it, and so do the ⓘ's mark and
+    Copy's beside their words (DR-14)."""
     from src.webui.app import create_gradio_app, mount_options
     from tests.fixtures.browser import node_with_playwright, run_node
     from tests.fixtures.models_states import build_world, use_state
@@ -256,7 +268,9 @@ def test_the_text_follows_the_browsers_default_font_size_in_a_browser(tmp_path):
         pytest.skip("Node with Playwright is not installed")
     world = build_world(tmp_path / "world")
     with use_state("idle", world), served(create_gradio_app(), **mount_options()) as base:
-        seen = run_node(TYPE_JS, tmp_path, base[:-len("gradio_api")], str(tmp_path), "16", "32",
+        from src.webui.components.help import _COPY_ICON, _I_ICON
+        script = TYPE_JS.replace("__I_ICON__", _I_ICON).replace("__COPY_ICON__", _COPY_ICON)
+        seen = run_node(script, tmp_path, base[:-len("gradio_api")], str(tmp_path), "16", "32",
                         timeout=600)
     at16, at32 = seen["16"], seen["32"]
     # The setting as the page got it (the browser's text setting, not an injected style).
@@ -290,4 +304,13 @@ def test_the_text_follows_the_browsers_default_font_size_in_a_browser(tmp_path):
             assert boxes[name]["line"] >= boxes[name]["font"], (size, name, boxes[name])
         for name in ("copy", "field"):
             assert boxes[name]["inside"], (size, name, boxes[name])
+    # DR-14: the ⓘ's mark and Copy's keep their size to the words they stand beside as the text
+    # setting doubles (they stayed 12 and 14 px beside 28 px words), today's at the default, each
+    # hit box 24 px at least (WCAG 2.5.8). Fails on aa529e2, whose marks were px.
+    for name in ("info", "copy_mark"):
+        small, large = at16["boxes"][name], at32["boxes"][name]
+        assert large["text"] == 2 * small["text"], (name, small, large)
+        assert abs(large["mark"] - 2 * small["mark"]) <= 1, (name, small, large)
+        assert small["box"] >= 24 and large["box"] >= 24, (name, small, large)
+    assert (round(at16["boxes"]["info"]["mark"]), round(at16["boxes"]["copy_mark"]["mark"])) == (12, 14), at16["boxes"]
 

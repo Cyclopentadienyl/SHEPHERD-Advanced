@@ -1526,13 +1526,15 @@ _SHELL_JS = r"""
   // `style.py` draws as a fade at that edge; at its end the words are drawn whole again. No page
   // names its regions (a region a page forgot scrolled with no cue: Settings, Fine-tune's form,
   // Training's charts, the Diagnosis fields). Not a region: a field's own box, a select's open
-  // list and the help bubble. A table's frame is a region like
+  // list and the help bubble's own box; the bubble's text is a region like any other (LR4: its own
+  // cue, a fade of a fixed length toggled by `help.py`, moved onto this one; `help.py` asks for it
+  // with `ShepShell.cue` once the bubble is placed, its changes laying nothing out). A table's frame is a region like
   // any other (LR2d: the Results and Compare frames were left out, so Compare's rows ran under its
   // edge with no cue and Results showed no cue on its left). A region scrolled sideways keeps
   // MORE_L while more lies past its left edge too (the skill's §2: a cue on each side where more
   // lies; X2), drawn after a pinned identity column where one is (`tables`, PIN_W).
   var MORE = 'data-shep-more', MORE_X = 'data-shep-more-x', MORE_L = 'data-shep-more-l';
-  var NOT_REGION = 'textarea, select, input, ul.option-list, #shep-help-bubble, #shep-help-bubble *';
+  var NOT_REGION = 'textarea, select, input, ul.option-list, #shep-help-bubble';
   function scrolls(v) { return v === 'auto' || v === 'scroll'; }
   // **The cue reaches the last line read, and stays a cue** (R-CUE, the owner's D4 of
   // 2026-11-24; the sweep's L7 check, C1, before it): a fade over the gap between two fields, or
@@ -1576,7 +1578,7 @@ _SHELL_JS = r"""
     var walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT), range = document.createRange();
     for (var n = walker.nextNode(); n; n = walker.nextNode()) {
       var p = n.parentElement;
-      if (!p || !n.data.trim() || p.closest(UNSAID)) { continue; }
+      if (!p || !n.data.trim() || unsaid(p, el)) { continue; }
       var pr = p.getBoundingClientRect();
       if (pr.bottom <= edge - reach || pr.top > edge || !seenEl(p)) { continue; }
       range.selectNodeContents(n);
@@ -1623,13 +1625,13 @@ _SHELL_JS = r"""
     var cs = el.querySelectorAll(CONTROLS);
     for (var i = 0; i < cs.length; i++) {
       var c = cs[i];
-      if (!c.closest(UNSAID) && seenEl(c) && ownScroll(c, el) && into(c.getBoundingClientRect())) { return true; }
+      if (!unsaid(c, el) && seenEl(c) && ownScroll(c, el) && into(c.getBoundingClientRect())) { return true; }
     }
     var words = units(el).map(function (u) { return u[1]; });
     var walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT), range = document.createRange();
     for (var n = walker.nextNode(); n; n = walker.nextNode()) {
       var p = n.parentElement;
-      if (!p || !n.data.trim() || p.closest(UNSAID) || !seenEl(p) || !ownScroll(p, el)
+      if (!p || !n.data.trim() || unsaid(p, el) || !seenEl(p) || !ownScroll(p, el)
           || (!p.closest(OWN_WORDS) && !words.some(function (w) { return w.contains(p); }))) { continue; }
       range.selectNodeContents(n);
       var rs = range.getClientRects();
@@ -1664,6 +1666,9 @@ _SHELL_JS = r"""
     + '[role=tab], [role=radio], [role=checkbox], [role=switch], summary';
   var UNSAID = 'script, style, noscript, .sr-only, .shep-vh, [hidden], #shep-help-texts, '
     + '#shep-help-bubble, ul.option-list';
+  // `x` is kept out of what region `el` says: inside one of UNSAID that lies in `el` (a region
+  // inside the help bubble reads its own words; the bubble is no line of a region under it).
+  function unsaid(x, el) { var u = x.closest(UNSAID); return !!u && (!el || el.contains(u)); }
   // `p` is drawn in `el`'s own scroll, no region between them scrolling it.
   function ownScroll(p, el) {
     for (var a = p; a && a !== el; a = a.parentElement) {
@@ -1683,7 +1688,7 @@ _SHELL_JS = r"""
     var walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT), range = document.createRange();
     for (var n = walker.nextNode(); n; n = walker.nextNode()) {
       var p = n.parentElement;
-      if (!p || !n.data.trim() || p.closest(UNSAID) || !seenEl(p)) { continue; }
+      if (!p || !n.data.trim() || unsaid(p, el) || !seenEl(p)) { continue; }
       var pr = p.getBoundingClientRect();
       if (pr.bottom <= top || pr.top >= edge) { continue; }
       range.selectNodeContents(n);
@@ -1757,7 +1762,7 @@ _SHELL_JS = r"""
     var walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT), range = document.createRange();
     for (var n = walker.nextNode(); n; n = walker.nextNode()) {
       var p = n.parentElement;
-      if (!p || !n.data.trim() || p.closest(UNSAID) || !seenEl(p)) { continue; }
+      if (!p || !n.data.trim() || unsaid(p, el) || !seenEl(p)) { continue; }
       var pr = p.getBoundingClientRect();
       if (pr.bottom <= at || pr.top >= at) { continue; }
       range.selectNodeContents(n);
@@ -1774,7 +1779,7 @@ _SHELL_JS = r"""
     if (every) {
       var cs = el.querySelectorAll(CONTROLS);
       for (var k = 0; k < cs.length; k++) {
-        if (!cs[k].closest(UNSAID) && seenEl(cs[k])) { take(cs[k].getBoundingClientRect(), cs[k], true); }
+        if (!unsaid(cs[k], el) && seenEl(cs[k])) { take(cs[k].getBoundingClientRect(), cs[k], true); }
       }
     }
     return high;
@@ -1793,7 +1798,7 @@ _SHELL_JS = r"""
     var walker = document.createTreeWalker(w, NodeFilter.SHOW_TEXT), range = document.createRange(), best = null;
     for (var n = walker.nextNode(); n; n = walker.nextNode()) {
       var p = n.parentElement;
-      if (!p || !n.data.trim() || p.closest(UNSAID) || !seenEl(p)) { continue; }
+      if (!p || !n.data.trim() || unsaid(p, null) || !seenEl(p)) { continue; }
       range.selectNodeContents(n);
       var rs = range.getClientRects();
       for (var i = 0; i < rs.length; i++) {
@@ -1806,7 +1811,7 @@ _SHELL_JS = r"""
     var out = [], all = scope.querySelectorAll(TIED_BY);
     function add(c, w) {
       if (!c || !w || c === w || c.contains(w) || w.contains(c) || !seenEl(c) || !seenEl(w)
-          || w.closest(UNSAID) || c.closest(UNSAID)) { return; }
+          || unsaid(w, null) || unsaid(c, null)) { return; }
       var q = c.getBoundingClientRect(), f = firstLine(w);
       if (!f || q.height < 1 || f.top < q.bottom - 1 || f.top - q.bottom > 1.5 * f.height) { return; }
       for (var k = 0; k < out.length; k++) { if (out[k][0] === c && out[k][1] === w) { return; } }
@@ -1947,7 +1952,7 @@ _SHELL_JS = r"""
     if (el.hasAttribute(MORE_L) !== left) { el.toggleAttribute(MORE_L, left); }
     // Its content may change size with no change this pass listens to (a chart drawn again at
     // its new width): a region marked once is watched for that too.
-    if ((more || side || left) && ro && !watched.has(el)) {
+    if ((more || side || left) && ro && !watched.has(el) && !el.closest(LAYS_NOTHING)) {
       watched.add(el);
       for (var k = el.firstElementChild; k; k = k.nextElementSibling) { ro.observe(k); }
     }
@@ -2993,7 +2998,10 @@ __DESCRIBED_BY__
   // choice, the L8 LOOK5's L8-1: the "Set by you" line's own line is measured only while drawn,
   // and the fold read its own result back, opening and closing about 24 times a second).
   window.ShepShell = {update: update, layOut: layout, title: title, titles: titles, kept: kept, sent: sent,
-                      go: goTo, restored: function () { restoring = false; update(); }};
+                      go: goTo, restored: function () { restoring = false; update(); },
+                      // ``cue``: the scroll cue of one region now, for a part whose changes lay
+                      // nothing out (the help bubble's text, placed by `help.py`).
+                      cue: function (el) { if (el && !el.matches(NOT_REGION)) { cue(el); } }};
 })();
 """
 
