@@ -1865,6 +1865,23 @@ and 8 decided by LR-S2 and 9 by the planner the same day, 1, 2, 4 and 5 open; 10
    side and compact: Diagnosis under 200 % text at 1280 × 720). Two readings: (a) keep it in the flow; (b) draw it
    over the page, as a menu does, the page unmoved and the list covering it until closed.
 
+*2026-12-09, found by the full run, fixed while it waits* (confirmed defects, `wt/lrfix` from `1d9193b`, merged after
+the submission; LR1_FINDINGS, "Checkpoint A's full run: two defects fixed while it waits"):
+
+- **A model tree's own scroll left a control under its sticky header** (from LR3b `fe9faed`): at 1280 × 720 Diagnosis'
+  Change model drawer opened with its tree scrolled 40 px by the list's own `locate` (the model in use 2 px past the
+  region's foot, brought up to the foot's room, every region's scroll padding), the run's row, its name and fold, behind
+  the sticky header and its next line cut by the header's edge; DR-6 had made that row four lines in the drawer. Not a
+  stacking matter: the shared tree's `locate` now takes its own scroll back to a row's top while the header's edge cuts
+  a row or a row's control lies behind it (the drawer and Models' list; an operator's own scroll untouched). The walk's
+  drawer stop chooses its row as a reader clicks it (Playwright's click had scrolled it into view first, a scroll no
+  reader's click makes). Regression at the walk's 1280 × 720 drawer and Models stops: `25c6020`.
+- **A wrapped job state left the run bar's line** (from LR3a `7536043`, `dfb3aff`): where the state's words wrap under
+  the actions (1100 × 1050, 1080 × 1920) their first line stood 1.125 px above the facts' words. The shared bar rule
+  holds (the two notes' boxes stand on one line); the drift was the state pill centring one line in its 30 px. The
+  pill's padding now fills those 30 px with one line, so a wrapped first line stands where one line does; no
+  first-baseline bar rule (it would move field boxes in other groups; RV-M5 stays as recorded): `619eb43`.
+
 ### LR4: rollout and deletion
 
 - **Starts** after the owner confirms the pilots' direction at checkpoint A. Findings of the external review that fall
