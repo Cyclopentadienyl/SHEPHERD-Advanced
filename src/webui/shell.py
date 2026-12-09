@@ -52,10 +52,12 @@ them from Python, and Gradio's tablist semantics and keyboard stay):
   the brand, the area switch and Settings no longer fit one line, or the research
   pages' tabs (with their groups' gaps) no longer fit theirs, or, in a short window
   (``style.SHORT``, the mark that already makes headers denser), row 1 would need
-  D10's second line even with the chips in their short words. The chips' whole
-  words never decide it (they carry a job's details: a job stopping or a long GPU
-  holder turned the navigation over, the review of 2026-12-08); where only they
-  overflow, the full form takes D10's second line. Then one control
+  D10's second line with the chips in their whole words: a long GPU holder's or a
+  stopping job's chip turns the header compact there, its state in view in its
+  short words and its whole words a click away (checkpoint A's question 12, the
+  owner's (b) of 2026-12-09). In a taller window the chips' whole words never
+  decide it: where only they overflow, the full form takes D10's second line.
+  Then one control
   (``#shep-cnav-btn``, a disclosure button with ``aria-expanded``, named "Areas and
   pages: " and the place) names the area and the page shown, the stage beside it,
   and opens a list of every area and page in the flow under the header (it covers
@@ -1506,7 +1508,7 @@ _SHELL_JS = r"""
           var s = getComputedStyle(k);
           if (!drawn(k) || s.position === 'absolute' || s.position === 'fixed') { continue; }
           kids += 1;
-          // A region's foot given way to a lone title (`recut`, CUT) is not counted: the measure
+          // A region's foot given way by the cut (`recut`, CUT) is not counted: the measure
           // never depends on the state the cue pass sets.
           need += px(s.marginTop) + px(s.marginBottom) - (parseFloat(k.getAttribute('data-shep-more-cut')) || 0)
             + (k === room ? 0 : k.getBoundingClientRect().height);
@@ -1524,13 +1526,15 @@ _SHELL_JS = r"""
   // `style.py` draws as a fade at that edge; at its end the words are drawn whole again. No page
   // names its regions (a region a page forgot scrolled with no cue: Settings, Fine-tune's form,
   // Training's charts, the Diagnosis fields). Not a region: a field's own box, a select's open
-  // list and the help bubble. A table's frame is a region like
+  // list and the help bubble's own box; the bubble's text is a region like any other (LR4: its own
+  // cue, a fade of a fixed length toggled by `help.py`, moved onto this one; `help.py` asks for it
+  // with `ShepShell.cue` once the bubble is placed, its changes laying nothing out). A table's frame is a region like
   // any other (LR2d: the Results and Compare frames were left out, so Compare's rows ran under its
   // edge with no cue and Results showed no cue on its left). A region scrolled sideways keeps
   // MORE_L while more lies past its left edge too (the skill's §2: a cue on each side where more
   // lies; X2), drawn after a pinned identity column where one is (`tables`, PIN_W).
   var MORE = 'data-shep-more', MORE_X = 'data-shep-more-x', MORE_L = 'data-shep-more-l';
-  var NOT_REGION = 'textarea, select, input, ul.option-list, #shep-help-bubble, #shep-help-bubble *';
+  var NOT_REGION = 'textarea, select, input, ul.option-list, #shep-help-bubble';
   function scrolls(v) { return v === 'auto' || v === 'scroll'; }
   // **The cue reaches the last line read, and stays a cue** (R-CUE, the owner's D4 of
   // 2026-11-24; the sweep's L7 check, C1, before it): a fade over the gap between two fields, or
@@ -1574,7 +1578,7 @@ _SHELL_JS = r"""
     var walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT), range = document.createRange();
     for (var n = walker.nextNode(); n; n = walker.nextNode()) {
       var p = n.parentElement;
-      if (!p || !n.data.trim() || p.closest(UNSAID)) { continue; }
+      if (!p || !n.data.trim() || unsaid(p, el)) { continue; }
       var pr = p.getBoundingClientRect();
       if (pr.bottom <= edge - reach || pr.top > edge || !seenEl(p)) { continue; }
       range.selectNodeContents(n);
@@ -1621,13 +1625,13 @@ _SHELL_JS = r"""
     var cs = el.querySelectorAll(CONTROLS);
     for (var i = 0; i < cs.length; i++) {
       var c = cs[i];
-      if (!c.closest(UNSAID) && seenEl(c) && ownScroll(c, el) && into(c.getBoundingClientRect())) { return true; }
+      if (!unsaid(c, el) && seenEl(c) && ownScroll(c, el) && into(c.getBoundingClientRect())) { return true; }
     }
     var words = units(el).map(function (u) { return u[1]; });
     var walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT), range = document.createRange();
     for (var n = walker.nextNode(); n; n = walker.nextNode()) {
       var p = n.parentElement;
-      if (!p || !n.data.trim() || p.closest(UNSAID) || !seenEl(p) || !ownScroll(p, el)
+      if (!p || !n.data.trim() || unsaid(p, el) || !seenEl(p) || !ownScroll(p, el)
           || (!p.closest(OWN_WORDS) && !words.some(function (w) { return w.contains(p); }))) { continue; }
       range.selectNodeContents(n);
       var rs = range.getClientRects();
@@ -1644,29 +1648,27 @@ _SHELL_JS = r"""
     var r = el.getBoundingClientRect(), top = r.top + el.clientTop, edge = top + el.clientHeight;
     return el.scrollTop <= 1 ? fadeAt(el, top, edge) : fadeLength(el, top, edge);
   }
-  // **A region never ends at a lone title** (R-CUE, the owner's D4 of 2026-11-24: "never show
-  // only a section title with every control under the edge"; the L8 close: Fine-tune's form
-  // ended at its Device and Run name labels, Settings' Data locations at its Import folder
-  // heading, each faded over its title with every control under the edge). Where the region's
-  // last line in view is a heading or a field's label (HEADS) and every control it heads (a
-  // field's own, a heading's up to the next heading) lies under the edge, the region ends in the
-  // gap above that title instead: its foot gives way by CUT px (a bottom margin, so a footer
-  // after it stays where it was), the title goes under the edge with its controls, and the cue
-  // (`fadeOf`) is drawn over the lines above it or, in a gap, as the edge cue. Never a fade over
-  // the title, and never more than half the region. It is measured with the region read whole
-  // at its top (its content never moves with the region's height), so the cut never depends on
-  // the state it sets. The cut is the region's top state only: scrolled down, the region gives
-  // the room back (`cue`, H01), and back at its top the cut is measured again.
+  // **A title may stand alone at a region's edge** (checkpoint A's question 10, the owner's answer
+  // (b) of 2026-12-09, withdrawing D4 of 2026-11-24 for titles: "a region runs to its foot and the
+  // fade says more lies below; no large blank is kept so that every title shows whole"). Until
+  // then a region whose last line in view was a heading or a field's label, every control it
+  // headed under the edge, ended in the gap above that title (`loneTitle`, deleted): at the top
+  // state the room it gave up was blank (41 px over Runtime settings' "Memory allocator" at
+  // 1280 x 720). Now a heading may stand under the fade, and a field's label, which the fade never
+  // covers (`covered`), over the edge cue. What the cut still sends under the edge whole is what
+  // the cue may not cover or cut: a control, a field's own words, a control parted from its words,
+  // a sliver of a line, a box starting in the gap the edge falls in (`cutOf`).
   var CUT = 'data-shep-more-cut';
-  var HEADS = 'h1, h2, h3, h4, h5, h6, [role=heading], legend, [data-testid="block-info"]';
   var LABEL = '[data-testid="block-info"]';
   // A field's own words (`covered`): its label and its note (Gradio's ``info=`` line).
   var OWN_WORDS = LABEL + ', .info-text';
   var CONTROLS = 'button, input:not([type=hidden]), textarea, select, a[href], [role=button], '
     + '[role=tab], [role=radio], [role=checkbox], [role=switch], summary';
-  var NOT_OWN = '.shep-i, .shep-copy, .shep-help, button.shep-why';
   var UNSAID = 'script, style, noscript, .sr-only, .shep-vh, [hidden], #shep-help-texts, '
     + '#shep-help-bubble, ul.option-list';
+  // `x` is kept out of what region `el` says: inside one of UNSAID that lies in `el` (a region
+  // inside the help bubble reads its own words; the bubble is no line of a region under it).
+  function unsaid(x, el) { var u = x.closest(UNSAID); return !!u && (!el || el.contains(u)); }
   // `p` is drawn in `el`'s own scroll, no region between them scrolling it.
   function ownScroll(p, el) {
     for (var a = p; a && a !== el; a = a.parentElement) {
@@ -1686,7 +1688,7 @@ _SHELL_JS = r"""
     var walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT), range = document.createRange();
     for (var n = walker.nextNode(); n; n = walker.nextNode()) {
       var p = n.parentElement;
-      if (!p || !n.data.trim() || p.closest(UNSAID) || !seenEl(p)) { continue; }
+      if (!p || !n.data.trim() || unsaid(p, el) || !seenEl(p)) { continue; }
       var pr = p.getBoundingClientRect();
       if (pr.bottom <= top || pr.top >= edge) { continue; }
       range.selectNodeContents(n);
@@ -1705,59 +1707,6 @@ _SHELL_JS = r"""
       if (line.top < edge - Math.max(1, line.height / 2)) { take(line, f); }
     }
     return low;
-  }
-  // The top of the title `el` would end at alone over `edge` (its last line in view a heading
-  // or a field's label, every control it heads under the edge, or for a heading over no control
-  // every line of words it heads); null where it ends otherwise.
-  function loneTitle(el, top, edge) {
-    var low = lowestLine(el, top, edge), head = low && low.el.closest(HEADS);
-    if (!head || !el.contains(head)) { return null; }
-    var field = head.matches(LABEL) ? head.closest('.block') : null, own = [];
-    function counts(c) { return !c.matches(NOT_OWN) && !c.closest(UNSAID) && seenEl(c); }
-    if (field) {
-      own = [].filter.call(field.querySelectorAll(CONTROLS), counts);
-    } else {
-      var all = el.querySelectorAll(CONTROLS + ', ' + HEADS), after = false;
-      for (var i = 0; i < all.length; i++) {
-        var x = all[i];
-        if (x === head) { after = true; continue; }
-        if (!after || head.contains(x)) { continue; }
-        if (x.matches(HEADS) && !x.matches(LABEL)) { break; }
-        if (x.matches(CONTROLS) && counts(x)) { own.push(x); }
-      }
-    }
-    // A heading over words alone (a facts group's rows: no control under it) heads its lines up
-    // to the next heading, and is alone when none of them shows (DR-12, LR4d: the Load drawer's
-    // facts ended at their "Data" title, faded at the edge, every row it heads under it).
-    if (!own.length) {
-      return !field && headsWords(el, head, edge) ? Math.min(head.getBoundingClientRect().top, low.r.top) : null;
-    }
-    for (var k = 0; k < own.length; k++) {
-      var q = lineOf(own[k]);
-      if (q.top < edge - Math.max(1, q.height / 2)) { return null; }
-    }
-    return Math.min(head.getBoundingClientRect().top, low.r.top);
-  }
-  // Whether the heading `head` heads words in `el` (a text line after it, up to the next heading
-  // that is no field's label) and none of them shows above `edge` (`shows`).
-  function headsWords(el, head, edge) {
-    var walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT), range = document.createRange();
-    var any = false;
-    for (var n = walker.nextNode(); n; n = walker.nextNode()) {
-      var p = n.parentElement;
-      if (!p || !n.data.trim() || head.contains(p) || p.closest(UNSAID) || !seenEl(p)
-          || !(head.compareDocumentPosition(n) & Node.DOCUMENT_POSITION_FOLLOWING)) { continue; }
-      var h = p.closest(HEADS);
-      if (h && !h.matches(LABEL)) { break; }
-      range.selectNodeContents(n);
-      var rs = range.getClientRects();
-      for (var i = 0; i < rs.length; i++) {
-        if (rs[i].width < 1 || rs[i].height < 1) { continue; }
-        if (shows(rs[i], edge)) { return false; }
-        any = true;
-      }
-    }
-    return any;
   }
   // What of a control must show for it to be seen (the L8 close, CK8-2: Diagnosis' Top-K box
   // showed its top border, 12 px, under the fade, its value and its label under the edge, and
@@ -1813,7 +1762,7 @@ _SHELL_JS = r"""
     var walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT), range = document.createRange();
     for (var n = walker.nextNode(); n; n = walker.nextNode()) {
       var p = n.parentElement;
-      if (!p || !n.data.trim() || p.closest(UNSAID) || !seenEl(p)) { continue; }
+      if (!p || !n.data.trim() || unsaid(p, el) || !seenEl(p)) { continue; }
       var pr = p.getBoundingClientRect();
       if (pr.bottom <= at || pr.top >= at) { continue; }
       range.selectNodeContents(n);
@@ -1830,7 +1779,7 @@ _SHELL_JS = r"""
     if (every) {
       var cs = el.querySelectorAll(CONTROLS);
       for (var k = 0; k < cs.length; k++) {
-        if (!cs[k].closest(UNSAID) && seenEl(cs[k])) { take(cs[k].getBoundingClientRect(), cs[k], true); }
+        if (!unsaid(cs[k], el) && seenEl(cs[k])) { take(cs[k].getBoundingClientRect(), cs[k], true); }
       }
     }
     return high;
@@ -1849,7 +1798,7 @@ _SHELL_JS = r"""
     var walker = document.createTreeWalker(w, NodeFilter.SHOW_TEXT), range = document.createRange(), best = null;
     for (var n = walker.nextNode(); n; n = walker.nextNode()) {
       var p = n.parentElement;
-      if (!p || !n.data.trim() || p.closest(UNSAID) || !seenEl(p)) { continue; }
+      if (!p || !n.data.trim() || unsaid(p, null) || !seenEl(p)) { continue; }
       range.selectNodeContents(n);
       var rs = range.getClientRects();
       for (var i = 0; i < rs.length; i++) {
@@ -1862,7 +1811,7 @@ _SHELL_JS = r"""
     var out = [], all = scope.querySelectorAll(TIED_BY);
     function add(c, w) {
       if (!c || !w || c === w || c.contains(w) || w.contains(c) || !seenEl(c) || !seenEl(w)
-          || w.closest(UNSAID) || c.closest(UNSAID)) { return; }
+          || unsaid(w, null) || unsaid(c, null)) { return; }
       var q = c.getBoundingClientRect(), f = firstLine(w);
       if (!f || q.height < 1 || f.top < q.bottom - 1 || f.top - q.bottom > 1.5 * f.height) { return; }
       for (var k = 0; k < out.length; k++) { if (out[k][0] === c && out[k][1] === w) { return; } }
@@ -1903,22 +1852,16 @@ _SHELL_JS = r"""
     }
     return high;
   }
-  // How far `el`'s foot gives way (px) for it to end in the gap above a lone title, or above a
-  // field's box that starts in the gap its edge falls in, read whole (its current cut added
-  // back): 0 for none.
-  // **One edge that holds both rules at once** (UI-SW-ER2, the external review of ffb1483): a
-  // box that starts in the gap goes under the edge whole, and that can leave the title over it
-  // alone, where the title rule was asked only before the box moved (Diagnosis at first use at
-  // 1280 x 720, the environment warning on two lines: Patient ID's input, 25 of its 43 px above
-  // the edge, went under it and left "Patient ID (optional)" over it with its one control under
-  // the edge). So the two rules are asked in turn until neither moves the edge, a title and the
-  // field it labels going under together. Each step only raises the edge (to a lone title's top,
-  // or to a box's top under the last line shown), so the steps end where neither rule moves it,
-  // or past half the region, where no cut is given; CUT_STEPS bounds them (a box, its label, the
-  // section heading over it, that heading's box: four, and the step that finds nothing to move;
-  // since LR2d a line cut without showing and a control parted from its words are asked too, each
-  // a step of its own before the box over them), and a cut that would need more is not given
-  // either.
+  // How far `el`'s foot gives way (px) for it to end above what its edge may not cut (a sliver of
+  // a line, a control parted from its words, a box that starts in the gap its edge falls in and,
+  // where the fade is refused, a control or a field's own words the edge cuts), read whole (its
+  // current cut added back): 0 for none.
+  // **One edge that holds every rule at once** (UI-SW-ER2, the external review of ffb1483): a
+  // box sent under the edge can leave another line or box over the new edge cut, so the rules are
+  // asked in turn until none moves the edge. Each step only raises the edge, so the steps end
+  // where none moves it, or past half the region, where no cut is given; CUT_STEPS bounds them,
+  // and a cut that would need more is not given either. A title left alone over the new edge
+  // stays there (checkpoint A's question 10, (b): the lone-title step is gone).
   var CUT_STEPS = 12;
   function cutOf(el) {
     var s = getComputedStyle(el), had = parseFloat(el.getAttribute(CUT)) || 0;
@@ -1934,11 +1877,9 @@ _SHELL_JS = r"""
     // `every`), at each step.
     var fade = fadeAt(el, top, edge), refused = !fade && fadeLength(el, top, edge) > 0;
     for (var i = 0; i < CUT_STEPS; i++) {
-      // A title under a title (a section's heading, then its label) goes one at a time; then a
-      // line the edge would cut without showing (`sliverTop`), and a control whose tied words
+      // A line the edge would cut without showing (`sliverTop`), and a control whose tied words
       // would be under the edge (`unitTop`), each going under it whole (LR2d).
-      var head = loneTitle(el, top, at);
-      if (head === null) { head = sliverTop(el, top, at, refused); }
+      var head = sliverTop(el, top, at, refused);
       if (head === null) { head = unitTop(el, top, at); }
       var next = head === null ? at : head;
       // A field's box, or a control's, that starts in the gap the edge falls in (under every
@@ -1980,7 +1921,7 @@ _SHELL_JS = r"""
   // the least band that held it). The cue is the region's own: its fade over its last line, or the
   // edge cue at its foot, both drawn inside the region's box (`style.py`), so nothing of the cue
   // lies outside the region, over its neighbours or in the room a cut gives up. That room is a
-  // cut rule's alone (a lone title, a line or a box the edge would cut, a control parted from its
+  // cut rule's alone (a line or a box the edge would cut, a control parted from its
   // words), never widened for a mark, and its ground is the box it lies in. The region's own
   // scrollbar is never hidden by the shared style; where it shows, it is the system's, and its
   // being set proves nothing about whether a reader sees it (systems may hide it at rest).
@@ -2000,7 +1941,7 @@ _SHELL_JS = r"""
     var more = scrolls(s.overflowY) && el.scrollHeight - el.scrollTop - el.clientHeight > 1;
     var side = scrolls(s.overflowX) && el.scrollWidth - el.scrollLeft - el.clientWidth > 1;
     var left = scrolls(s.overflowX) && el.scrollWidth > el.clientWidth + 1 && el.scrollLeft > 1;
-    // A foot given way to a lone title (CUT) ends in a gap: its cue is the edge cue.
+    // A foot given way by a cut (CUT) ends in a gap: its cue is the edge cue.
     var length = more && !el.hasAttribute(CUT) ? fadeOf(el) : 0, fade = length ? length + 'px' : '';
     if (el.style.getPropertyValue(FADE_VAR) !== fade) {
       if (fade) { el.style.setProperty(FADE_VAR, fade); } else { el.style.removeProperty(FADE_VAR); }
@@ -2011,7 +1952,7 @@ _SHELL_JS = r"""
     if (el.hasAttribute(MORE_L) !== left) { el.toggleAttribute(MORE_L, left); }
     // Its content may change size with no change this pass listens to (a chart drawn again at
     // its new width): a region marked once is watched for that too.
-    if ((more || side || left) && ro && !watched.has(el)) {
+    if ((more || side || left) && ro && !watched.has(el) && !el.closest(LAYS_NOTHING)) {
       watched.add(el);
       for (var k = el.firstElementChild; k; k = k.nextElementSibling) { ro.observe(k); }
     }
@@ -2489,12 +2430,39 @@ _SHELL_JS = r"""
   // shown's item with it; where that item is in view already nothing moves. Closing it with the
   // focus given back (Esc, a pick) brings the control into view again, so the focus is never left
   // off screen.
-  function cnavSet(open, focusButton) {
+  // **Closing it gives the page back as it was** (checkpoint A's question 13, the owner's (a) of
+  // 2026-12-09: the list stays in the flow, a page change while open, and closing it restores the
+  // page's scroll position and its inputs). Opening it notes where the document and every region
+  // the reader had scrolled stood (`kept`); closing it without going to another page (Esc, the
+  // control again, a click elsewhere, the page shown picked) puts each back once the list is gone,
+  // so neither the list's own room nor the scroll that brought it into view moves the reader. The
+  // list touches no input: what was entered stays as it was. A pick of another page drops the
+  // note (that page opens as a tab's click opens it).
+  var kept = null;
+  function scrolled() {
+    var out = [], all = document.body ? document.body.getElementsByTagName('*') : [];
+    var se = document.scrollingElement || document.documentElement;
+    out.push([se, se.scrollTop, se.scrollLeft]);
+    for (var i = 0; i < all.length; i++) {
+      var e = all[i];
+      if ((e.scrollTop > 0 || e.scrollLeft > 0) && !e.closest('#shep-cnav')) { out.push([e, e.scrollTop, e.scrollLeft]); }
+    }
+    return out;
+  }
+  function cnavSet(open, focusButton, leaving) {
     var btn = document.getElementById('shep-cnav-btn'), list = document.getElementById('shep-cnav-list');
     if (!btn || !list) { return; }
+    if (open && !cnavOpen) { kept = scrolled(); }
+    var back = !open && cnavOpen && !leaving ? kept : null;
+    if (!open) { kept = null; }
     cnavOpen = open;
     setAttr(btn, 'aria-expanded', open ? 'true' : 'false');
     setHidden(list, !open);
+    for (var k = 0; back && k < back.length; k++) {
+      if (!back[k][0].isConnected) { continue; }
+      if (back[k][0].scrollTop !== back[k][1]) { back[k][0].scrollTop = back[k][1]; }
+      if (back[k][0].scrollLeft !== back[k][2]) { back[k][0].scrollLeft = back[k][2]; }
+    }
     var here = open ? list.querySelector('[aria-current="page"]') || list.querySelector('button') : null;
     if (here && !fullyInView(here)) {
       list.scrollIntoView({block: 'start'});
@@ -2514,7 +2482,7 @@ _SHELL_JS = r"""
     var item = t.closest(CNAV_ITEM);
     if (item) {
       e.preventDefault();
-      cnavSet(false, true);
+      cnavSet(false, true, item.getAttribute('aria-current') !== 'page');
       restoring = false;
       // A research page's tabs mount on Research's first opening, which a busy page may take a
       // few seconds to draw: the pick waits for its tab that long (about 20 s of frames).
@@ -2541,7 +2509,7 @@ _SHELL_JS = r"""
   document.addEventListener('focusout', function (e) {
     var root = document.getElementById('shep-cnav');
     if (!cnavOpen || !root || !root.contains(e.target)) { return; }
-    if (e.relatedTarget && !root.contains(e.relatedTarget)) { cnavSet(false, false); }
+    if (e.relatedTarget && !root.contains(e.relatedTarget)) { cnavSet(false, false, true); }
   });
   // The tab button of the page shown, where a focus the compact form held goes when the full
   // form is drawn again.
@@ -2603,21 +2571,18 @@ _SHELL_JS = r"""
     // drawn less the words it draws now) and each words' box laid out on one line for the measure
     // alone (`lineWidth`, shown whatever the form hides), however the form draws them.
     var brandW = brand ? brand.offsetWidth : 0, room = shell.clientWidth;
-    var chipsW = 0, chipsShortW = 0, chipGap = parseFloat(getComputedStyle(chips).columnGap) || 0;
+    var chipsW = 0, chipGap = parseFloat(getComputedStyle(chips).columnGap) || 0;
     for (var c = 0; c < chips.children.length; c++) {
       var chip = chips.children[c], words = chip.querySelector('.shep-chip-text');
-      var short = chip.querySelector('.shep-chip-short');
-      var drawnWords = words && getComputedStyle(words).position !== 'absolute' ? words : short;
+      var drawnWords = words && getComputedStyle(words).position !== 'absolute' ? words : chip.querySelector('.shep-chip-short');
       var box = chip.offsetWidth - (drawnWords ? drawnWords.offsetWidth : 0) + (c ? chipGap : 0);
       // A words' box drawn wider than its words (one given a width) counts as drawn; the compact
       // form's clipped box is narrower than its words, so this changes nothing between the forms.
       var whole = Math.max(lineWidth(words, SHOWN), words ? words.offsetWidth : 0);
       var cap = words ? parseFloat(getComputedStyle(words).maxWidth) : NaN;
       chipsW += box + Math.min(whole, isNaN(cap) ? whole : cap);
-      chipsShortW += box + (short ? lineWidth(short, SHOWN) : whole);
     }
     var need = 16 + brandW + 24 + left + 24 + chipsW + 16 + settings + 16;
-    var needShort = 16 + brandW + 24 + left + 24 + chipsShortW + 16 + settings + 16;
     shell.style.setProperty('--shep-brand-w', brandW + 'px');
     shell.style.setProperty('--shep-settings-w', settings + 'px');
     // **Which form the header takes** (the compact navigation, LR2i; the module docstring), read
@@ -2627,11 +2592,14 @@ _SHELL_JS = r"""
     // not fit one line (the line the full form gives them; 16 px insets, 24 px between parts, as
     // `need`), or while the research pages' tabs with their groups' gaps do not fit theirs, or,
     // in a short window (the SHORT mark: the header drawn denser), while the full row 1 would need
-    // a second line even with the chips in their short words (`needShort`). The chips' whole words
-    // never decide it (the review's N-TRIGGER-1): they carry a job's details (the job runner, a
-    // holder's command), so a job stopping or a long holder turned the navigation over; where
-    // only they overflow, the full form takes D10's second line, as before LR2i. No size of the
-    // window decides it, only what the header holds in its words as drawn.
+    // D10's second line with the chips in their whole words (`need`): a long GPU holder's chip or
+    // a stopping job's then turns the header compact, the job's state still in view in its short
+    // words and its whole words a click away (its ⓘ), so a long name never squeezes the work area
+    // (checkpoint A's question 12, the owner's (b) of 2026-12-09; until then the chips' short words
+    // decided it, the review's N-TRIGGER-1, and those states took D10's second line). In a taller
+    // window the chips' whole words never decide it: where only they overflow, the full form takes
+    // D10's second line. No size of the window decides it beyond the SHORT mark, only what the
+    // header holds in its words as drawn.
     var navNeed = 16 + brandW + 24 + left + 24 + settings + 16;
     var rnav = document.getElementById('shep-research-nav');
     var rrow = rnav ? rnav.querySelector(':scope > .tab-wrapper > .tab-container') : null;
@@ -2647,7 +2615,7 @@ _SHELL_JS = r"""
       tabsOver = tabsNeed > rnav.clientWidth + 0.5;
     }
     var compact = !!compactNav && (navNeed > room || tabsOver
-      || (document.documentElement.hasAttribute(SHORT) && needShort > room));
+      || (document.documentElement.hasAttribute(SHORT) && need > room));
     var focused = document.activeElement;
     if (compact !== shell.classList.contains(COMPACT)) {
       if (!compact) { cnavSet(false, false); }
@@ -2712,21 +2680,24 @@ _SHELL_JS = r"""
   document.addEventListener('mouseover', titleAt, true);
   document.addEventListener('focusin', titleAt, true);
   document.addEventListener('input', titleAt, true);
-  // **Where the toasts sit** (LR2b; the WebUI skill's §9a; `style.py`'s toast rule): Gradio's
-  // one `.toast-wrap` under the header (its bottom, __TOAST_TOP__, so no toast covers the chips
-  // or Settings), and on the runtime footer's top (__TOASTS__="low", the footer's height in
-  // view, __TOAST_BOTTOM__) while the control in use, the focused one or the one last pressed
-  // (a click does not focus a button in every browser), lies under a toast where it is; back
-  // under the header when that control lies under it on the footer. A control under it both
-  // ways keeps it where it is. A press counts only until the focus or the keyboard moves on,
-  // and with no toast shown the wrap goes back under the header, so each toast is judged from
-  // there (the review of LR2b: a control pressed long before held a toast over the focused
-  // one). A toast takes no focus, and its arrival lays nothing out (`LAYS_NOTHING`): only this
-  // is measured again, then once more when its slide-in has ended, and again as the page or a
-  // region scrolls while a toast is shown (the header's bottom moves with it: the same
-  // review, a toast raised with the header scrolled away stayed over it once scrolled back).
-  var TOASTS = '__TOASTS__', TOAST_WRAP = '.toast-wrap', pressed = null;
-  var IN_USE = 'button, input, select, textarea, a[href], [role="button"], [role="tab"], [tabindex]';
+  // **Where the toasts sit** (LR2b; the WebUI skill's §9a; `style.py`'s toast rule; the owner's
+  // toast rule of 2026-12-09, PLAN §7, checkpoint A answered): one consistent place, Gradio's one
+  // `.toast-wrap` under the header at the top right (its bottom, __TOAST_TOP__), never moved to
+  // dodge content: a toast floats over the page on purpose, so covering words, a heading, a row or
+  // a chart there is no defect. It steps aside, onto the runtime footer's top (__TOASTS__="low",
+  // the footer's height in view, __TOAST_BOTTOM__), only where the control holding the focus would
+  // be entirely hidden under it (WCAG 2.4.11), and comes back under the header as soon as that is
+  // no longer so (the focus moved on, or no toast is shown); where it would hide that control on
+  // the footer too, it stays under the header. Until then it also stepped aside for the control
+  // last pressed and for any part of the control in use under it (LR2b). A toast takes no focus,
+  // and its arrival lays nothing out (`LAYS_NOTHING`): only this is measured again, then once more
+  // when its slide-in has ended, and again as the page or a region scrolls while a toast is shown
+  // (the header's bottom moves with it: a toast raised with the header scrolled away stayed over
+  // it once scrolled back, the review of LR2b).
+  // **A toast's live role follows its level** (the owner's item (4)): Error and Warning are
+  // announced at once (`role=alert`), Success and Info politely (`role=status`, Gradio's own for
+  // every level, set again here so the two can never disagree), each box set as it arrives.
+  var TOASTS = '__TOASTS__', TOAST_WRAP = '.toast-wrap';
   function headBottom() {
     var parts = document.querySelectorAll('#shep-brand, #shep-chips, #shep-nav > .tab-wrapper, '
       + '#shep-research-nav > .tab-wrapper, #shep-cnav .shep-cnav-bar, #shep-cnav-list');
@@ -2747,17 +2718,38 @@ _SHELL_JS = r"""
     var r = foot ? foot.getBoundingClientRect() : null;
     return r && r.height > 0 && r.top < bottom ? Math.max(0, Math.round(bottom - r.top)) : 0;
   }
-  function overlaps(a, b) { return a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom; }
-  function inUse() {
-    var found = [], focused = document.activeElement;
-    if (focused && focused !== document.body && focused !== document.documentElement && !focused.closest(TOAST_WRAP)) { found.push(focused); }
-    if (pressed && pressed.isConnected && found.indexOf(pressed) < 0) { found.push(pressed); }
-    var boxes = [];
-    for (var i = 0; i < found.length; i++) {
-      var r = found[i].getBoundingClientRect();
-      if (r.width > 0 && r.height > 0) { boxes.push(r); }
+  // The focused control's box (none for the page itself or a toast's own Close).
+  function focusBox() {
+    var f = document.activeElement;
+    if (!f || f === document.body || f === document.documentElement || f.closest(TOAST_WRAP)) { return null; }
+    var r = f.getBoundingClientRect();
+    return r.width > 0 && r.height > 0 ? r : null;
+  }
+  // Whether `boxes` (the toasts, each moved down by `dy`) hide every part of `r`: every point of a
+  // grid over it lies under one of them (a control seen in a gap between two toasts is not hidden).
+  function hidden(boxes, dy, r) {
+    for (var i = 0; i <= 4; i++) {
+      for (var j = 0; j <= 4; j++) {
+        var x = Math.min(Math.max(r.left + (r.right - r.left) * i / 4, r.left + 0.5), r.right - 0.5);
+        var y = Math.min(Math.max(r.top + (r.bottom - r.top) * j / 4, r.top + 0.5), r.bottom - 0.5);
+        var under = false;
+        for (var k = 0; k < boxes.length && !under; k++) {
+          var q = boxes[k];
+          under = x >= q.left && x <= q.right && y >= q.top + dy && y <= q.bottom + dy;
+        }
+        if (!under) { return false; }
+      }
     }
-    return boxes;
+    return true;
+  }
+  function toastRoles() {
+    var items = document.querySelectorAll(TOAST_WRAP + ' .toast-body');
+    for (var i = 0; i < items.length; i++) {
+      var t = items[i], urgent = t.classList.contains('error') || t.classList.contains('warning');
+      var role = urgent ? 'alert' : 'status', live = urgent ? 'assertive' : 'polite';
+      if (t.getAttribute('role') !== role) { t.setAttribute('role', role); }
+      if (t.getAttribute('aria-live') !== live) { t.setAttribute('aria-live', live); }
+    }
   }
   function toasts() {
     var root = document.documentElement, top = headBottom(), bottom = viewBottom(), room = footRoom(bottom);
@@ -2765,20 +2757,19 @@ _SHELL_JS = r"""
     root.style.setProperty('__TOAST_BOTTOM__', room + 'px');
     var wrap = document.querySelector(TOAST_WRAP);
     var items = wrap ? wrap.querySelectorAll('.toast-body') : [];
-    if (!items.length) { root.removeAttribute(TOASTS); return; }
-    var box = null;
+    toastRoles();
+    var focus = focusBox();
+    if (!items.length || !focus) { root.removeAttribute(TOASTS); return; }
+    var boxes = [], first = Infinity, last = -Infinity;
     for (var i = 0; i < items.length; i++) {
       var r = items[i].getBoundingClientRect();
-      box = box ? {left: Math.min(box.left, r.left), right: Math.max(box.right, r.right),
-                   top: Math.min(box.top, r.top), bottom: Math.max(box.bottom, r.bottom)}
-                : {left: r.left, right: r.right, top: r.top, bottom: r.bottom};
+      boxes.push(r); first = Math.min(first, r.top); last = Math.max(last, r.bottom);
     }
-    var used = inUse(), hit = function (b) { return used.some(function (u) { return overlaps(b, u); }); };
-    if (!hit(box)) { return; }
     var low = root.getAttribute(TOASTS) === 'low', gap = 8;
-    var shift = low ? (top + gap) - box.top : (bottom - room - gap) - box.bottom;
-    if (hit({left: box.left, right: box.right, top: box.top + shift, bottom: box.bottom + shift})) { return; }
-    if (low) { root.removeAttribute(TOASTS); } else { root.setAttribute(TOASTS, 'low'); }
+    // Each place's offset from where the toasts are drawn now.
+    var toTop = low ? (top + gap) - first : 0, toLow = low ? 0 : (bottom - room - gap) - last;
+    var aside = hidden(boxes, toTop, focus) && !hidden(boxes, toLow, focus);
+    if (aside !== low) { if (aside) { root.setAttribute(TOASTS, 'low'); } else { root.removeAttribute(TOASTS); } }
   }
   var placing = false;
   function toastsSoon() {
@@ -2787,17 +2778,9 @@ _SHELL_JS = r"""
     requestAnimationFrame(function () { placing = false; toasts(); });
     setTimeout(toasts, 400);
   }
-  document.addEventListener('pointerdown', function (e) {
-    var c = e.target && e.target.closest ? e.target.closest(IN_USE) : null;
-    if (c && !c.closest(TOAST_WRAP)) { pressed = c; }
-  }, true);
-  document.addEventListener('focusin', function (e) {
-    if (pressed && e.target !== pressed && !(e.target.closest && e.target.closest(TOAST_WRAP))
-        && !pressed.contains(e.target)) { pressed = null; }
-    toastsSoon();
-  }, true);
-  document.addEventListener('keydown', function (e) {
-    if (pressed && !(e.target && e.target.closest && e.target.closest(TOAST_WRAP))) { pressed = null; }
+  document.addEventListener('focusin', toastsSoon, true);
+  document.addEventListener('focusout', function () {
+    if (document.querySelector(TOAST_WRAP + ' .toast-body')) { toastsSoon(); }
   }, true);
   document.addEventListener('scroll', function () {
     if (document.querySelector(TOAST_WRAP + ' .toast-body')) { toastsSoon(); }
@@ -2836,7 +2819,7 @@ _SHELL_JS = r"""
     return false;
   }
   new MutationObserver(function (records) {
-    if (toastsChanged(records)) { toastsSoon(); }
+    if (toastsChanged(records)) { toastRoles(); toastsSoon(); }
     if (laysOut(records)) { update(); }
   })
     .observe(document.documentElement,
@@ -3015,7 +2998,10 @@ __DESCRIBED_BY__
   // choice, the L8 LOOK5's L8-1: the "Set by you" line's own line is measured only while drawn,
   // and the fold read its own result back, opening and closing about 24 times a second).
   window.ShepShell = {update: update, layOut: layout, title: title, titles: titles, kept: kept, sent: sent,
-                      go: goTo, restored: function () { restoring = false; update(); }};
+                      go: goTo, restored: function () { restoring = false; update(); },
+                      // ``cue``: the scroll cue of one region now, for a part whose changes lay
+                      // nothing out (the help bubble's text, placed by `help.py`).
+                      cue: function (el) { if (el && !el.matches(NOT_REGION)) { cue(el); } }};
 })();
 """
 

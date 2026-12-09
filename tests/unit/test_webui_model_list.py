@@ -1154,8 +1154,11 @@ const ROWS = '#shep-models-clinical-rows', FACTS = '#shep-models-clinical-facts'
     out[h] = await page.evaluate((F) => {
       const el = document.querySelector(F);
       const r = el.getBoundingClientRect(), edge = r.top + el.clientTop + el.clientHeight;
+      // The edge the region would have at its whole height (its cut given back).
+      const whole = edge + (parseFloat(el.getAttribute('data-shep-more-cut')) || 0);
       // A line shows where half its height or more lies above the edge.
       const shows = (q) => q.height > 0 && q.top + q.height / 2 < edge;
+      const wouldShow = (q) => q.height > 0 && q.top + q.height / 2 < whole;
       const lines = (node) => { const got = [], walk = document.createTreeWalker(node, NodeFilter.SHOW_TEXT);
         for (let n = walk.nextNode(); n; n = walk.nextNode()) {
           if (!n.data.trim()) { continue; }
@@ -1165,11 +1168,11 @@ const ROWS = '#shep-models-clinical-rows', FACTS = '#shep-models-clinical-facts'
         return got; };
       const titles = [...el.querySelectorAll('.shep-facts-sec')].map((sec) => {
         const head = sec.querySelector('h3'), body = sec.querySelector('.shep-facts-bd');
-        return { title: head.textContent.trim(), shown: lines(head).some(shows),
+        return { title: head.textContent.trim(), shown: lines(head).some(shows), whole: lines(head).some(wouldShow),
                  heads: !!body && lines(body).length > 0, said: !!body && lines(body).some(shows) };
       });
       return { layout: document.documentElement.getAttribute('data-shep-layout'),
-               over: el.scrollHeight > el.clientHeight + 1, titles };
+               over: el.scrollHeight > el.clientHeight + 1, more: el.hasAttribute('data-shep-more'), titles };
     }, FACTS);
   }
   console.log(JSON.stringify(out));
@@ -1178,16 +1181,17 @@ const ROWS = '#shep-models-clinical-rows', FACTS = '#shep-models-clinical-facts'
 """
 
 
-def test_the_load_drawers_facts_never_end_at_a_group_title_alone(root, serving, monkeypatch, tmp_path):
-    """**DR-12, Diagnosis' part** (the design review of LR2, 2026-12-08; LR4d): side by side at
-    1850 x 960 the Load drawer's facts ended with their "Data" title faded at the region's edge,
-    every row it heads under it. The titles were headings (h3) already, but the shared cut's
-    lone-title rule (R-CUE, the owner's D4: a region never ends at a title alone) asked only of a
-    title heading a control, and a facts group heads rows of words. In a real browser (skipped
-    without Node and Playwright), the drawer open for an operator and a file chosen, its facts read
-    at their top state as the window's height runs past each group's place: wherever the region
-    overflows, no group title shows above its edge without a line of what it heads (it goes under
-    the edge with its rows). A relation, at every height of the sweep: no height is a pass line."""
+def test_the_load_drawers_facts_run_to_their_foot_a_group_title_kept_in_view(root, serving, monkeypatch, tmp_path):
+    """**A group title may stand at the facts' edge** (checkpoint A's question 10, the owner's answer
+    (b) of 2026-12-09: a region runs to its foot and the fade says more lies below; D4 withdrawn
+    for titles). Side by side at 1850 x 960 the Load drawer's facts end at their "Data" title,
+    every row it heads under the edge (DR-12); LR4d had the shared cut send the title under the
+    edge with its rows, a blank kept under the line above. In a real browser (skipped without Node
+    and Playwright), the drawer open for an operator and a file chosen, its facts read at their top
+    state as the window's height runs past each group's place: wherever the region overflows it
+    draws its cue, and no group title the region's whole height shows is sent under its edge (the
+    cut, where one is given, never takes a title's line). Fails on 9106553 (at 960 the "Uses"
+    title under the cut). A relation, at every height of the sweep: no height is a pass line."""
     from src.webui.app import mount_options
     from tests.fixtures.browser import QUEUE_JS, node_with_playwright, run_node
     from tests.fixtures.served_page import served
@@ -1202,8 +1206,9 @@ def test_the_load_drawers_facts_never_end_at_a_group_title_alone(root, serving, 
     assert any(got["over"] for got in seen.values()), seen
     for height, got in seen.items():
         assert got["layout"] == "side", (height, got)
-        alone = [t["title"] for t in got["titles"] if t["shown"] and t["heads"] and not t["said"]]
-        assert alone == [], (height, got)
+        assert got["more"] or not got["over"], (height, got)
+        sent_under = [t["title"] for t in got["titles"] if t["whole"] and not t["shown"]]
+        assert sent_under == [], (height, got)
 
 
 #: **A stand-in model tree under the tree's own script** (the recheck of the LR fix, 2026-12-09):

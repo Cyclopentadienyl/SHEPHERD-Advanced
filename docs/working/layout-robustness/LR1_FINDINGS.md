@@ -1746,3 +1746,31 @@ lane's `evidence/lrfix/` (PROGRESS.md, logs, tools).
 **The review of the fix** (Codex, the same day: NOT READY): LOCATE-1 (P1) and PROOF-1 (P2) fixed as in the first row (`cf66841`); WALK-1 (P2) recorded: the walk keeps the reader's mouse click, and a keyboard reader's Tab to a row gets the browser's focus scroll, the focused row clear of the header by its scroll margin and the page's hold released (classified a reader's scroll, no test); RUNS-1 (P3): the tree's related browser tests run once on the fix (`test_the_drawers_list_and_details_each_scroll_on_their_own_in_a_browser`, `test_the_tree_folds_searches_filters_and_keeps_the_selection_in_a_browser`, `test_the_family_graph_in_a_browser`: 3 passed); PILL-1 (P3) as in the second row (`f6df33a`); DOC-1 (P3): these notes state the scroll rule's order and what it leaves, and the lane's PROGRESS is in time order.
 
 **The recheck** (2026-12-09, `1301e54`): choosing a row already whole in view had moved the list 4 to 36 px under the pointer (CHOICE-JUMP-1, P1, in a third of the recheck's own cases to clear a fold behind the header, so its suggested "unless a control is covered" would have kept the largest jumps), and now a chosen row standing whole between the header's edge and the foot's room keeps the reader's scroll and its hold places it only once the region's settling cuts it (`test_a_row_chosen_where_it_stands_in_view_keeps_the_readers_scroll`, a stand-in tree: fails on `6412f5e`, passes on the fix), the hold's release has a test that fails on a hold deaf to a reader's pointer (HOLD-PROOF-1, P2: `test_the_trees_hold_lets_go_at_the_readers_first_act_in_its_region`), the walk regression owes (1) and (2) at a reader's choice, the Models pin `"focusin" not in js` (failing since `cf66841`) checks what it meant, HOLD-RACE-1, COST-1 and ORACLE-SCOPE-1 (P3) stay as the recheck records them, and the affected browser tests (8 passed) and the [configured] page walk once (`6412f5e`'s 78 lines, none new) ran on it.
+
+## LR4s: shared rules and the shell (`wt/lr4s`, 2026-12-09)
+
+Built from `9106553`, commits `1cbbae6`, `e0c9274`, `aa529e2`, `82437d8` (evidence: `evidence/lr4s/`, PROGRESS.md and
+`logs/`). Each regression failed on the commit before its fix and passes after.
+
+- **Question 10 (b), the shared cut:** a region runs to its foot; a lone title may stand under the fade. The gate's
+  `edge-heading` rule is now `fade-cover` (the fade over a control, a field's label or note at the top state).
+- **Question 2 (a), `sliver`:** read at a region's top state only. The known lines this takes out of the gate (about
+  28 per checkpoint A: Models' detail, the family rows) were not listed here; checkpoint B's run shows them gone.
+- **Toasts:** one place; aside only for a focused control entirely hidden; roles by level. A toast over background
+  content (Models' aside heading at 1550 × 830) is no longer a line.
+- **Question 12 (b)** and **question 13 (a):** `test_webui_compact_nav.py`, 31 passed; before, 3 failed.
+- **Help bubble and DR-14:** `test_webui_type_scale` (marks 12 px beside 28 px words before) and the wheel test's cue
+  check.
+- **The gate's fixed numbers (Codex's point (i)), kept, with their reasons** (`tests/fixtures/browser.py`):
+  - `target-size` 24 × 24 px and the 24 px circle (≈2124-2142): WCAG 2.5.8's own measure.
+  - `field-border` and `cue-contrast` 3:1 (≈4042, 1542): WCAG 1.4.11's own ratio.
+  - `overlap` (boxes meeting by more than 2 px each way, ≈1000) and `clipped` (1 px, ≈1081): tolerances under the
+    relation (drawn over, cut by a box), so a touch of 1 to 2 px never fails by itself.
+  - `sliver`, `scroll-cue`, `fade-cover`: half or a quarter of the line's own height, relations in the line's units.
+  - `narrow-box`, ten "0" glyphs of the box's own font (≈976): it scales with the text, but it reads no value; a
+    relation (the value or placeholder whole in the box) would change lines on every page. Left for Codex.
+  - `sideways-scroll`'s pinned column under half the frame (≈2273): it mirrors the product's own pin rule (skill §2,
+    LR2d); a relation (a data cell whole beside the identity at the far end) needs the product rule changed too. Left.
+  - Visual-review rules (they never fail a test): `row-top` and `row-control-top` (2 px), `centred`, `split-group`
+    and `tab-lines` (8 and 4 px rows), `edge` (0.4 of the width), `row-height` (1.5 times).
+- **Not done:** before/after at question 10's listed stops (checkpoint B takes the shots); no screenshots taken.

@@ -105,8 +105,9 @@ that still carries a superseded rule is listed in the PLAN's §3.2.
   `minmax(0, 1fr)` and is what scrolls. A list and its detail are two areas and may each scroll; two vertical regions
   never nest, and the reader can always tell which one scrolls (its cue). Necessary local scrolling of a native
   input, text area or options list is not by itself a nested region or a violation (LR-S O5). Nothing sticky or
-  fixed, a toast included, may cover a chart's plot or axes, a table row or a focused control; a status line is a row
-  of its own (the run view: header, charts, resources).
+  fixed may cover a chart's plot or axes, a table row or a focused control; a toast floats over the page on purpose
+  and may cover them, but never hides the focused control entirely (§9a, the owner's toast rule of 2026-12-09); a
+  status line is a row of its own (the run view: header, charts, resources).
 - **Sideways scrolling only in its own frame** (LR-D3, WCAG 1.4.10's two-dimensional exception). The page never
   scrolls sideways. A table whose meaning is in comparing its columns (Results, Compare), or content that truly needs
   two dimensions (a chart, a map, the family graph when its room requires it), may scroll sideways inside its own
@@ -148,10 +149,11 @@ that still carries a superseded rule is listed in the PLAN's §3.2.
   goes under the edge whole too, as a box does, so no sliver of a line is drawn under either cue (BACKLOG 101; the
   shared cut since LR2d), and so does a control whose tied words (its state or reason line, tied by
   `aria-describedby` or `data-for`, right under it) the edge would leave under it: the two are seen together, or
-  neither. Words kept for a screen reader are no line. Where its last line in view would be a title (a
-  heading or a field's label) with every control it heads under the edge (a heading over words alone, such as a facts
-  group over its rows: every line it heads; LR4d, DR-12), the region ends in the gap above that
-  title, with the edge cue. A group title is drawn as a heading so that rule can see it. That cut is the region's
+  neither. Words kept for a screen reader are no line. **A title may stand alone at the edge** (checkpoint A's
+  question 10, the owner's (b) of 2026-12-09, withdrawing D4 for titles): a region runs to its foot and its cue says
+  more lies below; no room is given up so that a title shows whole with what it heads. A heading may stand under the
+  fade; a field's label, which the fade never covers, stands over the edge cue, its box drawing no ground across the
+  edge so the cue shows through (`style.py`). The cuts above, of what the cue may not cover or cut, are the region's
   top state only (H01, the owner's direction of 2026-11-28): scrolled down by any means, the region takes the room
   back in the same pass (taller by its cut, the block under it unmoved), content passing its edge with the fade or
   the edge cue; back at its top the cut is measured again from what it holds now, read as at its top (a scrollTop
@@ -167,8 +169,7 @@ that still carries a superseded rule is listed in the PLAN's §3.2.
   words the edge cuts going under it whole (`shell.py` `covered`, `cutOf`; LR2j's review); scrolled, content passes
   the edge under the fade, and the room every region keeps under what it brings into view (`--shep-caret-room`, in
   the body size) is more than the fade's reach, so a control the focus brings into view is never under it. The room
-  a cut gives up is blank at the top state and given back on scroll; whether it stays is the owner's (checkpoint A,
-  question 10). Where a clearer cue is needed, the owner judges from real screens: the region's own scrollbar (never hidden by the shared style; systems may hide it at rest, so its being
+  a cut gives up is blank at the top state and given back on scroll. Where a clearer cue is needed, the owner judges from real screens: the region's own scrollbar (never hidden by the shared style; systems may hide it at rest, so its being
   set proves nothing) and, only if asked, an arrow along the existing edge that covers no text, control or focus
   ring (aria-hidden and not focusable, or, if it can be pressed, named and operable by the keyboard). None is
   built yet. Tests check these relations (content reachable by wheel, keys and Tab; the cue present or gone with
@@ -309,17 +310,21 @@ locations' measuring script among them; the PLAN's R5 lists them.)*
   squeezing. That holds at normal widths, the owner's windows among them, where the tabs stay direct to click.
 - **The same navigation, compact when the header has no room for it** (LR-S2 §2, 2026-12-08; LR2i): where the
   brand, the area switch and Settings no longer fit one line, the research tabs with their groups' gaps no longer
-  fit theirs, or in a short window (`style.SHORT`) row 1 would need D10's second line even with the chips in their
-  short words, the shell presents the same two `gr.Tabs` compactly, decided from the full form's own widths as drawn,
-  never a ratio of the window. A chip's whole words never decide it (they carry a job's details, so a job stopping
-  turned the navigation over); where only they overflow, the full form takes D10's second line. One control (a disclosure button, `aria-expanded`) names the area and the page shown, the stage beside it
+  fit theirs, or in a short window (`style.SHORT`) row 1 would need D10's second line with the chips in their whole
+  words, the shell presents the same two `gr.Tabs` compactly, decided from the full form's own widths as drawn,
+  never a ratio of the window. In a short window a long GPU holder's or a stopping job's chip thus turns the header
+  compact, the job's state in view in its short words and its whole words a click away (checkpoint A's question 12,
+  the owner's (b) of 2026-12-09); in a taller window the chips' whole words never decide it, and where only they
+  overflow the full form takes D10's second line. One control (a disclosure button, `aria-expanded`) names the area and the page shown, the stage beside it
   as plain text, and opens a list of every area and page in the flow under the header (it covers nothing): the
   research pages in their groups (`shell.TAB_GROUPS`) under the stage words, the research area and the stages
   labels, never items; the full descriptions and Settings fold into it (`shell.COMPACT_NAV`). An item works the
   same tab buttons a click would (no second navigation, page state, event or request; a pick sends exactly what the
   same tab clicks send for its path, and of two choices the last wins), is disabled exactly while its tab is, and the
   page shown carries `aria-current`; opening the list brings that item into view, and Esc closes it and gives the
-  focus back to the control, in view. The chips keep their mark and their short words (`chips.Chip`'s `short`),
+  focus back to the control, in view. The open list is a page change in the flow; closing it without going to
+  another page puts the document's and every region's scroll back where they stood, and it touches no input
+  (question 13, the owner's (a)). The chips keep their mark and their short words (`chips.Chip`'s `short`),
   their whole words for a screen reader and their ⓘ one click away; a refusal's reason stays beside its control
   on the page, never only in the list. A switch between the forms keeps the page, input and selections and moves a
   focus the hidden form held to the form drawn. No separator starts or ends a line in either form; the wide form
@@ -546,13 +551,21 @@ no blanket count of repeated strings decides. Both are drawn from the same exist
   may show for less than 10 s (a measured limit, Gradio's timers not patched): what matters is in the page too.
 - A toast announces an event only once it has happened: "request sent", "job started" and "job done" never stand for
   one another.
-- It never takes keyboard focus and never covers the control in use, the focused control or the header chips (the
-  shell places `.toast-wrap` once); its close button works by keyboard; assistive technology announces it
-  (`role=status`). *(LR2b, 2026-12-07: `style.SHELL_CSS` and the head script's `toasts()` put `.toast-wrap` under
-  the header's bottom, and over the runtime footer's top while the control in use, focused or last pressed, lies
-  under a toast; at 85828a3 Gradio's own top right lay over row 1's chips and ⚙ Settings. Its review: a press counts
-  only until the focus or the keyboard moves on, the wrap goes back under the header once no toast is shown, and it
-  is placed again as the page or a region scrolls while a toast is shown.)*
+- **Where it sits, and what it may cover** (the owner's toast rule of 2026-12-09, after Codex's analysis; PLAN §7,
+  checkpoint A answered). A toast floats above the page on purpose: it is conspicuous, carries time-sensitive news,
+  and the reader reads it whole and closes it before going on, so covering background content (words, a heading, a
+  panel, a table row, a chart, the header's chips) is no defect (Carbon: toasts "cover content on the screen so they
+  should always be easily dismissed"; Atlassian: flags "overlay any content"; WCAG 2.2 regulates only the focused
+  component). What stays: (1) one consistent place, under the header at the top right, never moved to dodge content;
+  it steps aside only where the control holding the focus would be entirely hidden (WCAG 2.4.11, AA), onto the
+  runtime footer's top, and comes back once that is no longer so; (2) Warning and Error stay until closed, Success
+  and Info close after 10 s (above), what they say being in the page too; (3) a close button reached by keyboard, and
+  a toast never takes the focus; (4) Error and Warning are announced at once (`role=alert`), Success and Info politely
+  (`role=status`); (5) prominence by level: Error and Warning the strong treatment (a tinted ground and a bar of
+  their colour), Success and Info quieter (Gradio's white box, their icon). *(Built in LR4s, 2026-12-09:
+  `shell.py`'s `toasts()` and `toastRoles()`, `style.py`'s toast rule. Withdrawn: "never covers the control in use
+  … or the header chips" (LR2b's step aside for the control last pressed or any part of the one in use under it); the
+  focused control entirely hidden alone stays.)*
 - One toast per change of a job's state: a poll, a refresh, a redraw or a return to the page never raises an old
   event again, and the first read of the job records that exist is no event, nor is the first read of any one job
   (a poll's list that widens to old records raises nothing). A stop asked for is Info ("stopped"), a job left behind
@@ -682,7 +695,7 @@ height 1.5, paragraph spacing 2×, letters 0.12em, words 0.16em) with nothing cl
 - **Toasts** (§9a): `gr.Info`, `gr.Warning`, `gr.Success` and `raise gr.Error` take `duration` (10 s by default) and
   reach only the session whose **queued** event raised them: a `queue=False` event (`/run/predict`) or a browser-only
   act raises none. They stack in one fixed `.toast-wrap` at the top right, one box per level, `role=status` (the error
-  box too), focus never moved; the header shows only the level's word (`title=` is ignored); the text is sanitised
+  box too; the shell's head script sets Error and Warning to `role=alert`, §9a), focus never moved; the header shows only the level's word (`title=` is ignored); the text is sanitised
   HTML with `word-break: break-word`. A level's timer closes its whole group; only `duration=None` is untimed (`0`
   closes at once); a hidden tab's timers run on, throttled. `gr.mount_gradio_app` defaults `show_error=True`, which
   shows an uncaught exception's text, a server path included, to the session for 10 s (off in `app.mount_options()`
@@ -741,8 +754,10 @@ hands-on use), never folding them into "accepted".
 
 - **Gate: blocks delivery.** LR-D4's six kinds and unsafe output, and nothing else (besides them, only the owner's
   own product decisions block, where their records apply, below):
-  - *text or a control covered or clipped*, a sliver of a line at a region's edge included, under a fade or the
-    edge cue alike; a chart's labels, data or controls among them;
+  - *text or a control covered or clipped*, a sliver of a line at a region's edge at its top state included, under a
+    fade or the edge cue alike (a part of a line an ordinary scroll reveals is allowed: checkpoint A's question 2, (a),
+    2026-12-09), and a region's fade at its top state over a control or a field's label or note (`fade-cover`); a
+    chart's labels, data or controls among them;
   - *data that cannot be reached or is not whole*: the page scrolling sideways, a fact neither visible nor one
     activation away, a must-know fact, refusal or state said only in a toast, a unit or token broken against §2's
     text roles, an identifier cut with no full value to see and copy, an identifier or value shown or copied with
@@ -751,8 +766,8 @@ hands-on use), never folding them into "accepted".
     toggle or a reflow changes input, a selection or a job's state, or loses focus, or suddenly folds what is being
     read or used, a toast announcing an event that did not happen or raising an old one again (a poll, a refresh, a
     return, the first read);
-  - *focus lost*: not reachable by Tab, not visible at 3:1, covered by anything sticky or fixed, a toast included, or
-    taken by a toast;
+  - *focus lost*: not reachable by Tab, not visible at 3:1, covered by anything sticky or fixed, entirely hidden under
+    a toast (a toast over part of it is no finding, §9a), or taken by a toast;
   - *a hint on the wrong target*: a dimmed control's `aria-describedby` missing, empty or not next in reading order;
     words that point at a reason drawn elsewhere ("see above") or name a dimmed control's state ("disabled") instead
     of its cause; a help text drawn on the page instead of in its bubble;
@@ -763,13 +778,13 @@ hands-on use), never folding them into "accepted".
 
   A shape finding becomes a gate finding when it makes a fact misread, an operation's reason unreadable or content
   unreachable (LR-S O2): a line led by closing punctuation, or its mirror, a separator ending a line (`sep-end`); a
-  heading left alone at a region's edge (`edge-heading`); a notice's or reason's whole statement drawn twice on one
-  screen.
+  notice's or reason's whole statement drawn twice on one screen. (A title alone at a region's edge is no finding
+  since checkpoint A's question 10, (b), 2026-12-09: `edge-heading` is retired.)
 - **Visual review, copy review included: never fails the suite, never dropped.** Preferences of shape: how many columns,
   exactly how many lines, side by side rather than stacked, edges exactly flush, one row for facts, tabs or the header,
   gaps of a given size, a chart's plot height (`PLOT_MIN_HEIGHT`) and arrangement, a repeated fact with its reason, the
   three text sizes and two weights, a toast's wording and position and how it divides the content with the page. A line
-  led by closing punctuation (BACKLOG 99) and its mirror `sep-end`, `edge-heading`, `notice-repeat` and `reason-repeat`
+  led by closing punctuation (BACKLOG 99) and its mirror `sep-end`, `notice-repeat` and `reason-repeat`
   are reported here unless they mislead (above); their known shared roots are fixed and keep their regression evidence
   (LR-S O2). Copy review (LR-S O1): lead, sentence and option lengths, separator counts, the help budget
   (`budget_problems`), the banned words and semicolons, tokens in prose, tabular figures; reported with the text, never
@@ -831,8 +846,10 @@ frame in another), LR1d's (hint-order: any control's drawn hint next to it in re
 with its exceptions, spacing, an equivalent control, inline, the browser's own, a pair measured where both are drawn
 or where the same region moves both, so two meeting under one region's fold are found and a target its region has
 scrolled out of view is never measured against one drawn over its box; toggle-keeps and reflow-keeps: a fold,
-a Details toggle or a window's change keeps input, selection and focus, by real clicks and resizes; sliver: no line
-shown by less than half above a region's edge with its ink, under the fade or the edge cue alike; unsafe-output: no
+a Details toggle or a window's change keeps input, selection and focus, by real clicks and resizes; sliver: at a
+region's top state, no line shown by less than half above its edge with its ink, under the fade or the edge cue alike
+(checkpoint A's question 2, (a)); fade-cover: at a region's top state, no fade over a control or a field's label or
+note (LR-S2 §3, question 10, (b)); unsafe-output: no
 exception's text or server path in the page's text, folded or not; punct-split: no number parted at its own
 punctuation; focus-sticky: nothing sticky or fixed over any part of a focused control), token-break, chain-break (units
 read from the renderer's markup, `shep-unit`, `shep-fact`, `shep-nowrap` and the chips, never inferred
@@ -855,7 +872,7 @@ row-height, tab-lines (the tabs on one line, a separator at a line's start), rea
 not on its line or under it, or just before it: the old disabled-reason's reading by place), shape-pin (a page test's
 pinned arrangement, LR1c and LR1f), sideways-region (anything but a table or a picture scrolled sideways wider than
 320 CSS px: §2 says forms and prose reflow instead; its cue and its keys are the gate's), cue-contrast (a sideways
-frame's shade under 3:1, measured), edge-heading, notice-repeat,
+frame's shade under 3:1, measured), notice-repeat,
 reason-repeat, sep-end and lead-punct (LR1d: a line led by closing punctuation, named with its shared root where the
 markup shows it), its mirror (each a gate finding where it misleads, above: punct-split), and `repeat_problems`'
 repeats with their reasons; §6's toast checks wait for LR2b's shared entry point (`LOOK_JS`' `toastFacts`, a named
@@ -897,7 +914,8 @@ says "Firefox: not run", and the Firefox stops run where Playwright's Firefox is
   whole reason is said once, with a short phrase beside each control it dims (§9); not set up, not read yet, could
   not be read and lock not usable never share one state or one vague word (§6); a help bubble is judged by covering no
   control, readability and a reachable full reference, its two lines a reminder (§7); a region that must scroll has a
-  recognisable cue, never a lone title at its edge or a fade over blank space (§2); a path's source keeps a line of
+  recognisable cue, never a lone title at its edge (withdrawn for titles on 2026-12-09, checkpoint A's question 10) or
+  a fade over blank space (§2); a path's source keeps a line of
   its own; Firefox and Gradio are not patched for a single word's wrap. A screen that scrolls is judged by three
   questions: can the reader see the next step, find all of the content and see the focus.
 - **Decided (2026-11-21):** Models › By family is a node-link family view drawn as DOM, with no graph library, because
@@ -929,7 +947,7 @@ says "Firefox: not run", and the Firefox stops run where Playwright's Firefox is
   one shared entry point and the existing job state (§9a); no unexpected exception's raw text anywhere, and "Nothing
   changed" only where it is guaranteed (§9b, the fixed "Nothing on this page changed" words removed); counts and
   budgets as copy review, the gate kept for escaping, distinguishable options, complete information and unchanged
-  identifiers (§5, §7, §8, §12); a line led by punctuation, `edge-heading`, a whole statement drawn twice and the
+  identifiers (§5, §7, §8, §12); a line led by punctuation, a whole statement drawn twice and the
   chart's height as visual review unless they mislead (§2, §12); no minimum size forcing the page larger, the 320 CSS px
   reflow on every page (§1.1); text that follows the browser's default font size, the 14 px floor now 0.875rem
   (§2, §10); one Details level for rarely changed drawer fields (§1.5); dense forms by the shared rule only (§2);

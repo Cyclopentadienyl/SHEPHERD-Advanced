@@ -70,8 +70,10 @@ into one hidden container (`HelpRegistry.texts_html`), and the one head script
   (220 px at the least) where none of its width is clear, and where none is clear at any size, of
   every place tried the one over the fewest controls; failing all, narrower beside it, or on
   the side with more room with its height capped; a capped text scrolls
-  inside under the scroll cue (``data-shep-more``); at most 320 px wide (`BUBBLE_MAX_WIDTH`), the ⓘ's hit target at
-  least 24 × 24 px;
+  inside under the shell's scroll cue, the one every region has (``ShepShell.cue``, asked for once the
+  bubble is placed; LR4 moved the bubble's own fixed-length fade onto it); at most 320 px wide
+  (`BUBBLE_MAX_WIDTH`); the ⓘ's mark, and Copy's, sized in em of the text they stand beside (DR-14: under
+  200 % text they kept 12 and 14 px beside 30 px words), the ⓘ's hit target at least 24 × 24 px;
 - fills the bubble by the help text's grammar (`help_lines`, the WebUI
   skill's §7): its first line is the lead, shown bold; a line that starts
   with "- " is an item of one list; a line led by a short term and ": "
@@ -848,9 +850,8 @@ _HELP_JS = r"""
     bubble.style.setProperty('--shep-ax', Math.max(10, Math.min(chosen.w - 22, cx - chosen.left - 6)) + 'px');
     bubble.style.setProperty('--shep-ay', Math.max(10, Math.min(chosen.h - 22, cy - chosen.top - 6)) + 'px');
     // Its text capped (above, or by the room it has), the scroll cue every region that scrolls
-    // has (R-73, the shell's MORE, drawn by the style sheet) while more lies below.
-    var more = text.scrollHeight - text.scrollTop - text.clientHeight > 1;
-    if (text.hasAttribute('data-shep-more') !== more) { text.toggleAttribute('data-shep-more', more); }
+    // has (R-73), the shell's own: its changes lay nothing out, so it is asked for here.
+    if (window.ShepShell && window.ShepShell.cue) { window.ShepShell.cue(text); }
   }
   // Pinned, the bubble is a dialog named by its title; a preview (hover or
   // focus) is a tooltip.
@@ -1133,14 +1134,17 @@ HELP_HEAD = "<script>" + (_HELP_JS.replace("__I_ICON__", _I_ICON.replace("'", "\
 HELP_CSS = """
 button.shep-i {
   position: relative; display: inline-flex; align-items: center; justify-content: center; flex: none;
-  width: __HIT__px; height: __HIT__px; padding: 0; margin: -2px 0 -2px 4px; border: 0; border-radius: 50%;
-  background: transparent; color: #4b5260; cursor: pointer; vertical-align: middle; line-height: 1;
+  width: max(__HIT__px, 1.5em); height: max(__HIT__px, 1.5em); padding: 0; margin: -2px 0 -2px 4px; border: 0; border-radius: 50%;
+  background: transparent; color: #4b5260; cursor: pointer; vertical-align: middle; line-height: 1; font-size: inherit;
 }
 button.shep-i::before {
   content: ""; position: absolute; inset: 2px; border-radius: 50%;
   border: 1.5px solid #8d94a1; background: #fff;
 }
-button.shep-i > svg { position: relative; }
+/* The marks in em of the text they stand beside (DR-14): 12 px beside 14 px words, 14 px in Copy's
+   14 px, doubled with the browser's text setting; the hit target stays at least __HIT__ px. */
+button.shep-i > svg { position: relative; width: calc(12em / 14); height: calc(12em / 14); }
+button.shep-copy > svg { flex: none; width: 1em; height: 1em; }
 button.shep-i:hover, button.shep-i[aria-expanded="true"] { color: var(--shep-accent-text); }
 button.shep-i:hover::before, button.shep-i[aria-expanded="true"]::before { border-color: var(--shep-accent); background: var(--shep-accent-50); }
 button.shep-i:focus-visible { outline: 2px solid var(--shep-accent); outline-offset: 0; }

@@ -153,7 +153,9 @@ def test_the_bubble_is_a_tooltip_previewing_and_a_dialog_when_pinned():
     assert "openSoon(btn)" in head and "__" not in head.replace("__pwned", "")
     assert h.BUBBLE_MAX_WIDTH == 320 and "max-width: 320px" in h.HELP_CSS
     assert f"MAX_W = {h.BUBBLE_MAX_WIDTH}" in head
-    assert h.HIT_TARGET >= 24 and "width: 24px; height: 24px" in h.HELP_CSS
+    # The hit box: at least HIT_TARGET, growing with its words (DR-14; read in a browser by
+    # test_webui_type_scale at 16 and 32 px).
+    assert h.HIT_TARGET >= 24 and f"width: max({h.HIT_TARGET}px, 1.5em); height: max({h.HIT_TARGET}px, 1.5em)" in h.HELP_CSS
     # One close control in the head (the owner, 2026-11-25): no row under the text says "Esc".
     assert "x.setAttribute('aria-keyshortcuts', 'Escape')" in head and "shep-bubble-ft" not in head + h.HELP_CSS
     assert ".shep-bubble-x:focus-visible { outline: 2px solid" in h.HELP_CSS
@@ -1086,13 +1088,28 @@ const { chromium } = require('playwright');
       return !!b && !b.hidden;
     });
     const state = () => page.evaluate(() => {
+      // The shell's scroll cue on the bubble's text (LR4: the bubble's own cue moved onto it):
+      // whether it is marked as holding more, and whether its fade reaches over a line of its
+      // words drawn above its edge (the fade fades words, not blank), or the edge cue is drawn.
+      const cueOf = (bd) => {
+        const r = bd.getBoundingClientRect(), edge = r.top + bd.clientTop + bd.clientHeight;
+        const fade = parseFloat(bd.style.getPropertyValue('--shep-more-fade')) || 0;
+        const range = document.createRange(), walker = document.createTreeWalker(bd, NodeFilter.SHOW_TEXT);
+        let faded = false;
+        for (let n = walker.nextNode(); n && !faded; n = walker.nextNode()) {
+          range.selectNodeContents(n);
+          for (const q of range.getClientRects()) { if (q.bottom > edge - fade && q.top < edge) { faded = true; } }
+        }
+        return { more: bd.hasAttribute('data-shep-more'), edge: bd.hasAttribute('data-shep-more-edge'),
+                 faded: fade > 0 && faded };
+      };
       const b = document.getElementById('shep-help-bubble'), bd = b.querySelector('.shep-bubble-bd');
       const r = b.getBoundingClientRect();
       return { shown: !b.hidden && b.checkVisibility({ visibilityProperty: true }),
                role: b.getAttribute('role'), through: getComputedStyle(b).pointerEvents === 'none',
                box: { left: r.left, top: r.top, width: r.width, height: r.height },
                text: bd.scrollTop, room: bd.scrollHeight - bd.clientHeight, page: window.scrollY,
-               focus: document.activeElement.matches('#fld button.shep-i') };
+               focus: document.activeElement.matches('#fld button.shep-i'), cue: cueOf(bd) };
     });
     const wheel = async (dy) => {
       const before = await state();
@@ -1134,7 +1151,12 @@ def test_the_wheel_over_a_focus_preview_scrolls_its_text_though_clicks_go_throug
     it still lets the pointer through (clicks reach the control under it),
     the wheel over it scrolls its text and not the page, to the text's end,
     and the page past that end (the wheel is never held). Fails on 4b5cee6
-    (the page scrolled) and on e0e4237 (the preview took the pointer)."""
+    (the page scrolled) and on e0e4237 (the preview took the pointer). Its
+    text's scroll cue is the shell's, as every region's (LR4: the bubble's own
+    fixed-length fade retired): at its top a fade over its words or the edge
+    cue, at its end none."""
+    from src.webui.shell import SHELL_HEAD
+
     found = node_with_playwright()
     if found is None:
         pytest.skip("Node with Playwright is not installed")
@@ -1146,7 +1168,7 @@ def test_the_wheel_over_a_focus_preview_scrolls_its_text_though_clicks_go_throug
     page = tmp_path / "wheel.html"
     page.write_text(
         f"""<!doctype html><html><head><meta charset="utf-8">
-<style>body {{ margin: 0; font: 15px sans-serif; }} {h.HELP_CSS}</style>{h.HELP_HEAD}</head><body>
+<style>body {{ margin: 0; font: 15px sans-serif; }} {h.HELP_CSS}</style>{SHELL_HEAD}{h.HELP_HEAD}</head><body>
 <div style="height: 600px"></div><div style="padding: 0 40px">
 <div class="block" id="fld" style="width: 300px; padding: 16px; border: 1px solid #ccc">
 <label class="block" style="display: block"><span data-testid="block-info">Epochs</span><input></label>
@@ -1164,11 +1186,15 @@ def test_the_wheel_over_a_focus_preview_scrolls_its_text_though_clicks_go_throug
         # A focus preview whose text scrolls inside, more of it than one turn.
         assert opened["shown"] and opened["role"] == "tooltip" and opened["focus"], (size, s)
         assert opened["room"] > 240 and opened["text"] == 0, (size, s)
+        # The shell's cue on its text, as on every region (LR4): at its top, more below, a fade
+        # over its words or the edge cue; at its end, none.
+        assert opened["cue"]["more"] and (opened["cue"]["faded"] or opened["cue"]["edge"]), (size, s)
         # The pointer over it: it lets the pointer through.
         assert over["shown"] and over["through"], (size, s)
         # The wheel moves its text, not the page, and the pointer still goes through.
         assert s["wheeled"]["text"] > 0 and s["wheeled"]["page"] == opened["page"], (size, s)
         assert s["wheeled"]["shown"] and s["wheeled"]["through"] and s["wheeled"]["focus"], (size, s)
+        assert not s["end"]["cue"]["more"], (size, s)
         assert abs(s["end"]["text"] - opened["room"]) <= 1 and s["end"]["page"] == opened["page"], \
             (size, s)
         # Past the text's end the page scrolls on.

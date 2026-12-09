@@ -924,7 +924,7 @@ LOOK_JS = r"""
     const scope = tab || document.body, out = { beside: [], narrow: [], overlap: [], orphan: [], centred: [],
       split: [], edge: [], clipped: [], empty: [], help: [], notices: {}, tabs: null, inview: [], cue: [],
       wrapEnd: [], disabled: [], token: [], sepEnd: [], chain: [], rowTop: [], rowCtl: [], rowHeight: [],
-      sideways: [], edgeHead: [], reasons: {}, pointer: [], dimmed: [], sliver: [], leadPunct: [],
+      sideways: [], fadeCover: [], reasons: {}, pointer: [], dimmed: [], sliver: [], leadPunct: [],
       punctSplit: [], cueContrast: [] };
     const panelOf = (e) => panels.findIndex((p) => p.contains(e));
     /* A text's region for `beside`: its panel, else the outermost bar it is in (Training's run
@@ -1246,9 +1246,9 @@ LOOK_JS = r"""
        lies in the fade's upper half, left whole, or one cut by the edge with less than half its
        height above it, a sliver: R-CUE, the owner's D4 of 2026-11-24), sideways
        with no sideways cue (a mask, an inset shadow or a shade); what runs past a nested region is that region's own;
-     - edgeHead (R-CUE): a scroll region whose last line in view (half of it above the edge) is a
-       heading or a field's label while all of its controls lie under the edge (a control seen by
-       its value line where it holds one, else by its box, half of it above the edge);
+     - fadeCover (LR-S2 §3; checkpoint A's question 10, (b), 2026-12-09): at a region's top
+       state its fade over a control of its own or a field's label or note (a title alone under
+       the fade is allowed: D4 withdrawn for titles, the old edgeHead retired);
      - clipped (text): a text line cut by an ancestor that hides its overflow in that axis (no
        scroll region of that axis between them), a cut to an ellipsis included unless the whole
        words are its ``title``;
@@ -1335,8 +1335,8 @@ LOOK_JS = r"""
     // its computed box-shadow, never from the mark the layout pass sets (the pass may set its mark
     // and draw nothing, or draw a cue its mark does not say).
     const edgeCue = (e) => insetAt(e, 'bottom');
-    // A heading or a field's label (what a region must not end at alone, R-CUE).
-    const HEADS = 'h1, h2, h3, h4, h5, h6, [role=heading], legend, [data-testid="block-info"]';
+    // A field's own words: its label and its note (Gradio's ``info=`` line), which no cue covers.
+    const OWN_WORDS = '[data-testid="block-info"], .info-text';
     // What a page draws, each line of text and each control, with the element it belongs to.
     const items = [...texts.flatMap((x) => x.rects.map((r) => ({ el: x.el, r, t: x.t }))),
                    ...ctl.map((c) => ({ el: c, r: c.getBoundingClientRect(), t: say(c) }))]
@@ -1445,7 +1445,11 @@ LOOK_JS = r"""
       // tops are, from its font's metrics: `inkTop`), judged by this geometry under the fade, the
       // edge cue or none alike. The edge cue no longer exempts the region from it (it did,
       // browser.py:1101-1102 at c52db25: a crisp sliver over the edge cue was accepted outright).
-      if (sy) {
+      // Read at the region's top state only (scrolled 1 px or less; checkpoint A's question 2, the
+      // owner's (a) of 2026-12-09: a part of a line an ordinary scroll reveals is allowed, as the
+      // shared cut is the top state's alone); a focused control covered in any scroll state stays
+      // `focus-sticky`'s and `focus-covered`'s.
+      if (sy && g.scrollTop <= 1) {
         const cueName = edgeCue(g) ? 'the edge cue' : masked(g) ? 'the fade' : 'no cue';
         const cut = new Set();
         for (const it of lines) {
@@ -1498,36 +1502,26 @@ LOOK_JS = r"""
             + `(first: "${clip(below[0].t, 30)}")`);
         }
       }
-      // edgeHead (R-CUE): the last line in view is a heading or a field's label while everything
-      // it heads (its controls in the region: a field's own, a heading's up to the next heading)
-      // lies under the edge, so the region seems to end at a title. A control after the region
-      // (its panel's footer: Import beside a preview's heading) is no part of what the heading
-      // heads and lies under no edge of the region (the Datasets round's A17 walk, G3: the rule
-      // read Evaluation data's footer as the preview heading's controls).
-      if (sy && below.length) {
-        // A line is shown by half of it, as a control is seen (`seenAt`; the shell's `shows`).
-        const shownLines = lines.filter((it) => g.contains(it.el) && scroller(it.el, 'y') === g
-          && it.r.top <= box.bottom - Math.max(1, it.r.height / 2) && it.r.bottom > box.top);
-        const lastShown = shownLines.reduce((a, b) => (!a || b.r.top > a.r.top ? b : a), null);
-        const head = lastShown && lastShown.el.closest(HEADS);
-        if (head && g.contains(head)) {
-          const field = head.matches('[data-testid="block-info"]') ? head.closest('.block') : null;
-          const next = field ? null : [...g.querySelectorAll(HEADS)].find((h) => h !== head
-            && !h.matches('[data-testid="block-info"]')
-            && (head.compareDocumentPosition(h) & Node.DOCUMENT_POSITION_FOLLOWING));
-          const own = ctl.filter((c) => g.contains(c) && !c.matches('.shep-i, .shep-copy, .shep-help, button.shep-why')
-            && (field ? field.contains(c) : ((head.compareDocumentPosition(c) & Node.DOCUMENT_POSITION_FOLLOWING)
-              && !head.contains(c) && (!next || (c.compareDocumentPosition(next) & Node.DOCUMENT_POSITION_FOLLOWING)))));
-          // A control is seen by its value line where it holds one (its content box), else by
-          // its box, half of it above the edge (the L8 close, CK8-2: Top-K's box showed its top
-          // border under the fade, its value and its label under the edge).
-          const seenAt = (c) => { const q = valueLine(c) || c.getBoundingClientRect();
-            return q.top < box.bottom - Math.max(1, q.height / 2); };
-          if (own.length && !own.some(seenAt)) {
-            out.edgeHead.push(`${named(g)} ends in view at ${field ? 'the label' : 'the heading'} "${clip(lastShown.t, 30)}" `
-              + `(${named(head)}), its ${own.length} control${own.length > 1 ? 's' : ''} all under the edge `
-              + `(first: ${named(own[0])})`);
-          }
+      // fadeCover (LR-S2 §3: the cue never covers text in use, an operable area or the focus;
+      // checkpoint A's question 10, the owner's (b) of 2026-12-09, D4 withdrawn for titles): at a
+      // region's top state (scrolled 1 px or less), its fade lies over a control of its own scroll
+      // or a field's own words (its label, its note), which it would dim. A heading or any other
+      // line of words under the fade is the fade's purpose, a title alone at the edge included (it
+      // was `edgeHead`, a region ending at a lone title, D4). Scrolled, content passes the edge
+      // under the fade; the focused control's cover is `focus-sticky`'s and `focus-covered`'s.
+      if (sy && g.scrollTop <= 1 && masked(g)) {
+        const m = /calc\(100% - ([\d.]+)px\)/.exec(String(getComputedStyle(g).maskImage || getComputedStyle(g).webkitMaskImage));
+        const fade = m ? parseFloat(m[1]) : 0, from = box.bottom - fade;
+        const into = (q) => q.width >= 1 && q.height >= 1 && q.bottom > from + 0.5 && q.top < box.bottom - 0.5;
+        const under = fade <= 0 ? [] : [
+          ...ctl.filter((c) => g.contains(c) && scroller(c, 'y') === g && !unseen(c) && into(c.getBoundingClientRect()))
+            .map((c) => ({ el: c, t: say(c), what: 'control' })),
+          ...texts.filter((x) => g.contains(x.el) && scroller(x.el, 'y') === g && x.el.closest(OWN_WORDS)
+            && x.rects.some(into)).map((x) => ({ el: x.el, t: x.t, what: 'field\'s words' }))];
+        if (under.length) {
+          out.fadeCover.push(`${named(g)} fades its last ${Math.round(fade)} px at its top over a ${under[0].what} `
+            + `it may not cover: "${clip(under[0].t, 30)}" (${named(under[0].el)})`
+            + `${under.length > 1 ? `, and ${under.length - 1} more` : ''}`);
         }
       }
       // Sideways (LR1c, the skill's §2 sideways frame: "an edge cue on each side shows where more
@@ -2779,12 +2773,13 @@ LOOK_JS = r"""
     reflowEl = null;
     return out;
   };
-  /* **Toasts** (§6 of the PLAN; the skill's §9a): their checks (a must-know fact only in a toast,
-     a toast taking focus or covering what is in use, an old event raised again by a poll, a
-     refresh or the first read, a toast's text unsafe) wait for LR2b's one shared toast entry
-     point, which does not exist at this head. TODO(LR2b): read the entry point's toasts here and
-     give each check its class (`review.RULES`). Until then the page's toasts are read only by
-     `unsafe` (their words) and the focus walk (what they cover). */
+  /* **Toasts** (§6 of the PLAN; the skill's §9a; the owner's toast rule of 2026-12-09): the walk's
+     checks are the focused control never entirely hidden under a toast (the focus walk's
+     `focus-covered`; a toast over part of it, or over words, a heading, a row or a chart, is no
+     finding) and no internal information in a toast's words (`unsafe`, which reads the page's
+     text, the toasts' included). Closed by the keyboard, raised once and never taking the focus
+     are read where a toast is raised on purpose (`tests/unit/test_webui_notify.py`), a walk's
+     stops raising none of their own. */
   const toastFacts = () => null;
   /* What one window of the page shows: no sideways page scroll, its scroll
      regions, its text, its fields, its labels, its stage hint, its choices, and
@@ -2869,20 +2864,27 @@ LOOK_JS = r"""
       if (r.bottom <= 0 || r.top >= innerHeight || r.right <= 0 || r.left >= innerWidth) {
         covered.push(what + ' out of view'); continue;
       }
+      // A toast floats over the page on purpose (the owner's toast rule of 2026-12-09, PLAN §7): over
+      // part of the focused control it is no finding; the control entirely hidden under toasts is
+      // (WCAG 2.4.11, the shell steps the toasts aside then), read at the nine points below.
+      const TOAST = '.toast-wrap';
       const top = document.elementsFromPoint(r.left + r.width / 2, r.top + r.height / 2).find((e) => !passing(e, c));
-      if (top && !c.contains(top) && !top.contains(c)) { covered.push(what + ' under ' + named(top)); }
+      if (top && !c.contains(top) && !top.contains(c) && !top.closest(TOAST)) { covered.push(what + ' under ' + named(top)); }
       // Anything sticky or fixed over any part of it in view (LR1d; the skill's §2), read at nine
       // points of that part: the box drawn there first, or a box it is in, is sticky or fixed
       // and does not hold the control.
       const v = viewPart(c, r);
+      let toasted = 0;
       for (const [fx, fy] of [[0.1, 0.15], [0.5, 0.15], [0.9, 0.15], [0.1, 0.5], [0.5, 0.5], [0.9, 0.5], [0.1, 0.85], [0.5, 0.85], [0.9, 0.85]]) {
         if (v.width < 1 || v.height < 1) { break; }
         const t = document.elementsFromPoint(v.left + fx * v.width, v.top + fy * v.height).find((e) => !passing(e, c));
         if (!t || c.contains(t) || t.contains(c)) { continue; }
+        if (t.closest(TOAST)) { toasted += 1; continue; }
         let k = t;
         while (k && k !== document.body && !(/^(sticky|fixed)$/.test(getComputedStyle(k).position) && !k.contains(c))) { k = k.parentElement; }
         if (k && k !== document.body) { sticky.push(`${what} under the ${getComputedStyle(k).position} ${named(k)}`); break; }
       }
+      if (toasted === 9) { covered.push(what + ' entirely hidden under a toast'); }
       const ratios = [...cue(before[0], look(c), c), ...(box === c ? [] : cue(before[1], look(box), box))];
       if (!ratios.length || Math.max(...ratios) < 3) { cues.push(what + ' ' + (ratios.length ? Math.max(...ratios) : 'none')); }
     }
@@ -3945,9 +3947,10 @@ def ui_findings(seen: list[dict[str, Any]], rules: tuple[str, ...] = UI_RULES) -
       included), or two in one area (a panel, or an area a page marks inside one,
       ``shep-area``): one scroll region per area;
     - ``focus-covered``: a focused control out of view, or with anything but another control's
-      own overlay over its centre (`document.elementsFromPoint`);
-    - ``focus-sticky`` (LR1d): anything sticky or fixed over any part of a focused control in
-      view, read at nine points of it;
+      own overlay or a toast over its centre (`document.elementsFromPoint`), or entirely hidden
+      under toasts (the owner's toast rule of 2026-12-09: a toast over part of it is no finding);
+    - ``focus-sticky`` (LR1d): anything sticky or fixed but a toast over any part of a focused
+      control in view, read at nine points of it;
     - ``tab-reach`` (the review of LR1): an enabled control, drawn and under no layer, that the
       real Tab pressed from the page's start never reached once the focus went round the page
       (`TAB_WALK_JS`; a radio group and a tablist one stop each); a walk whose focus never went
@@ -4124,7 +4127,7 @@ LAYOUT_RULES = ("beside", "narrow-box", "overlap", "orphan", "centred", "split-g
                 "clipped", "empty-region", "help-on-page", "notice-repeat", "tab-groups", "tab-lines",
                 "in-view", "scroll-cue", "wrap-end", "adjacency", "reason-place", "token-break", "sep-end",
                 "chain-break", "row-top", "row-control-top", "row-height", "sideways-scroll", "sideways-region", "floor",
-                "edge-heading", "reason-repeat", "pointer-words", "dimmed-words", "settle", "reach",
+                "fade-cover", "reason-repeat", "pointer-words", "dimmed-words", "settle", "reach",
                 "next-step", "scroll-relation", "sliver", "lead-punct", "punct-split", "target-size",
                 "hint-order", "unsafe-output", "toggle-keeps", "reflow-keeps", "cue-contrast", "reflow-2d")
 _LAYOUT_KEYS = {"beside": "beside", "narrow-box": "narrow", "overlap": "overlap", "orphan": "orphan",
@@ -4132,7 +4135,7 @@ _LAYOUT_KEYS = {"beside": "beside", "narrow-box": "narrow", "overlap": "overlap"
                 "empty-region": "empty", "help-on-page": "help", "scroll-cue": "cue",
                 "wrap-end": "wrapEnd", "reason-place": "disabled", "token-break": "token",
                 "sep-end": "sepEnd", "chain-break": "chain", "row-top": "rowTop",
-                "row-control-top": "rowCtl", "row-height": "rowHeight", "edge-heading": "edgeHead",
+                "row-control-top": "rowCtl", "row-height": "rowHeight", "fade-cover": "fadeCover",
                 "pointer-words": "pointer", "dimmed-words": "dimmed", "sliver": "sliver",
                 "lead-punct": "leadPunct", "punct-split": "punctSplit", "in-view": "inview",
                 "cue-contrast": "cueContrast"}
@@ -4236,14 +4239,15 @@ def layout_findings(seen: list[dict[str, Any]], rules: tuple[str, ...] = LAYOUT_
     reading order; ``target-size``, a pointer target under 24 x 24 CSS px with none of WCAG
     2.5.8's exceptions; ``toggle-keeps``, a fold or Details toggle that changed what was entered
     or chosen or took the focus away (`TOGGLE_WALK_JS`); ``reflow-keeps``, a window's change that
-    did so (the walk's stop on the same page at another size); ``sliver``, a line its region's
-    edge cuts with less than half of it shown and some of its ink above, under the fade, the edge
-    cue or none; ``unsafe-output``, an exception's text or a server path in the page's text;
+    did so (the walk's stop on the same page at another size); ``sliver``, at a region's top
+    state (checkpoint A's question 2, (a), 2026-12-09), a line its edge cuts with less than half
+    of it shown and some of its ink above, under the fade, the edge cue or none; ``unsafe-output``, an exception's text or a server path in the page's text;
     ``punct-split``, a number parted at its own punctuation; and, visual review, ``lead-punct``,
     a line led by closing punctuation, named with its shared root where the markup shows it
     (BACKLOG 99: the renderer's unit ending before its comma, LR2a). The focus walk's
-    ``focus-sticky`` is `ui_findings`'. §6's toast checks wait for LR2b's entry point
-    (`LOOK_JS`' ``toastFacts``).
+    ``focus-sticky`` is `ui_findings`'. §6's toast checks: a focused control entirely hidden
+    under a toast is ``focus-covered`` (a toast over part of it is no finding, the owner's toast
+    rule of 2026-12-09), its words ``unsafe-output`` (`LOOK_JS`' Toasts).
 
     The shape rules:
 
@@ -4277,10 +4281,11 @@ def layout_findings(seen: list[dict[str, Any]], rules: tuple[str, ...] = LAYOUT_
       less than half of it above the edge);
       sideways, no mask, inset shadow or shade: a table
       wider than its panel, its cells cut;
-    - ``edge-heading`` (R-CUE, the owner's D4 of 2026-11-24): a scroll region whose last line in
-      view is a heading or a field's label while all of its controls lie under the edge (a
-      control seen by its value line where it holds one, else by its box, half of it above the
-      edge: a box's top border under the fade is no control seen);
+    - ``fade-cover`` (LR-S2 §3: the cue covers no text in use, control or focus): at a region's
+      top state, its fade drawn over a control of its own scroll or a field's label or note. It
+      replaces ``edge-heading`` (a region ending at a lone title, the owner's D4 of 2026-11-24),
+      withdrawn for titles by checkpoint A's question 10, (b), 2026-12-09: a title may stand alone
+      under the fade, the region running to its foot;
     - ``reason-repeat`` (R-WHY, the owner's D6 of 2026-11-24; it extends ``notice-repeat``, which
       it reports when both are asked): a cause's whole reason said more than once on one screen,
       a notice by its key, D8's refusal by the header chip (``data-reason="d8"``) and every block
@@ -4384,8 +4389,8 @@ def layout_findings(seen: list[dict[str, Any]], rules: tuple[str, ...] = LAYOUT_
                 found("reflow-keeps", f"from {reflow['from']}, the focus on {reflow['focus']} went to {reflow['now']}")
             for what in reflow.get("changed", ()):
                 found("reflow-keeps", f"from {reflow['from']}, {what}")
-        # TODO(LR2b): §6's toast checks, once the shared toast entry point exists
-        # (`LOOK_JS`' ``toastFacts``, the stop's ``check.toasts``).
+        # §6's toast checks: the focus walk's ``focus-covered`` (a focused control entirely hidden
+        # under a toast) and ``unsafe-output``; the rest in test_webui_notify (`LOOK_JS`' Toasts).
         facts = stop["check"].get("floor")
         if "floor" in rules and facts is not None:
             side = facts.get("side") or facts.get("layout") == "side"

@@ -489,7 +489,7 @@ def test_in_a_browser_an_unexpected_exception_shows_no_text_of_its_own(tmp_path)
     output was taken for its line, so a read drew the act's words over a region). Served with
     the dashboard's mount options and guard, in Chromium, each control raising an exception
     that holds a server path and markup: an act that declares its line draws the
-    unexpected-error notice there and raises one Error toast (``role=status``) saying the page
+    unexpected-error notice there and raises one Error toast (``role=alert``) saying the page
     shows what is known; an act with no line declared raises one Error toast with the step and
     leaves every region as it was; a ``queue=False`` act with no line raises nothing (the limit
     PLAN §6 names); one that shows its progress on a text box shows Gradio's own "Error" mark
@@ -511,7 +511,7 @@ def test_in_a_browser_an_unexpected_exception_shows_no_text_of_its_own(tmp_path)
                        ("t-solo", "Check the job state or refresh the page to confirm the result."),
                        ("t-many", "Check the job state or refresh the page to confirm the result.")):
         (toast,) = seen[id_]["toasts"]
-        assert "error" in toast["cls"] and toast["role"] == "status", toast
+        assert "error" in toast["cls"] and toast["role"] == "alert", toast
         assert _said(toast["text"]).endswith(f"Unexpected error while processing. {words}"), toast
     # The line leads with the shared mark of an error (`renderers.STATUS_MARKS`), whatever its shape.
     from src.webui.components.renderers import STATUS_MARKS
@@ -542,6 +542,12 @@ const { chromium } = require('playwright');
                    [r.left + 2, r.bottom - 2], [r.right - 2, r.bottom - 2]];
       return pts.some(([x, y]) => document.elementsFromPoint(x, y).some((e) => e.closest('[data-testid="toast-body"]'))); })
       .map((el) => el.id || el.className || el.tagName); }`;
+  // Every point of a 5 x 5 grid over the element under a toast: entirely hidden (WCAG 2.4.11).
+  const HIDDEN = `(el) => { if (!el || el === document.body) return false; const r = el.getBoundingClientRect();
+    if (!r.width || !r.height) return false; const pts = [];
+    for (let i = 0; i <= 4; i++) for (let j = 0; j <= 4; j++) pts.push([Math.min(Math.max(r.left + r.width * i / 4, r.left + 1), r.right - 1),
+                                                                   Math.min(Math.max(r.top + r.height * j / 4, r.top + 1), r.bottom - 1)]);
+    return pts.every(([x, y]) => document.elementsFromPoint(x, y).some((e) => e.closest('[data-testid="toast-body"]'))); }`;
   for (const [w, h] of [[1850, 960], [1280, 720]]) {
     const page = await (await browser.newContext({ viewport: { width: w, height: h }, deviceScaleFactor: 1 })).newPage();
     await page.goto(url, { waitUntil: 'load' });
@@ -557,20 +563,21 @@ const { chromium } = require('playwright');
       await act();
       await page.waitForSelector('.toast-wrap [data-testid="toast-body"]', { timeout: 30000 });
       await page.waitForTimeout(1500);
-      const seen = await page.evaluate(([raiserSel, under]) => {
-        const u = eval(under);
+      const seen = await page.evaluate(([raiserSel, under, hiddenFn]) => {
+        const u = eval(under), hidden = eval(hiddenFn);
         const focused = document.activeElement;
         return {
           toasts: [...document.querySelectorAll('.toast-wrap [data-testid="toast-body"]')].map((t) => ({
             cls: t.className, role: t.getAttribute('role'), live: t.getAttribute('aria-live'), text: t.innerText })),
           under: { chips: u('#shep-chips .shep-chips, #shep-nav .right-tab-group [role="tab"]'), raiser: u(raiserSel),
                    focused: focused && focused !== document.body ? u([focused]) : [] },
+          focusedHidden: hidden(focused),
           focused: focused ? (focused.id || focused.closest('[id]')?.id || focused.tagName) : null,
           place: document.documentElement.getAttribute('data-shep-toasts'),
           wrap: (() => { const r = document.querySelector('.toast-wrap [data-testid="toast-body"]').getBoundingClientRect();
                          return [r.left, r.top, r.right, r.bottom].map(Math.round); })(),
           text: document.body.innerText };
-      }, [raiser, UNDER]);
+      }, [raiser, UNDER, HIDDEN]);
       if (shots) { await page.screenshot({ path: `${shots}/${name}_${w}x${h}.png` }); }
       const close = await page.$('.toast-wrap [data-testid="toast-close"]');
       seen.closeTab = await close.evaluate((b) => b.tabIndex);
@@ -624,14 +631,15 @@ def raising_acts(monkeypatch) -> None:
     monkeypatch.setattr(model_list, "ListClock", boom)
 
 
-def test_on_the_pilots_a_toast_covers_no_chip_nor_the_control_in_use(monkeypatch, tmp_path):
-    """**The toasts' place** (the skill's §9a; PLAN §6's checks; at 85828a3 Gradio's own top
-    right put them over row 1's chips and ⚙ Settings). On Training, Datasets and Models at
-    1850 x 960 and 1280 x 720, an act that raises: one Error toast (``role=status``) in the
-    page's words, no exception text on the page; under it no header chip, no Settings, not
-    the control that raised it and not the focused one (each point of theirs read with
-    `elementsFromPoint`); the focus where the reader left it; its Close button in the tab
-    order and working from the keyboard. Training's Start (LR3a) and Datasets' Use for training
+def test_on_the_pilots_a_toast_never_hides_the_focused_control(monkeypatch, tmp_path):
+    """**The toasts' place** (the skill's §9a; PLAN §6's checks; the owner's toast rule of
+    2026-12-09: one consistent place under the header, aside only where the focused control would
+    be entirely hidden, WCAG 2.4.11). On Training, Datasets and Models at 1850 x 960 and
+    1280 x 720, an act that raises: one Error toast (``role=alert``, announced at once) in the
+    page's words, no exception text on the page; the focused control never entirely hidden under
+    it (a 5 x 5 grid of its points read with `elementsFromPoint`; a chip, words or the raising
+    control under a part of it is no defect); the focus where the reader left it; its Close
+    button in the tab order and working from the keyboard. Training's Start (LR3a) and Datasets' Use for training
     (LR3c) declare their lines (`shell.progress_on`): each toast says the page shows what is
     known, and once the toast is closed the page still says it (the run bar's notice; the use
     line's unexpected-error notice; PLAN §6)."""
@@ -654,10 +662,12 @@ def test_on_the_pilots_a_toast_covers_no_chip_nor_the_control_in_use(monkeypatch
     assert len(seen) == 6
     for stop, step in seen.items():
         (toast,) = step["toasts"]
-        assert "error" in toast["cls"] and toast["role"] == "status", (stop, toast)
+        assert "error" in toast["cls"] and toast["role"] == "alert" and toast["live"] == "assertive", (stop, toast)
         assert toast["text"].endswith("Unexpected error while processing. The page shows what is known.") \
             or "Check the job state or refresh the page" in toast["text"], (stop, toast)
-        assert step["under"] == {"chips": [], "raiser": [], "focused": []}, (stop, step["under"], step["wrap"])
+        # Under the header in its one place, or aside on the footer only for the focused control;
+        # over a chip, words or the raising control it is no defect (the owner, 2026-12-09).
+        assert step["place"] in (None, "low") and not step["focusedHidden"], (stop, step["under"], step["wrap"])
         assert "secret" not in step["text"] and "onerror" not in step["text"], stop
         assert step["closeTab"] >= 0 and step["after"]["toasts"] == 0, stop
     for size in ("1850x960", "1280x720"):
@@ -674,21 +684,25 @@ def test_on_the_pilots_a_toast_covers_no_chip_nor_the_control_in_use(monkeypatch
 
 
 def _placement_blocks():
-    """Two small pages as the shell places toasts on: (a) a header at the top, a control near the
-    top right (under the toasts' place under the header) and a field near the bottom right (under
-    their place on the footer); (b) a page that scrolls, its header chips in the flow at its top
-    and an act at its foot that raises an Error toast (it stays until closed)."""
+    """Two small pages as the shell places toasts on: (a) a header at the top; under the toasts'
+    place under it a small button the toast hides entirely and a wide one it hides in part; a
+    field near the bottom right (under their place on the footer); (b) a page that scrolls, its
+    header chips in the flow at its top and an act at its foot that raises an Error toast (it
+    stays until closed)."""
     style = ("<style>#shep-brand { position: fixed; top: 0; left: 0; right: 0; height: 56px; "
-             "background: #ddd; z-index: 1; } #t-top { position: fixed !important; top: 90px; "
-             "right: 40px; width: 200px; z-index: 1; } #t-low { position: fixed !important; "
-             "bottom: 70px; right: 40px; width: 300px; z-index: 1; } #runtime_footer { position: "
-             "fixed; bottom: 0; left: 0; right: 0; height: 40px; background: #eee; }</style>")
+             "background: #ddd; z-index: 1; } #t-small { position: fixed !important; top: 76px; "
+             "right: 60px; width: 60px; min-width: 0; z-index: 1; } #t-part { position: fixed "
+             "!important; top: 76px; right: 300px; width: 600px; z-index: 1; } #t-low { position: "
+             "fixed !important; bottom: 70px; right: 40px; width: 300px; z-index: 1; } "
+             "#runtime_footer { position: fixed; bottom: 0; left: 0; right: 0; height: 40px; "
+             "background: #eee; }</style>")
     with gr.Blocks() as fixed:
         gr.HTML(style + "<div>header</div>", elem_id="shep-brand")
-        top = gr.Button("Top act", elem_id="t-top")
+        small = gr.Button("Go", elem_id="t-small")
+        gr.Button("A wide act the toast covers in part", elem_id="t-part")
         low = gr.Textbox(label="Low field", elem_id="t-low", lines=1)
         gr.HTML("<div>footer</div>", elem_id="runtime_footer")
-        top.click(lambda: notify.announce(notify.Event(notify.FINISHED, "Run a")) and None, None, None)
+        small.click(lambda: notify.announce(notify.Event(notify.FINISHED, "Run a")) and None, None, None)
         low.submit(lambda _v: notify.announce(notify.Event(notify.SAVED, "The note")) and None,
                    low, None)
     with gr.Blocks() as scrolled:
@@ -700,37 +714,56 @@ def _placement_blocks():
     return fixed, scrolled
 
 
-#: (a) A control pressed at the top right moves the toast onto the footer; closed, then the field
-#: at the bottom right reached by the keyboard raises the next one. (b) The page scrolled until
-#: its header is gone, its foot act raises an Error toast, then the page is scrolled back.
+#: (a) The small button under the toasts' place pressed (a click focuses it in Chromium): the
+#: toast would hide it entirely, so the wrap steps onto the footer; the focus moved to the wide
+#: button, which the toast under the header hides only in part: back under the header; closed by
+#: the keyboard; then the field at the bottom right reached by the keyboard raises the next one,
+#: under the header. (b) The page scrolled until its header is gone, its foot act raises an Error
+#: toast, then the page is scrolled back.
 PLACED_JS = r"""
 const { chromium } = require('playwright');
 (async () => {
   const [fixedUrl, scrolledUrl] = process.argv.slice(2);
   const browser = await chromium.launch();
-  const under = `(sel) => { const el = document.querySelector(sel); const r = el.getBoundingClientRect();
-    const pts = [[r.left + r.width / 2, r.top + r.height / 2], [r.left + 4, r.top + 4], [r.right - 4, r.bottom - 4]];
-    return pts.some(([x, y]) => document.elementsFromPoint(x, y).some((e) => e.closest('[data-testid="toast-body"]'))); }`;
+  // Some, or every, point of a 5 x 5 grid over the element under a toast.
+  const under = `(sel, all) => { const el = document.querySelector(sel); const r = el.getBoundingClientRect(); const pts = [];
+    for (let i = 0; i <= 4; i++) for (let j = 0; j <= 4; j++) pts.push([Math.min(Math.max(r.left + r.width * i / 4, r.left + 1), r.right - 1),
+                                                                   Math.min(Math.max(r.top + r.height * j / 4, r.top + 1), r.bottom - 1)]);
+    const hit = ([x, y]) => document.elementsFromPoint(x, y).some((e) => e.closest('[data-testid="toast-body"]'));
+    return all ? pts.every(hit) : pts.some(hit); }`;
+  const roles = () => [...document.querySelectorAll('.toast-wrap [data-testid="toast-body"]')]
+    .map((t) => [t.className.includes('error') ? 'error' : t.className.includes('success') ? 'success' : 'other', t.getAttribute('role'), t.getAttribute('aria-live')]);
+  const ground = () => { const t = document.querySelector('.toast-wrap [data-testid="toast-body"]'), s = getComputedStyle(t);
+    return { ground: s.backgroundColor, page: getComputedStyle(document.body).backgroundColor, bar: /inset/.test(s.boxShadow) }; };
   const out = {};
   let page = await (await browser.newContext({ viewport: { width: 1280, height: 720 }, deviceScaleFactor: 1 })).newPage();
   await page.goto(fixedUrl, { waitUntil: 'load' });
-  await page.waitForSelector('#t-top');
+  await page.waitForSelector('#t-small');
   await page.waitForTimeout(1200);
-  await page.click('#t-top');
+  await page.click('#t-small');
   await page.waitForSelector('.toast-wrap [data-testid="toast-body"]');
   await page.waitForTimeout(1200);
-  out.pressed = await page.evaluate((u) => ({ place: document.documentElement.getAttribute('data-shep-toasts'),
-                                              topUnder: eval(u)('#t-top') }), under);
-  await page.click('.toast-wrap [data-testid="toast-close"]');
+  out.pressed = await page.evaluate(([u, r]) => ({ place: document.documentElement.getAttribute('data-shep-toasts'),
+                                                 focused: document.activeElement.id, hidden: eval(u)('#t-small', true),
+                                                 roles: eval(r)() }), [under, `(${roles})`]);
+  out.successLook = await page.evaluate((g) => eval(g)(), `(${ground})`);
+  await page.focus('#t-part');
+  await page.waitForTimeout(900);
+  out.part = await page.evaluate((u) => ({ place: document.documentElement.getAttribute('data-shep-toasts'),
+                                           partUnder: eval(u)('#t-part', false), hidden: eval(u)('#t-part', true) }), under);
+  await page.focus('.toast-wrap [data-testid="toast-close"]');
+  await page.keyboard.press('Enter');
   await page.waitForTimeout(1000);
-  out.closed = await page.evaluate(() => document.documentElement.getAttribute('data-shep-toasts'));
+  out.closed = await page.evaluate(() => ({ place: document.documentElement.getAttribute('data-shep-toasts'),
+                                            toasts: document.querySelectorAll('.toast-wrap [data-testid="toast-body"]').length }));
   await page.focus('#t-low textarea, #t-low input');
   await page.keyboard.type('x');
   await page.keyboard.press('Enter');
   await page.waitForSelector('.toast-wrap [data-testid="toast-body"]');
   await page.waitForTimeout(1500);
   out.keyboard = await page.evaluate((u) => ({ focused: document.activeElement.closest('[id]').id,
-                                               focusedUnder: eval(u)('#t-low textarea, #t-low input') }), under);
+                                               place: document.documentElement.getAttribute('data-shep-toasts'),
+                                               focusedUnder: eval(u)('#t-low textarea, #t-low input', false) }), under);
   await page.context().close();
   page = await (await browser.newContext({ viewport: { width: 760, height: 700 }, deviceScaleFactor: 1 })).newPage();
   await page.goto(scrolledUrl, { waitUntil: 'load' });
@@ -742,10 +775,12 @@ const { chromium } = require('playwright');
   await page.click('#t-foot');
   await page.waitForSelector('.toast-wrap [data-testid="toast-body"]');
   await page.waitForTimeout(1200);
+  out.errorRoles = await page.evaluate((r) => eval(r)(), `(${roles})`);
+  out.errorLook = await page.evaluate((g) => eval(g)(), `(${ground})`);
   await page.mouse.wheel(0, -5000);
   await page.waitForTimeout(1200);
   out.back = await page.evaluate((u) => ({ scrolled: Math.round(window.scrollY || document.scrollingElement.scrollTop),
-                                           chipsUnder: eval(u)('#shep-chips .shep-chips'),
+                                           chipsUnder: eval(u)('#shep-chips .shep-chips', false),
                                            toasts: document.querySelectorAll('.toast-wrap [data-testid="toast-body"]').length }), under);
   console.log(JSON.stringify(out));
   await browser.close();
@@ -753,14 +788,19 @@ const { chromium } = require('playwright');
 """
 
 
-def test_a_toast_keeps_off_the_focused_control_and_the_header_scrolled_back(tmp_path):
-    """**The regressions** (the review of LR2b, R1-TL-3 and R1-TL-4; both fail on 0d4d1a0).
-    (a) A control pressed long before no longer holds a toast over the one the keyboard
-    focused: closed, the wrap goes back under the header, and the next toast, raised from a
-    field at the bottom right reached by the keyboard, leaves that field clear. (b) A toast
-    raised while the header is scrolled away moves under it again when the page is scrolled
-    back, so it never covers the chips. Served with the dashboard's mount options (the shell's
-    script), in Chromium."""
+def test_a_toast_keeps_its_place_and_steps_aside_only_for_a_focused_control_it_would_hide(tmp_path):
+    """**The toast's one place** (the owner's toast rule of 2026-12-09, PLAN §7, items (1) to (5);
+    WCAG 2.4.11). (a) A focused control the toast under the header would hide entirely: the wrap
+    steps onto the footer, the control clear; the focus moved to a control it hides only in part:
+    back under the header, over part of that control (no defect); the Close button reached and
+    pressed by the keyboard closes it; a field at the bottom right reached by the keyboard raises
+    the next one under the header, the field clear. (b) A toast raised while the header is
+    scrolled away moves under it again when the page is scrolled back (its one place, R1-TL-4).
+    Each toast's live role follows its level: Success ``status`` (polite), Error ``alert``
+    (assertive), and so does its prominence (the Error's ground tinted and barred, the Success's
+    Gradio's quiet box). Fails on 9106553: the wrap stayed on the footer for the control last pressed
+    (LR2b's rule), and every level was ``status``. Served with the dashboard's mount options (the
+    shell's script), in Chromium."""
     from src.webui.app import mount_options
     from tests.fixtures.browser import node_with_playwright, run_node
     from tests.fixtures.served_page import served
@@ -770,11 +810,18 @@ def test_a_toast_keeps_off_the_focused_control_and_the_header_scrolled_back(tmp_
     fixed, scrolled = _placement_blocks()
     with served(fixed, **mount_options()) as one, served(scrolled, **mount_options()) as two:
         seen = run_node(PLACED_JS, tmp_path, one[:-len("gradio_api")], two[:-len("gradio_api")])
-    assert seen["pressed"] == {"place": "low", "topUnder": False}, seen
-    assert seen["closed"] is None, seen                                 # back under the header
-    assert seen["keyboard"] == {"focused": "t-low", "focusedUnder": False}, seen
-    assert seen["chipsAway"] < 0 and seen["back"]["scrolled"] == 0, seen
-    assert seen["back"] == {"scrolled": 0, "chipsUnder": False, "toasts": 1}, seen
+    pressed = seen["pressed"]
+    assert pressed["focused"] == "t-small" and pressed["place"] == "low" and not pressed["hidden"], seen
+    assert pressed["roles"] == [["success", "status", "polite"]], seen
+    assert seen["part"] == {"place": None, "partUnder": True, "hidden": False}, seen
+    assert seen["closed"] == {"place": None, "toasts": 0}, seen
+    assert seen["keyboard"] == {"focused": "t-low", "place": None, "focusedUnder": False}, seen
+    assert seen["errorRoles"] == [["error", "alert", "assertive"]], seen
+    # Prominence by level (item (5)): the Error toast's ground is tinted and barred, the Success
+    # toast's the quiet box Gradio draws.
+    error, success = seen["errorLook"], seen["successLook"]
+    assert error["ground"] != success["ground"] and error["bar"] and not success["bar"], seen
+    assert seen["chipsAway"] < 0 and seen["back"] == {"scrolled": 0, "chipsUnder": False, "toasts": 1}, seen
 
 
 # ---------------------------------------------------------------------------
