@@ -3250,55 +3250,108 @@ def ui_walk_read_only(ui_world):
                    headers=READ_ONLY_HEADERS, state="read_only")
 
 
-#: **What lies behind a model tree's sticky header where the page left it** (each tree drawn): its
-#: region's scroll, each row the header's edge cuts (its sticky cells' foot) and each control of a
-#: row behind the header within the region's view.
+#: **Where a model tree's own scroll left its located row, and what its sticky header covers**
+#: (each tree drawn whose header sticks to a region that scrolls down; the review of the LR fix,
+#: 2026-12-09): each control of a row behind the header; how much of the located row (the list's
+#: ``data-locate``, D04) lies out of the region's view between the header's edge and the region's
+#: foot; each line of a row's words the header's edge cuts. The same read at every scroll position
+#: the region has that shows some of the located row (put back after), so a test can tell the
+#: page's position from the best one the region allows.
 _TREE_HEAD_JS = r"""() => [...document.querySelectorAll('table.shep-mtree')].filter((t) => t.getClientRects().length)
   .map((t) => {
-    const th = t.tHead && t.tHead.querySelector('th');
-    let reg = t.parentElement;
-    while (reg && reg !== document.body && !(/(auto|scroll)/.test(getComputedStyle(reg).overflowY)
-           && reg.scrollHeight > reg.clientHeight)) { reg = reg.parentElement; }
-    if (!th || !reg || reg === document.body || getComputedStyle(th).position !== 'sticky') {
-      return { scrolled: 0, cut: [], under: [] };
+    let reg = null;
+    for (let a = t.parentElement; a && a !== document.body; a = a.parentElement) {
+      const cs = getComputedStyle(a);
+      if (/^(visible|clip)$/.test(cs.overflowX) && /^(visible|clip)$/.test(cs.overflowY)) { continue; }
+      reg = /(auto|scroll)/.test(cs.overflowY) ? a : null;
+      break;
     }
-    const top = reg.getBoundingClientRect().top + reg.clientTop, edge = th.getBoundingClientRect().bottom;
-    const words = (e) => e.innerText.replace(/\s+/g, ' ').trim().slice(0, 40);
-    const cut = [], under = [];
-    for (const tr of t.querySelectorAll(':scope > tbody > tr')) {
-      const b = tr.getBoundingClientRect();
-      if (!b.height || b.bottom <= top || b.top >= edge - 0.5) { continue; }
-      if (b.bottom > edge + 0.5) { cut.push(words(tr)); }
-      for (const c of tr.querySelectorAll('button, a[href], input, select, textarea, summary')) {
-        const q = c.getBoundingClientRect();
-        if (q.height && q.bottom > top && q.top < edge) { under.push(`${c.className} "${c.getAttribute('aria-label') || words(c)}"`); }
+    const th = t.tHead && t.tHead.querySelector('th'), ts = th && getComputedStyle(th);
+    const wrap = t.closest('[data-locate]'), key = wrap && wrap.getAttribute('data-locate');
+    const row = key && [...t.querySelectorAll('tr[data-key]')].find((r) => r.getAttribute('data-key') === key);
+    const max = reg ? reg.scrollHeight - reg.clientHeight : 0;
+    if (!reg || max <= 0 || !ts || ts.position !== 'sticky' || !row || !row.getClientRects().length) {
+      return { key, scrolls: false };
+    }
+    const top = reg.getBoundingClientRect().top + reg.clientTop, foot = top + reg.clientHeight;
+    const edge = top + (parseFloat(ts.top) || 0) + th.getBoundingClientRect().height;
+    const words = (e) => e.textContent.replace(/\s+/g, ' ').trim().slice(0, 40);
+    const read = () => {
+      const b = row.getBoundingClientRect(), under = [], cut = [];
+      for (const tr of t.querySelectorAll(':scope > tbody > tr')) {
+        const r = tr.getBoundingClientRect();
+        if (!r.height || r.bottom <= top || r.top >= edge) { continue; }
+        for (const c of tr.querySelectorAll('button, a[href], input, select, textarea, summary')) {
+          const q = c.getBoundingClientRect();
+          if (q.height && q.bottom > top + 0.5 && q.top < edge - 0.5) { under.push(`${c.className} "${c.getAttribute('aria-label') || words(c)}"`); }
+        }
+        const walk = document.createTreeWalker(tr, NodeFilter.SHOW_TEXT);
+        for (let n = walk.nextNode(); n; n = walk.nextNode()) {
+          if (!n.textContent.trim()) { continue; }
+          const range = document.createRange();
+          range.selectNodeContents(n);
+          for (const q of range.getClientRects()) {
+            if (q.height && q.top < edge - 0.5 && q.bottom > edge + 0.5) { cut.push(words(n)); }
+          }
+        }
       }
+      const shown = Math.max(0, Math.min(b.bottom, foot) - Math.max(b.top, edge));
+      return { hidden: Math.round(Math.max(0, b.height - shown - 0.5)), shown: Math.round(shown), under, cut };
+    };
+    const at = reg.scrollTop, here = read();
+    const cost = (m) => [m.under.length, m.hidden, m.cut.length];
+    const less = (x, y) => { const i = x.findIndex((v, k) => v !== y[k]); return i >= 0 && x[i] < y[i]; };
+    let best = null;
+    for (let p = 0; p <= max; p++) {
+      reg.scrollTop = p;
+      const m = read(), c = cost(m);
+      if (m.shown > 0 && (!best || less(c, best.cost))) { best = { at: p, cost: c }; }
     }
-    return { scrolled: reg.scrollTop, cut, under };
+    reg.scrollTop = at;
+    const rows = [...t.querySelectorAll('tr[data-key]')].filter((r) => r.getClientRects().length);
+    return { key, scrolls: true, chosen: row.classList.contains('shep-on'), last: row === rows[rows.length - 1],
+             at, max, ...here, cost: cost(here), best };
   })"""
 
 
 def test_nothing_sticky_covers_a_model_trees_control_where_the_page_leaves_it(ui_world, tmp_path):
-    """**Checkpoint A's full run, the configured walk** (2026-12-09): at 1280 x 720 Diagnosis'
-    Change model drawer opened with its tree scrolled 40 px by the list's own `locate` (the model
-    in use, 2 px past the region's foot, brought up to the foot's room, every region's scroll
-    padding), its run's row, its name and its fold toggle, behind the tree's sticky header and
-    the row's next line cut by the header's edge: "words "Model" (th) drawn over button.shep-fold
-    by 22 x 16 px" (LR3b's fe9faed made that row four lines in the drawer). The shared tree
-    draws Models' list too. At the drawer's stops (opened, and a row chosen as a reader clicks
-    it) and Models' with a row chosen: the walk's overlap rule finds nothing drawn over a
-    control, and in every tree drawn the header's edge cuts no row and no control of a row lies
-    behind it."""
+    """**Checkpoint A's full run, the configured walk, and the fix's review** (2026-12-09): at
+    1280 x 720 Diagnosis' Change model drawer opened with its tree scrolled by the list's own
+    `locate`, the model in use brought up to the region's foot room and its run's row, its name
+    and fold toggle, behind the tree's sticky header ("words "Model" (th) drawn over
+    button.shep-fold"). The first fix took the scroll back to the run row's top, and the model in
+    use left the region's view: the list is drawn before the drawer's region takes its height
+    (taller at 1280 x 640 and 1366 x 620), and the row was placed once. The shared tree draws
+    Models' list too. At the walk's drawer stops (1280 x 720 and 1280 x 640, and a row chosen as a
+    reader clicks it), a short window, Models with the walk's row chosen and, in a window short
+    enough to cut Models' last row at its region's foot, that row chosen by a reader's click on its
+    part in view (the tree then scrolls to show it): in every tree whose region
+    scrolls, no position the region has covers fewer controls with the header, nor then shows
+    more of the located row (whole wherever a position keeps it whole with no control covered),
+    nor then cuts fewer lines of words with the header's edge; some of the located row is in
+    view; at a stop where a position covers no control, the walk's overlap rule finds nothing."""
     from tests.fixtures.browser import layout_problems, walk_ui
 
-    stops = [s for s in _layout_walk_stops(True) if s.get("open") and list(s["size"]) == [1280, 720]
-             and s["page"] in ("clinical", "models")]
-    assert {s["page"] for s in stops} == {"clinical", "models"}, stops
+    foot_pick = {"click": "#shep-models-research-search-lbl", "shown": "#shep-models-research-search",
+                 "pick": "#shep-models-research-rows tr[data-key]:not([hidden]) >> nth=-1",
+                 "picked": "#shep-mp-detail h2[data-key]"}
+    stops = [s for s in _layout_walk_stops(True) if s.get("open") and s["page"] in ("clinical", "models")
+             and list(s["size"]) in ([1280, 720], [1280, 640])]
+    stops += [{"size": [1366, 620], "page": "clinical", "open": _LOAD_DRAWER, "focus": False},
+              {"size": [1280, 580], "page": "models", "open": foot_pick, "focus": False}]
     seen = walk_ui(ui_world["page"], tmp_path, stops, extra_js=_TREE_HEAD_JS, state="configured")
-    assert layout_problems(seen, ("overlap",)) == []
+    placed = {s["page"] for s in seen for tree in s["extra"] if tree["scrolls"]}
+    assert placed == {"clinical", "models"}, [(s["size"], s["page"], s["extra"]) for s in seen]
     for s in seen:
+        where = (s["size"], s["page"], s.get("open"), s.get("picked"))
         for tree in s["extra"]:
-            assert tree["cut"] == [] and tree["under"] == [], (s["size"], s["page"], s.get("open"), tree)
+            if tree["scrolls"]:
+                assert tree["cost"] == tree["best"]["cost"], (where, tree)
+                assert tree["shown"] > 0, (where, tree)
+        if s.get("open") == foot_pick["shown"]:
+            assert any(t["scrolls"] and t["chosen"] and t["last"] for t in s["extra"]), (where, s["extra"])
+        if all(t["best"]["cost"][0] == 0 for t in s["extra"] if t["scrolls"]):
+            assert layout_problems([s], ("overlap",)) == [], where
 
 
 def test_one_layout_decision_at_every_size_and_back(ui_walk):
