@@ -1206,6 +1206,207 @@ def test_the_load_drawers_facts_never_end_at_a_group_title_alone(root, serving, 
         assert alone == [], (height, got)
 
 
+#: **A stand-in model tree under the tree's own script** (the recheck of the LR fix, 2026-12-09):
+#: the real `MODEL_LIST_JS` (its path the script's first argument) in Chromium, on a region that
+#: scrolls under the tree's sticky header (41 px), with a foot room of 38 px (the region's scroll
+#: padding), each run's row a fold button and two lines of words, each file's row one line, the
+#: list located on ``data-locate`` as the server draws it. ``choice``: the reader's wheel, then
+#: their scroll leaves the header's edge across a run's words (its fold behind the header) or its
+#: last file's (no control behind it), and a file row standing whole in view is chosen as a reader
+#: chooses it (a pointer, then the server's drawing: the row marked ``shep-on``, the list naming
+#: it); the region then settles 10 px shorter, then short enough to cut the row; and a row the
+#: region's foot cuts, chosen.
+#: ``hold``: the list located near its end, then the region shortened so the row is cut, with no
+#: act, after each act of a reader the region hears (dispatched where the reader makes it: a row),
+#: after a scroll by another script, and after a real wheel; then the list drawn again (a row's
+#: class, as Gradio patches it).
+_TREE_STANDIN_JS = r"""
+const fs = require('fs');
+const { chromium } = require('playwright');
+const JS = fs.readFileSync(process.argv[2], 'utf8'), PART = process.argv[3];
+const RUNS = Array.from({ length: 10 }, (_, r) => `<tr class="shep-tree-run"><td><button class="shep-fold"
+  data-fold="r${r}" aria-expanded="true"><span>v</span></button>run ${r}, its name long enough to take two lines</td>
+  <td>run</td></tr>` + [0, 1, 2].map((f) => `<tr data-key="r${r}f${f}" data-in="r${r}"><td>file r${r}f${f}.pt</td>
+  <td>epoch ${f}</td></tr>`).join('')).join('');
+const doc = (key) => `<!doctype html><html><head><style>
+  body { margin: 0; font: 15px/20px sans-serif; }
+  #reg { width: 420px; margin: 40px; overflow-y: auto; scroll-padding-bottom: 38px; }
+  table { border-collapse: separate; border-spacing: 0; width: 100%; }
+  th { position: sticky; top: 0; z-index: 1; height: 25px; padding: 8px 10px; background: #eee; text-align: left; }
+  td { padding: 4px 10px; vertical-align: top; }
+  button { width: 20px; height: 20px; margin: 0 6px 0 0; padding: 0; vertical-align: top; }
+</style></head><body><div id="el"><div id="reg" style="height: 300px"><div data-locate="${key}">
+  <table class="shep-mtree"><thead><tr><th>Model</th><th>Saved</th></tr></thead><tbody>${RUNS}</tbody></table>
+</div></div></div></body></html>`;
+const TOOLS = () => {
+  const g = document.getElementById('reg'), H = g.querySelector('th').getBoundingClientRect().height, ROOM = 38;
+  const box = (e) => { const b = e.getBoundingClientRect(), t = g.getBoundingClientRect().top + g.clientTop;
+    return [b.top - t, b.bottom - t]; };
+  const T = window.T = {
+    g, H,
+    frames: (n = 3) => new Promise((done) => { const f = (k) => (k ? requestAnimationFrame(() => f(k - 1)) : done()); f(n); }),
+    // The region's scroll once it holds still (a wheel's scroll may be animated).
+    still: async () => { let last = -1, same = 0;
+      for (let i = 0; i < 120 && same < 5; i++) { await T.frames(1); same = g.scrollTop === last ? same + 1 : 0; last = g.scrollTop; }
+      return g.scrollTop; },
+    row: (key) => g.querySelector(`tr[data-key="${key}"]`),
+    box: (key) => box(T.row(key)),
+    whole: (key) => { const [a, b] = box(T.row(key)); return a >= H - 0.5 && b <= g.clientHeight + 0.5; },
+    // Whole between the header's edge and the foot's room.
+    clear: (key) => { const [a, b] = box(T.row(key)); return a >= H - 0.5 && b <= g.clientHeight - ROOM + 0.5; },
+    // The fold buttons any part of which lies behind the header.
+    under: () => [...g.querySelectorAll('button')].filter((c) => { const [a, b] = box(c); return b > 0.5 && a < H - 0.5; }).length,
+    keys: () => [...g.querySelectorAll('tr[data-key]')].map((r) => r.getAttribute('data-key')),
+    // A reader's choice: their pointer on the row, then the server's drawing of it.
+    choose: (key) => { T.row(key).dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
+      T.row(key).classList.add('shep-on'); g.querySelector('[data-locate]').setAttribute('data-locate', key); },
+  };
+};
+const open = async (page, key) => {
+  await page.setContent(doc(key));
+  await page.evaluate(TOOLS);
+  await page.evaluate((js) => { new Function('element', 'trigger', js)(document.getElementById('el'), () => {}); }, JS);
+  return page.evaluate(() => T.still());
+};
+(async () => {
+  const browser = await chromium.launch();
+  const page = await browser.newPage({ viewport: { width: 900, height: 700 } });
+  const errors = [];
+  page.on('pageerror', (e) => errors.push(String(e)));
+  const out = { errors };
+  if (PART === 'choice') {
+    out.cases = [];
+    for (const [words, run] of [['run', 2], ['file', 2], ['run', 5], ['file', 5]]) {
+      for (const cut of [0.25, 0.5, 0.75]) {
+        await open(page, 'r0f0');
+        out.cases.push(await page.evaluate(async ([words, run, cut]) => {
+          const g = T.g, runRow = g.querySelectorAll('tr.shep-tree-run')[run];
+          const cell = (words === 'run' ? runRow : runRow.nextElementSibling.nextElementSibling.nextElementSibling).cells[0];
+          const range = document.createRange();
+          range.selectNodeContents(cell.lastChild);
+          const lines = [...range.getClientRects()], line = lines[lines.length - 1];
+          // The reader's wheel lets go of the page's hold; their scroll leaves the header's edge
+          // `cut` of the way down the line.
+          g.dispatchEvent(new WheelEvent('wheel', { bubbles: true }));
+          g.scrollTop = Math.round(line.top - (g.getBoundingClientRect().top + g.clientTop) + g.scrollTop
+                                   + line.height * cut - T.H);
+          const reader = await T.still(), under = T.under();
+          const shown = T.keys().filter((k) => T.clear(k)), key = shown[Math.floor(shown.length / 2)];
+          T.choose(key);
+          const chosen = await T.still();
+          g.style.height = '290px';
+          const settled = await T.still(), stillClear = T.clear(key);
+          g.style.height = Math.round(T.box(key)[0] + 10) + 'px';
+          const cutBy = await T.still();
+          return { words, run, cut, key, reader, under, chosen, settled, stillClear, cutBy, wholeAfter: T.whole(key) };
+        }, [words, run, cut]));
+      }
+    }
+    await open(page, 'r0f0');
+    out.partial = await page.evaluate(async () => {
+      const g = T.g;
+      g.dispatchEvent(new WheelEvent('wheel', { bubbles: true }));
+      for (let s = 200; s < 340; s += 7) {
+        g.scrollTop = s;
+        const reader = await T.still(), V = g.clientHeight;
+        const key = T.keys().find((k) => { const [a, b] = T.box(k); return a < V - 4 && b > V + 4; });
+        if (!key) { continue; }
+        T.choose(key);
+        const chosen = await T.still();
+        return { key, reader, chosen, clear: T.clear(key), under: T.under() };
+      }
+      return null;
+    });
+  } else {
+    const KEY = 'r6f1';
+    const after = (act) => page.evaluate(async ([KEY, act]) => {
+      const g = T.g, located = g.scrollTop, clear = T.clear(KEY);
+      let reader = located;
+      if (act === 'scroll') { g.scrollTop -= 40; reader = await T.still(); }
+      else if (act) { T.row('r6f0').dispatchEvent(new Event(act, { bubbles: true })); }
+      g.style.height = '200px';
+      const resized = await T.still(), clearResized = T.clear(KEY);
+      T.row('r6f0').classList.add('shep-drawn');
+      return { act, located, clear, reader, resized, clearResized, redrawn: await T.still() };
+    }, [KEY, act]);
+    out.acts = [];
+    for (const act of [null, 'wheel', 'touchstart', 'pointerdown', 'keydown', 'focusin', 'scroll']) {
+      await open(page, KEY);
+      out.acts.push(await after(act));
+    }
+    const located = await open(page, KEY);
+    const at = await page.evaluate(() => { const b = T.g.getBoundingClientRect(); return [b.left + b.width / 2, b.top + b.height / 2]; });
+    await page.mouse.move(at[0], at[1]);
+    await page.mouse.wheel(0, -120);
+    await page.evaluate(() => T.still());
+    out.wheel = { ...(await after('')), located };
+  }
+  console.log(JSON.stringify(out));
+  await browser.close();
+})();
+"""
+
+
+def _tree_standin(tmp_path, part):
+    from tests.fixtures.browser import node_with_playwright, run_node
+
+    if node_with_playwright() is None:
+        pytest.skip("Node with Playwright is not installed")
+    script = tmp_path / "tree.js"
+    script.write_text(ml.MODEL_LIST_JS, encoding="utf-8")
+    seen = run_node(_TREE_STANDIN_JS, tmp_path, str(script), part, timeout=200)
+    assert seen["errors"] == [], seen["errors"]
+    return seen
+
+
+def test_a_row_chosen_where_it_stands_in_view_keeps_the_readers_scroll(tmp_path):
+    """**CHOICE-JUMP-1** (the recheck of the LR fix, 2026-12-09): a row the operator chooses is
+    located again (`MODEL_LIST_JS`' ``|chosen``), and the tree's order (no control behind the
+    header, the row whole, no line of words cut by the header's edge, none behind it) placed it
+    even where it stood whole in view: the list moved 4 to 13 px under the reader's pointer, to
+    clear the header's edge of another row's words or fold, after the server's answer. On the
+    stand-in tree (`_TREE_STANDIN_JS` ``choice``), in Chromium: chosen where it stands whole
+    between the header's edge and the foot's room, whatever the reader's scroll leaves behind the
+    header or cuts with its edge, the row leaves the reader's scroll where it is, also as the
+    region settles 10 px shorter with the row still clear; once the region's foot cuts it, the
+    page places it whole again (the hold the choice makes still serves it); and a row the foot
+    cuts, chosen by its part in view, is placed whole with no fold behind the header. Fails on
+    `6412f5e` (the list moved 5 to 36 px in every case)."""
+    seen = _tree_standin(tmp_path, "choice")
+    assert len(seen["cases"]) == 12, seen["cases"]
+    assert {c["words"] for c in seen["cases"] if c["under"]} == {"run"}, seen["cases"]
+    for case in seen["cases"]:
+        assert case["chosen"] == case["reader"], case
+        assert case["stillClear"] and case["settled"] == case["reader"], case
+        assert case["wholeAfter"] and case["cutBy"] != case["settled"], case
+    partial = seen["partial"]
+    assert partial and partial["chosen"] != partial["reader"], partial
+    assert partial["clear"] and partial["under"] == 0, partial
+
+
+def test_the_trees_hold_lets_go_at_the_readers_first_act_in_its_region(tmp_path):
+    """**HOLD-PROOF-1** (the recheck of the LR fix, 2026-12-09): the page places the located row
+    again as its region settles or the list is drawn again (`MODEL_LIST_JS`' hold: the drawer's
+    list is drawn before its region takes its height) until the reader acts in the region, and
+    no test said it let go. On the stand-in tree (`_TREE_STANDIN_JS` ``hold``), in Chromium: with
+    no act, the region shortened so the row is cut, the page places it whole again (the hold is
+    live); after each act of a reader the region hears (a wheel, a touch, a pointer, a key, the
+    focus), after another script's scroll and after a real wheel, the region shortened and the
+    list drawn again leave the scroll where the reader or that script left it."""
+    seen = _tree_standin(tmp_path, "hold")
+    control, *acts = seen["acts"]
+    assert control["act"] is None and control["clear"], control
+    assert control["resized"] != control["located"] and control["clearResized"], control
+    assert [a["act"] for a in acts] == ["wheel", "touchstart", "pointerdown", "keydown", "focusin", "scroll"]
+    for act in acts:
+        assert act["clear"] and not act["clearResized"], act
+        assert act["resized"] == act["redrawn"] == act["reader"], act
+    assert acts[-1]["reader"] != acts[-1]["located"], acts[-1]
+    wheel = seen["wheel"]
+    assert wheel["reader"] != wheel["located"], wheel
+    assert wheel["resized"] == wheel["redrawn"] == wheel["reader"], wheel
+
+
 def test_in_use_is_matched_by_the_full_fingerprint_only(root, serving, monkeypatch):
     sha = root["shas"]["model-05.pt"]
     serving["value"]["served_identity"]["checkpoint"]["sha256"] = sha[:12] + "f" * 52

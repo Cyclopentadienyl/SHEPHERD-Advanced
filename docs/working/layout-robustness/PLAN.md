@@ -1914,7 +1914,12 @@ the submission; LR1_FINDINGS, "Checkpoint A's full run: two defects fixed while 
   click had scrolled it first). Regression at the walk's drawer stops (1280 × 720, 1280 × 640, a row chosen),
   1366 × 620, Models' walk stop and Models' last row chosen where a short window cuts it: fails on `1d9193b` and on
   `54dd944`, passes on the fix (`cf66841`); the [configured] page walk once on it: `1d9193b`'s 79 lines less the drawer's
-  overlap, none new.
+  overlap, none new. *2026-12-09, the recheck* (`1301e54`): a row the reader chooses where it stands whole between the
+  header's edge and the foot's room keeps the reader's scroll, and the hold that choice makes places it only once the
+  region's settling cuts it, where the order had moved the list 4 to 36 px under the pointer to clear other rows' words
+  or fold (CHOICE-JUMP-1: `test_a_row_chosen_where_it_stands_in_view_keeps_the_readers_scroll` fails on `6412f5e`,
+  passes on the fix), the hold's letting go has its test (HOLD-PROOF-1), the walk regression owes (1) and (2) at a
+  reader's choice, and the [configured] page walk once on it gives `6412f5e`'s 78 lines, none new.
 - **A wrapped job state left the run bar's line** (from LR3a `7536043`, `dfb3aff`): where the state's words wrap under
   the actions (1100 × 1050, 1080 × 1920) their first line stood 1.125 px above the facts' words. The shared bar rule
   holds (the two notes' boxes stand on one line); the drift was the state pill centring one line in its 30 px. The

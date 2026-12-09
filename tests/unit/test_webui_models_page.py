@@ -3114,7 +3114,10 @@ def test_a_row_focused_under_the_tables_sticky_header_scrolls_clear_of_it():
     from src.webui.shell import SHELL_HEAD
 
     js = ml.MODEL_LIST_JS
-    assert "headRoom" not in js and "--shep-tbl-head-h'" not in js and "focusin" not in js
+    assert "headRoom" not in js and "--shep-tbl-head-h'" not in js and "scrollMargin" not in js
+    # The focus only lets go of the tree's hold on its region (the LR fix, 2026-12-09); it sets
+    # no room for the browser's focus scroll.
+    assert "addEventListener('focusin'" not in js and "'focusin'].forEach" in js
     room = SHELL_HEAD[SHELL_HEAD.index("function tables() {"):SHELL_HEAD.index("function layout() {")]
     assert "hs.position === 'sticky' && hs.top !== 'auto'" in room
     assert "setVar(w, HEAD_H, (stuck ? t.tHead.offsetHeight : 0) + 'px');" in room
