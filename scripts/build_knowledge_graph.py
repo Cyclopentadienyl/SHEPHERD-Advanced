@@ -18,26 +18,37 @@ file named by path and digest (`src.api.services.workspace_builds`).
 change: rebuilding into a directory in place is gone). A workspace is
 published whole under a name nothing holds, or not at all.
 
-Where the files come from: Datasets › Sources gets them into the source files
-folder; by hand, the one list of sources is
+Where the files come from: Datasets › Sources (or `scripts/acquire_sources.py`)
+gets them into the source files folder, each kept by its role and SHA-256
+with a receipt; the one list of sources is
 `src.ontology.settings.DEFAULT_ONTOLOGY_SOURCES` (see data/external/README.md).
-Without ``--mondo-path``/``--hpo-path`` the ontologies are chosen among the
-configured roots and the ontology cache, or downloaded into that cache (the
-automation path; it writes no receipt). Without
-``--phenotype-hpoa-path``/``--genes-to-phenotype-path`` the annotation files
-are ``<--external-dir>/phenotype.hpoa`` and ``genes_to_phenotype.txt``.
+**A file is named in one of three ways** (DLU, 2026-12-09): ``--source
+ROLE=SHA256``, a stored file of the source files folder in effect
+(SHEPHERD_SOURCES_DIR set for this command, else the folder saved in Settings
+› Data locations), found and checked by the lookup the Datasets build uses
+(`server_lists.resolve_source`) and read against that digest; the role's own
+path flag (``--mondo-path`` ...); or, for the two annotation files only,
+``--external-dir DIR`` holding them under their fixed names (the old flat
+folder, named explicitly). Without any of them the ontologies are chosen
+among the configured roots and the ontology cache, or downloaded into that
+cache (the automation path; it writes no receipt), and an annotation file is
+refused: no folder is assumed. *Until then ``--external-dir`` defaulted to the
+repository's data/external/.*
 
 Usage:
-    # Build a workspace with training samples
+    # Build a workspace with training samples from four stored files, each by
+    # its role and digest (as Datasets › Sources lists them)
     python scripts/build_knowledge_graph.py \\
-        --workspace data/workspaces/hpo_2026/ \\
-        --external-dir data/external/ \\
+        --workspace ~/SHEPHERD-data/workspaces/hpo_2026 \\
+        --source mondo=<sha256> --source hpo=<sha256> \\
+        --source phenotype_hpoa=<sha256> --source genes_to_phenotype=<sha256> \\
         --generate-samples --num-train 100000 --num-val 15000
 
-    # Build a graph export only (no training samples; not trainable)
+    # Build a graph export only (no training samples; not trainable), the
+    # annotation files from a folder named explicitly
     python scripts/build_knowledge_graph.py \\
-        --workspace data/workspaces/hpo_2026_graph/ \\
-        --external-dir data/external/
+        --workspace ~/SHEPHERD-data/workspaces/hpo_2026_graph \\
+        --external-dir /srv/shepherd/annotations
 
     # Every file named, each checked against the digest it was chosen by
     python scripts/build_knowledge_graph.py --workspace W --generate-samples \\
@@ -89,14 +100,18 @@ FLAGS = {"num_train": "--num-train", "num_val": "--num-val",
          "feature_dim": "--feature-dim"}
 
 
-def _annotation_path(explicit: Optional[Path], external_dir: Path, role: str) -> Path:
+def _annotation_path(explicit: Optional[Path], external_dir: Optional[Path],
+                     role: str) -> Optional[Path]:
     """An annotation file's path: the flag naming it, else its fixed name in
-    ``--external-dir``."""
-    return Path(explicit) if explicit is not None else Path(external_dir) / ANNOTATION_NAMES[role]
+    ``--external-dir`` when one is named, else None (none given: the build's
+    own check refuses it; no folder is assumed)."""
+    if explicit is not None:
+        return Path(explicit)
+    return Path(external_dir) / ANNOTATION_NAMES[role] if external_dir is not None else None
 
 
 def build_knowledge_graph(
-    external_dir: Path,
+    external_dir: Optional[Path],
     workspace: Path,
     feature_dim: int = 128,
     generate_samples: bool = False,
@@ -178,6 +193,7 @@ def build_knowledge_graph(
                                                     "genes_to_phenotype")}
     # By hand, the flags; a Datasets build's child, the request's own names.
     names = FLAGS if getattr(progress, "path", None) is None else {}
+    annotations = {role: named[role] for role in ANNOTATION_NAMES}
     request = WorkspaceBuildRequest(
         target=Path(workspace),
         sources={role: SourceInput(Path(path) if path is not None else None,
@@ -201,11 +217,11 @@ def build_knowledge_graph(
             # this job to name by its labels (a run by hand writes nothing).
             progress.refused(exc.fields)
         raise SystemExit(str(exc)) from exc
-    _print_summary(result, workspace=Path(workspace), external_dir=Path(external_dir),
+    _print_summary(result, workspace=Path(workspace), annotations=annotations,
                    generate_samples=generate_samples)
 
 
-def _print_summary(result: Any, *, workspace: Path, external_dir: Path,
+def _print_summary(result: Any, *, workspace: Path, annotations: Mapping[str, Path],
                    generate_samples: bool) -> None:
     stats = result.statistics
     print("\n" + "=" * 60)
@@ -257,7 +273,9 @@ def _print_summary(result: Any, *, workspace: Path, external_dir: Path,
         print("  # the tensors can vouch for their digests -- so this builds another")
         print("  # workspace (a build never replaces one):")
         print("  python scripts/build_knowledge_graph.py --workspace <new workspace> \\")
-        print(f"      --external-dir {external_dir} --generate-samples \\")
+        print(f"      --phenotype-hpoa-path {annotations['phenotype_hpoa']} \\")
+        print(f"      --genes-to-phenotype-path {annotations['genes_to_phenotype']} \\")
+        print("      --generate-samples \\")
         # **The files this build used, named.** Without them the printed
         # command rebuilt from whatever the roots held next time, which after a
         # new release lands is a different ontology under the same command.
@@ -267,19 +285,68 @@ def _print_summary(result: Any, *, workspace: Path, external_dir: Path,
     print("=" * 60)
 
 
-def _expected_digests(values: List[str]) -> Dict[str, str]:
-    """``--expect-sha256 ROLE=HEX`` pairs, by role."""
+def _expected_digests(values: List[str], flag: str = "--expect-sha256") -> Dict[str, str]:
+    """``ROLE=HEX`` pairs (``--expect-sha256``, ``--source``), by role."""
     out: Dict[str, str] = {}
     for value in values:
         role, sep, digest = value.partition("=")
         if not sep or role not in SOURCE_ROLES or not re.fullmatch(r"[0-9a-f]{64}", digest):
-            raise SystemExit(f"--expect-sha256 {value[:80]!r} is not ROLE=HEX, a role "
+            raise SystemExit(f"{flag} {value[:80]!r} is not ROLE=HEX, a role "
                              f"({', '.join(SOURCE_ROLES)}) and a SHA-256 in lower-case hex. Nothing "
                              "was read or written.")
         if role in out:
-            raise SystemExit(f"--expect-sha256 names {role} twice. Nothing was read or written.")
+            raise SystemExit(f"{flag} names {role} twice. Nothing was read or written.")
         out[role] = digest
     return out
+
+
+#: Each role's own path flag, as `args` holds it.
+PATH_ARGS = {"mondo": "mondo_path", "hpo": "hpo_path", "phenotype_hpoa": "phenotype_hpoa_path",
+             "genes_to_phenotype": "genes_to_phenotype_path"}
+
+
+def _named_files(args: argparse.Namespace) -> tuple:
+    """**Each role's file as this command names it**, and the digests it must
+    have (DLU, 2026-12-09): a role's path flag as given; ``--source ROLE=HEX``
+    found in the source files folder in effect by the lookup the Datasets
+    build uses (`server_lists.resolve_source`: one kept file of that role and
+    digest, with a receipt saying it was checked as buildable), its digest
+    then expected; an annotation file neither names is taken from an explicit
+    ``--external-dir`` or refused. Nothing is guessed: not a first, latest or
+    default file, and no folder. Refusals are SystemExits, before anything is
+    read or written."""
+    expected = _expected_digests(args.expect_sha256)
+    stored = _expected_digests(args.source, "--source")
+    paths = {role: getattr(args, attr) for role, attr in PATH_ARGS.items()}
+    for role, digest in stored.items():
+        flag = "--" + PATH_ARGS[role].replace("_", "-")
+        if paths[role]:
+            raise SystemExit(f"--source {role} and {flag} name the {role} file twice; give "
+                             "one. Nothing was read or written.")
+        if expected.get(role, digest) != digest:
+            raise SystemExit(f"--source {role} and --expect-sha256 {role} name two digests. "
+                             "Nothing was read or written.")
+    if stored:
+        from src.api.services.server_lists import ServerListRefused, resolve_source
+
+        for role, digest in stored.items():
+            try:
+                paths[role] = str(resolve_source(role, digest))
+            except ServerListRefused as exc:
+                raise SystemExit(f"--source {role}: {exc}. Nothing was read or written.") \
+                    from None
+            expected[role] = digest
+    if args.external_dir is None:
+        missing = [role for role in ANNOTATION_NAMES if not paths[role]]
+        if missing:
+            raise SystemExit(
+                f"No {' or '.join(ANNOTATION_NAMES[role] for role in missing)} is named, and no "
+                "folder is assumed. Name each annotation file with --source ROLE=SHA256 (a file "
+                "kept in the source files folder in effect: Settings › Data locations, or "
+                "SHEPHERD_SOURCES_DIR set for this command), with its own path flag "
+                "(--phenotype-hpoa-path, --genes-to-phenotype-path), or name the folder holding "
+                "both with --external-dir. Nothing was read or written.")
+    return paths, expected
 
 
 def main():
@@ -294,21 +361,28 @@ def main():
              "under a name nothing holds, and never replaces anything",
     )
     parser.add_argument(
+        "--source", action="append", default=[], metavar="ROLE=SHA256",
+        help="A source file kept in the source files folder in effect (Settings › Data "
+             "locations, or SHEPHERD_SOURCES_DIR set for this command), by its role (mondo, "
+             "hpo, phenotype_hpoa, genes_to_phenotype) and SHA-256, as Datasets › Sources "
+             "lists it: found and checked as the Datasets build finds it, and read against "
+             "that digest. Repeat per role",
+    )
+    parser.add_argument(
         "--external-dir",
         type=str,
-        default="data/external",
-        help="Directory holding phenotype.hpoa and genes_to_phenotype.txt, for a file "
-             "not named by its own flag (default: data/external/)",
+        default=None,
+        help="A folder holding phenotype.hpoa and genes_to_phenotype.txt under those names, "
+             "for an annotation file named neither by --source nor by its own flag. No "
+             "folder is assumed: without it such a file is refused",
     )
     parser.add_argument(
         "--phenotype-hpoa-path", type=str, default=None,
-        help="The disease annotation file (phenotype.hpoa) to build from; default "
-             "<--external-dir>/phenotype.hpoa",
+        help="The disease annotation file (phenotype.hpoa) to build from, by its path",
     )
     parser.add_argument(
         "--genes-to-phenotype-path", type=str, default=None,
-        help="The gene annotation file (genes_to_phenotype.txt) to build from; default "
-             "<--external-dir>/genes_to_phenotype.txt",
+        help="The gene annotation file (genes_to_phenotype.txt) to build from, by its path",
     )
     parser.add_argument(
         "--expect-sha256", action="append", default=[], metavar="ROLE=HEX",
@@ -446,8 +520,9 @@ def _run_build(args):
                                                     args.job_id):
         raise SystemExit(f"--job-id {args.job_id[:80]!r} is not a plain job id. Nothing was "
                          "read or written.")
+    paths, expected = _named_files(args)
     build_knowledge_graph(
-        external_dir=Path(args.external_dir),
+        external_dir=Path(args.external_dir) if args.external_dir else None,
         workspace=Path(args.workspace),
         feature_dim=args.feature_dim,
         generate_samples=args.generate_samples,
@@ -456,14 +531,14 @@ def _run_build(args):
         val_disease_fraction=args.val_disease_fraction,
         sample_seed=args.sample_seed,
         ontology_cache_dir=Path(args.ontology_cache_dir) if args.ontology_cache_dir else None,
-        mondo_path=Path(args.mondo_path) if args.mondo_path else None,
-        hpo_path=Path(args.hpo_path) if args.hpo_path else None,
+        mondo_path=Path(paths["mondo"]) if paths["mondo"] else None,
+        hpo_path=Path(paths["hpo"]) if paths["hpo"] else None,
         force_download=args.force_download,
-        phenotype_hpoa_path=(Path(args.phenotype_hpoa_path) if args.phenotype_hpoa_path
+        phenotype_hpoa_path=(Path(paths["phenotype_hpoa"]) if paths["phenotype_hpoa"]
                              else None),
-        genes_to_phenotype_path=(Path(args.genes_to_phenotype_path)
-                                 if args.genes_to_phenotype_path else None),
-        expect_sha256=_expected_digests(args.expect_sha256),
+        genes_to_phenotype_path=(Path(paths["genes_to_phenotype"])
+                                 if paths["genes_to_phenotype"] else None),
+        expect_sha256=expected,
         staging_name=f".build-{args.job_id}" if args.job_id else None,
         progress=getattr(args, "progress", None),
     )

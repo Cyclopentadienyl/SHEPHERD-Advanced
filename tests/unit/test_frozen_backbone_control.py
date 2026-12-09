@@ -629,7 +629,7 @@ def test_the_cli_takes_the_freeze_as_the_operators_setting(monkeypatch):
 
     monkeypatch.setattr(sys, "argv", ["train_model.py", "--stage", "finetune", "--task",
                                       "disease", "--finetune-from", "base.pt",
-                                      "--frozen-parts", "graph_side"])
+                                      "--frozen-parts", "graph_side", "--data-dir", "ws"])
     config, explicit = train_model.load_config_with_explicit(train_model.parse_args())
     assert config.frozen_parts == "graph_side" and "frozen_parts" in explicit
     monkeypatch.setattr(sys, "argv", ["train_model.py", "--frozen-parts", "partial"])
