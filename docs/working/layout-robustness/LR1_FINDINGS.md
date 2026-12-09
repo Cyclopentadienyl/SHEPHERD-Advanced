@@ -1802,3 +1802,18 @@ the base first; each regression fails there and passes after.
 | T4: the Start phrases of Fine-tune and Test | none needed: each already one 24 px target (probe at every size) | none |
 
 Not re-walked here: the whole LR1 page walks (the integration runs them once).
+
+## LR4 lane P2: Diagnosis, Settings › Runtime and Data locations (`wt/lr4p2`, 2026-12-09)
+
+From `9106553`. Evidence in the lane's `evidence/lr4p2/` (PROGRESS.md, `logs/`, `tools/probe.py`, before shots).
+**Reproduced at the base and fixed** (PLAN §7, LR4's "P2 as built" note): Run Diagnosis' `adjacency` line (dimmed, no
+`aria-describedby`) at every window and state; the stacked fields and options 27 to 29 px wider than their column at
+320 × 568 and 320 × 180 (LR2G-CUT-1); S-A, read-only Data locations' evidence folders row from 1550 × 830 to
+1280 × 640 (Check and Save and their phrase not seen together); the folded card's run line cut with an ellipsis.
+**Not reproduced** (first use, empty, read-only; 1850 × 960 to 1280 × 640 and 320 × 568): L5, the 1366 × 768 line cuts
+at `#shep-settings-bd` and read-only `#shep-dl-bd`, Settings' T4 parts; Settings at 320 never scrolls sideways.
+**Left, pre-existing:** read-only Runtime at 320 × 568 and 320 × 180, `adjacency`: Restart Backend and Stop service
+and the bar's one phrase "Operator controls only" (it names Apply and the two fields too) not seen together when the
+phrase is brought into view; three buttons on three lines and one phrase cannot all be in reach (a decision for the
+owner, not patched per page). The 1850 × 960 first-use `scroll-relation` timing line at `#shep-dl-bd` (above, LR1's
+list) stays as it was.

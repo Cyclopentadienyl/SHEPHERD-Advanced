@@ -2137,6 +2137,30 @@ shared rule or a page's item in LR4, never by a page override.
   their one " · " (an option's form, skill §8) and its tags' "more" summary its `nowrap`; Training is not moved onto
   `pair_row` (lane M's page); question 10 (b) is lane S's cut. Not run here: the whole LR1 walks and checkpoint B's
   screenshots. Evidence: `evidence/lr4p1/`.)*
+
+  *(2026-12-09, P2 as built: Diagnosis, Settings › Runtime and Data locations. **Answer 1 (b):** each phrase is the last
+  item of its controls' group (`shep-beside`), after them in reading order and named in their `aria-describedby`: Data
+  locations' read-only "🔒 Operator controls only" in Check and Save's group (S-A; it was a group of the bar of its own
+  and went under the box, a line below them), Run Diagnosis' reason tied to it (`control=RUN_BTN`) and before Clear,
+  the card's Change model… / Stop inference reason in their group by `renderers.phrase_line` (the hand-built lock line
+  and the page's right-aligned reason rules deleted), Runtime's Restart/Stop note in their group. The shared layout
+  pass judges a group by its controls only (`shell.py`, `rowsOf(grp, '.shep-beside')`): a phrase under its actions is
+  the declared form, never a stack. Data locations' phrase adds no width to its group (`contain: inline-size`, as
+  RB-WRAP-1's note) so Check and Save keep the box's line (K4) and the group takes that line's rest. **Shared forms
+  replacing page rules:** Data locations' top row and Runtime's confirm row are bars (note, then a group); the flex
+  bases, `nowrap` groups and `min-width: max-content` buttons of both pages are gone; LR2G-CUT-1's Diagnosis part: the
+  stacked fields are one column under `FIELDS_TWO_COLUMNS` (a container query on the input body); the candidate
+  heading's name by `renderers.whole_words` (its `overflow-wrap: anywhere` gone); the folded card's run line keeps the
+  chain's units (its `nowrap`/ellipsis and the title holding the cut words gone); the literal " · " in these files by
+  `renderers.SEP`/`chain_html`; the card's time by `bound_html`. **Toast (§6):** Data locations' bare "Saved" is a
+  Success toast through `notify.announce`; an outcome with more to say stays in the row. **Regressions** (fail on
+  9106553, pass after): `test_webui_data_locations.py`'s S-A walk and toast tests, `test_diagnosis_panel.py`'s
+  phone/reflow fields and Run tie, folded card and path-settings separator tests. **Not reproduced** at 9106553 (first
+  use, empty, read-only; 1850 to 1280, 320): L5, the 1366 × 768 line cuts at `#shep-settings-bd` / `#shep-dl-bd`,
+  Settings' T4. **Left:** Runtime read-only at 320 × 568 and 320 × 180: Restart and Stop and the bar's one phrase
+  (which also names Apply and the two fields) are not seen together when the phrase is brought into view; one phrase
+  for three buttons stacked on three lines cannot be in reach of each (pre-existing; a decision, not a patch). Question
+  10 (b) comes from lane S's shared cut.)*
 - **Pass condition:** for each page, LR1's gate zero under the conditions its change touches, its visual-review report
   delivered, its listed special cases gone, and no page override left for a rule a component holds.
 - **Not verified, at the end of the programme unless done:** whole pages and flows against every AA criterion (so no

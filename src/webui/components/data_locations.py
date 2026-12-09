@@ -723,12 +723,14 @@ def _waiting_words(message: str) -> str:
     return r.status_mark("warn", WAITS_ABOVE if data_locations.view().applicable else message)
 
 
-def _outcome_words(done: Any, key: str) -> str:
+def _outcome_words(done: Any, key: str) -> Optional[str]:
     """A row's save (and its apply's) outcome as one status line, read for that row's `key`
     from the apply's outcome key by key (`ApplyOutcome.applied_keys`, `.pending_reasons`): in
     effect, or waiting for its own reason, never for another key's (C9: a row's Save applies
     that row only). An apply that waits as a whole (the file's lock busy, a write that failed)
-    names no key and says why in its message."""
+    names no key and says why in its message. None for a save and nothing more to say: the
+    row's own facts show the saved value, so the act is said by a toast only (`_saved_line`;
+    PLAN §6, the toast-only list: Data locations' bare "Saved")."""
     save, apply = done.save, done.apply
     if not save.saved:
         reason = save.refusals.get(key)
@@ -740,14 +742,28 @@ def _outcome_words(done: Any, key: str) -> str:
         return r.status_mark("neutral", "Saved. The start-up setting stays in effect. The "
                                         "saved value applies at a start without it.")
     if apply is None:
-        return r.status_mark("ok", "Saved")
+        return None
     if key in apply.applied_keys:
         return r.status_mark("ok", "Saved and in effect")
     if key in apply.pending_reasons:
         return _waiting_words(f"Saved, not applied yet: {apply.pending_reasons[key]}.")
     if apply.pending and not apply.pending_reasons:
         return _waiting_words(apply.message)
-    return r.status_mark("ok", "Saved")
+    return None
+
+
+def _saved_line(done: Any, key: str) -> str:
+    """**A row's outcome line after a save** (`_outcome_words`): its words, or, for a save
+    with nothing more to say, a toast through the one entry point (`notify.announce`, Success,
+    10 s: "Workspaces folder saved.") and no line, the row's In effect and Saved facts showing
+    the result (the skill's §9a, toast only)."""
+    from src.webui.components import notify
+
+    line = _outcome_words(done, key)
+    if line is None:
+        notify.announce(notify.Event(notify.SAVED, deployment_view.FIELD_WORDS[key][0]))
+        return ""
+    return line
 
 
 # ---------------------------------------------------------------------------
@@ -788,7 +804,7 @@ def _on_save(key: str, text: Any, request: gr.Request):
         return _panel(request, results={key: r.status_mark(
             "neutral", "Nothing saved: type a folder path first")})
     done = data_locations.save_and_apply({key: value})
-    return _panel(request, results={key: _outcome_words(done, key)},
+    return _panel(request, results={key: _saved_line(done, key)},
                   fill=(key,) if done.save.saved else ())
 
 
@@ -834,8 +850,8 @@ def _on_create(key: str, request: gr.Request):
     if path is None:
         return _panel(request, results={key: r.status_mark("error", f"Not created: {said}")})
     done = data_locations.save_and_apply({key: str(path)})
-    line = _outcome_words(done, key)
-    return _panel(request, results={key: f'{r.e(said)}. {line}'})
+    line = _saved_line(done, key)
+    return _panel(request, results={key: f'{r.e(said)}.' + (f" {line}" if line else "")})
 
 
 def _on_apply_saved(request: gr.Request):
@@ -882,12 +898,18 @@ def create_data_locations_panel(ctx: Any) -> Dict[str, Any]:
                    '<span class="shep-panel-right">where this service keeps its data</span>'
                    f'</div><p class="shep-intro">{r.e(INTRO)}</p>', elem_id="shep-dl-hd")
         with gr.Column(elem_id="shep-dl-bd"):
-            with gr.Row(elem_id="shep-dl-top"):
-                parts["notice"] = plain_html("", elem_id="dl_notice")
-                parts["repair"] = gr.Button(REPAIR_LABEL, visible=False, interactive=False,
-                                            scale=0, elem_id="dl_repair")
-                parts["apply"] = gr.Button(APPLY_LABEL, visible=False, interactive=False,
-                                           scale=0, elem_id="dl_apply")
+            # The panel's notice and its one action: a bar (`shep-bar`), the notice its note, a
+            # line of its own at the bar's width, and its action under it in a group (a message
+            # never shares a row with a button, the skill's §2; it stood beside them by a flex
+            # base of its own).
+            with gr.Row(elem_id="shep-dl-top", elem_classes=["shep-bar"]):
+                parts["notice"] = plain_html("", elem_id="dl_notice",
+                                             elem_classes=["shep-bar-note"])
+                with gr.Row(elem_classes=["shep-grp"]):
+                    parts["repair"] = gr.Button(REPAIR_LABEL, visible=False, interactive=False,
+                                                scale=0, elem_id="dl_repair")
+                    parts["apply"] = gr.Button(APPLY_LABEL, visible=False, interactive=False,
+                                               scale=0, elem_id="dl_apply")
             for key in KEYS:
                 row: Dict[str, Any] = {}
                 with gr.Row(elem_classes=["shep-dl-row"], elem_id=f"dl_row_{key}"):
@@ -916,7 +938,14 @@ def create_data_locations_panel(ctx: Any) -> Dict[str, Any]:
                                     lines=2 if evidence else 1, max_lines=6 if evidence else 1,
                                     elem_id=f"dl_box_{key}")
                                 # Check and Save, one group (`shep-grp`): they move to
-                                # the next line together, never Save alone.
+                                # the next line together, never Save alone. Read-only, why
+                                # the box and the buttons are locked (`ROW_LOCKED`) is the
+                                # group's last item (`shep-beside`, the skill's §2): beside
+                                # Save while one line holds them, else right under them, so
+                                # the reader sees which controls it explains (checkpoint A,
+                                # the owner's answer 1 (b), 2026-12-09; S-A: as a group of
+                                # the bar of its own it went under the box, a line below Check
+                                # and Save, and the two were not seen together).
                                 with gr.Row(elem_classes=["shep-dl-acts", "shep-grp"]):
                                     row["check"] = gr.Button(CHECK_LABEL, interactive=False,
                                                              scale=0, elem_id=f"dl_check_{key}")
@@ -925,13 +954,9 @@ def create_data_locations_panel(ctx: Any) -> Dict[str, Any]:
                                     # A set row opened by Change…: closes it (`_on_cancel`).
                                     row["cancel"] = gr.Button(CANCEL_LABEL, visible=False,
                                                               scale=0, elem_id=f"dl_cancel_{key}")
-                                # Read-only: why the box and the buttons are locked (`ROW_LOCKED`),
-                                # a whole group of the bar after Check and Save (the owner's
-                                # decision of 2026-11-19: beside each row's buttons): on their
-                                # line where it holds them, else a line of its own on the box's
-                                # edge, never taking Check and Save off the box's line.
-                                row["lock"] = plain_html("", elem_id=f"dl_lock_{key}",
-                                                         elem_classes=["shep-dl-lock"])
+                                    row["lock"] = plain_html("", elem_id=f"dl_lock_{key}",
+                                                             elem_classes=["shep-dl-lock",
+                                                                           "shep-beside"])
                                 # Create and its suggestion, one more whole group of the bar:
                                 # after Check and Save on their line, or a line of its own.
                                 with gr.Row(elem_classes=["shep-dl-create", "shep-grp"]):
@@ -1073,9 +1098,6 @@ SET_WIDE = "42em"
 _SHARED = f'{_PAGE} .shep-dl-row[{BESIDE}]:has(.shep-dl-change:not([aria-expanded="true"]))'
 PAGE_CSS = f"""
 {_PAGE} #shep-dl-bd {{ padding: 4px 16px 12px !important; gap: 0 !important; }}
-{_PAGE} #shep-dl-top {{ gap: 8px !important; align-items: center; flex-wrap: wrap; }}
-{_PAGE} #shep-dl-top > .shep-html {{ flex: 1 1 320px !important; min-width: 0 !important; }}
-{_PAGE} #shep-dl-top > button {{ flex: none !important; min-width: max-content !important; }}
 {_PAGE} #shep-dl-top:not(:has(.shep-dl-notice, .shep-reason, button:not([hidden]))) {{ display: none !important; }}
 {_PAGE} .shep-dl-notice {{ display: flex; flex-direction: column; gap: 2px; padding: 8px 0; }}
 {_PAGE} .shep-dl-notice p {{ margin: 0; }}
@@ -1110,22 +1132,27 @@ PAGE_CSS = f"""
 {_PAGE} .shep-dl-set > .block.shep-dl-keycell {{ flex: 0 0 8em !important; min-width: 8em !important; font-size: var(--shep-key-size); }}
 {_PAGE} .shep-dl-set > .shep-dl-field {{ flex: 1 1 16em !important; min-width: min(16em, 100%) !important; gap: 8px !important; align-items: flex-start !important; flex-wrap: wrap; container-type: inline-size; }}
 {_PAGE} .shep-dl-field > .block {{ flex: 1 1 16em !important; min-width: min(16em, 100%) !important; margin-inline: 0 !important; }}
-{_PAGE} .shep-dl-field > .shep-dl-acts {{ flex: none !important; width: auto !important; gap: 8px !important; flex-wrap: nowrap !important; }}
 {_PAGE} .shep-dl-set input, {_PAGE} .shep-dl-set textarea {{ border: 1px solid var(--shep-control-border) !important; border-radius: 6px !important; padding: 8px 12px !important; font-size: var(--shep-body-size); }}
 {_PAGE} .shep-dl-set input:focus-visible, {_PAGE} .shep-dl-set textarea:focus-visible {{ outline: 2px solid var(--shep-accent-600) !important; outline-offset: 1px; }}
 {_PAGE} .shep-dl-set input:disabled, {_PAGE} .shep-dl-set textarea:disabled {{ background: var(--shep-grey-50) !important; border-color: var(--shep-grey-200) !important; }}
-{_PAGE} .shep-dl-acts > button, {_PAGE} .shep-dl-create > button {{ flex: none !important; min-width: max-content !important; }}
 {_PAGE} .shep-dl-field > .shep-dl-create {{ flex: 1 1 100% !important; width: auto !important; min-width: auto !important; max-width: 100%; gap: 8px !important; align-items: baseline !important; flex-wrap: wrap !important; }}
 @container (min-width: {SET_WIDE}) {{
   {_PAGE} .shep-dl-field > .block {{ flex: 0 1 {SET_BOX} !important; }}
   {_PAGE} .shep-dl-field > .shep-dl-create {{ flex: 1 1 0% !important; }}
+  {_PAGE} .shep-dl-field > .shep-dl-acts:has(> [id^="dl_lock_"] .shep-reason) {{ flex-grow: 1 !important; }}
 }}
 {_PAGE} .shep-dl-create > [id^="dl_suggest_"] {{ flex: 1 1 max-content !important; min-width: 0 !important; }}
 {_PAGE} .shep-dl-create:not(:has(button:not([hidden]))) {{ display: none !important; }}
-{_PAGE} .shep-dl-field > .block[id^="dl_lock_"] {{ flex: none !important; width: auto !important; min-width: max-content !important; }}
-{_PAGE} .shep-dl-field > :is(.shep-dl-acts, .block[id^="dl_lock_"]) {{ align-self: baseline !important; }}
+{_PAGE} .shep-dl-field > .shep-dl-acts {{ align-self: baseline !important; }}
+/* Read-only, the row's phrase is the last item of Check and Save's group (`shep-beside`). It adds
+   no width of its own to the group (`contain: inline-size`, as a group's note: RB-WRAP-1), so the
+   group stays on the box's line wherever Check and Save fit there (K4: with its one line in the
+   group's width the group went under the box at 1280 x 720). Where every box is `SET_BOX` wide the
+   group takes the rest of the line, so the phrase stands beside Save where one line holds it;
+   elsewhere the box takes that rest, as an operator's does (the rows share their columns), and the
+   phrase goes under Check and Save from their start (the shell's `besides`). */
+{_PAGE} .shep-dl-acts > [id^="dl_lock_"] {{ contain: inline-size; }}
 {_PAGE} .shep-dl-field:has([id^="dl_lock_"] .shep-reason) > .shep-dl-create {{ flex: 1 1 100% !important; }}
-{_PAGE} [id^="dl_lock_"] .shep-reason {{ white-space: nowrap; }}
 {_PAGE} .shep-dl-kv {{ gap: 4px 12px; grid-template-columns: max-content minmax(min-content, 1fr); }}
 {_PAGE} .shep-dl-kv > dt {{ width: 8em; }}
 {_PAGE} .shep-dl-v {{ margin-right: 8px; }}
@@ -1134,8 +1161,7 @@ PAGE_CSS = f"""
 {_PAGE} .shep-dl-adv {{ font-size: var(--shep-key-size); margin-top: 2px; }}
 {_PAGE} .shep-dl-holds {{ margin: 2px 0 0; font-size: var(--shep-key-size); color: var(--shep-text-2); }}
 {_PAGE} [id^="dl_result_"]:has(.shep-html:empty), {_PAGE} #dl_status:has(.shep-html:empty),
-{_PAGE} [id^="dl_suggest_"]:has(.shep-html:empty),
-{_PAGE} [id^="dl_lock_"]:has(.shep-html:empty) {{ display: none !important; }}
+{_PAGE} [id^="dl_suggest_"]:has(.shep-html:empty) {{ display: none !important; }}
 {_PAGE} #dl_box_{KEY_TRAINING_EVIDENCE_DIRS} {{ min-width: min(100%, 22em) !important; }}
 """
 

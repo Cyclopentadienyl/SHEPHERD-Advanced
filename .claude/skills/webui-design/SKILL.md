@@ -197,9 +197,11 @@ that still carries a superseded rule is listed in the PLAN's §3.2.
   group moves to the next line whole, and a text box keeps its floor (`--shep-input-floor`): its group wraps
   first, never a squeezed box. A group wider than a whole line stacks inside itself, in reading order, the primary
   action first and one action a line; "a phrase under its actions" and "a group stacked inside itself" are declared
-  group forms, never an overflow: the browser wraps the group's items first, and the shared pass marks a group it
-  wrapped so (`data-shep-narrow`, as it marks a choice group) for the stacked form: one item a line, a field with its
-  buttons on one line where they fit, its label above them (LR2c). Neither a group nor a button is `nowrap`. Choice
+  group forms, never an overflow: the browser wraps the group's items first, and the shared pass marks a group whose
+  controls it wrapped so (`data-shep-narrow`, as it marks a choice group) for the stacked form: one item a line, a
+  field with its buttons on one line where they fit, its label above them (LR2c); its words (`shep-beside`, its last
+  item) going under its actions are the first form, never a stack (LR4, 2026-12-09: a read-only row's Check and Save
+  stood one a line at 320 CSS px, their phrase two lines under Check). Neither a group nor a button is `nowrap`. Choice
   groups are whole too: one line, or one option per line when a whole line cannot hold them (the layout pass's
   mark), never one option alone. In a row of fields a choice group takes its one-line width; in a column it keeps the
   column's width, on its edge. A segmented control whose labels must stay whole (`style.SEG_WHOLE`) is a choice group

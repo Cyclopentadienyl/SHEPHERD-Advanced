@@ -132,7 +132,7 @@ from typing import Any, Callable, Dict, List, Mapping, Optional, Tuple
 from src.core.types import SCORING_MODE_TASKS
 from src.evaluation.caveats import TASK_NAMES
 from src.webui.components import renderers as r
-from src.webui.components.chips import LOCK, gated, operator_only
+from src.webui.components.chips import gated
 from src.webui.components.served_status import (
     STATUS_NOT_READ,
     read_status,
@@ -857,7 +857,7 @@ def _serving_html(status: Mapping[str, Any], *, grey: bool, beside: str = "",
             mark += " " + r.status_mark("running", "Loading")
     when = not_serving_when(status)
     if when:
-        mark += f' <span class="shep-dx-when">at {r.e(when)}</span>'
+        mark += f' <span class="shep-dx-when">{r.bound_html(f"at {when}")}</span>'
     if beside:
         mark += f" {beside}"
     line = f'<p class="shep-dx-line shep-dx-serving" data-state="{r.e(state)}">{mark}</p>'
@@ -970,13 +970,13 @@ def body_html(state: Mapping[str, Any], produced_at: Any = None, *,
             run_facts = ("Checkpoint", r.epoch_words(meta if isinstance(meta, Mapping) else {}))
             why = str(facts.get("item_problem") or "")
         run_facts = (*run_facts, why) if why else run_facts
-        run = " · ".join(run_facts)
         # The task, named once on the card (K6 decision 4), a frozen-backbone
-        # child as such (decision F1); the run under it, its whole words in its
-        # title (folded, it is one line: OPS-FIX-N1). Every served model is a
-        # finetuned task's (its scoring mode names one).
+        # child as such (decision F1); the run under it, its facts the shared
+        # chain's units, whole when folded too (OPS-FIX-N1; LR4: no title holding
+        # words the line cut). Every served model is a finetuned task's (its
+        # scoring mode names one).
         name = (f'<p class="shep-dx-name">{r.e(task_model_name(task, served_transfer(status)))}'
-                f'</p><p class="shep-dx-line shep-dx-sub" title="{r.e(run)}">'
+                f'</p><p class="shep-dx-line shep-dx-sub">'
                 f'{r.chain_html(*run_facts)}</p>')
         mark = "" if grey else " " + r.status_mark("ok", "verified")
         # The served data's chips beside the serving state (a line of its own
@@ -1028,16 +1028,14 @@ CHANGE_CONTROLS = "shep-dx-change-btn shep-dx-stop-btn"
 
 def change_reason_html(state: Mapping[str, Any]) -> str:
     """Why Change model… (and Stop inference) is off, as visible text: the
-    lock and R-WHY's ``d8`` phrase (`chips.operator_only`: "Operator controls
+    lock and R-WHY's ``d8`` phrase (`renderers.phrase_line`: "Operator controls
     only", which opens the D8 chip's whole reason, its condition said there
     once)."""
     if state.get("operator") or state.get("ok") is None:
         return ""
-    # The shared reason line (`shep-reason`: the lock in a column of its own; the sweep's L7
-    # check, C5: a page's own line, so the walk read Change model… and Stop inference as off
-    # with no reason).
-    return (f'<p class="shep-reason shep-dx-why"><span aria-hidden="true">{LOCK}</span>'
-            f'<span>{operator_only(control=CHANGE_CONTROLS)}</span></p>')
+    # The shared lock line (`renderers.phrase_line`: the lock in a column of its own, the d8
+    # phrase naming the controls it dims), never a line built here.
+    return r.phrase_line("d8", control=CHANGE_CONTROLS, lock=True)
 
 
 def details_visible(state: Mapping[str, Any]) -> bool:

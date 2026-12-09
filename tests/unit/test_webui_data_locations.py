@@ -171,12 +171,14 @@ def test_a_row_reads_top_to_bottom_and_check_and_save_move_together(dl):
         check, save = blocks[f"dl_check_{key}"], blocks[f"dl_save_{key}"]
         group = check.parent
         assert group is save.parent and {"shep-dl-acts", "shep-grp"} <= set(group.elem_classes)
-        # A read-only row's short phrase is a whole group of the bar after Check and Save's,
-        # beside them where the line holds it (the sweep's L7 check, D6), never inside their
-        # group, which it would take off the box's line (K4).
+        # A read-only row's short phrase is the last item of Check and Save's group, the words
+        # after the controls they explain (`shep-beside`), beside them while one line holds
+        # them, else right under them (the owner's answer 1 (b) of 2026-12-09, S-A: a group of
+        # the bar of its own, it went under the box, a line below them).
         bar = group.parent
         lock = blocks[f"dl_lock_{key}"]
-        assert lock.parent is bar and bar.children.index(lock) == bar.children.index(group) + 1
+        assert lock.parent is group and group.children[-1] is lock
+        assert "shep-beside" in lock.elem_classes
         assert blocks[f"dl_box_{key}"].parent is bar      # the box beside the group
         create = blocks[f"dl_create_{key}"].parent
         assert create.parent is bar and {"shep-dl-create", "shep-grp"} <= set(create.elem_classes)
@@ -454,8 +456,8 @@ def test_a_rows_outcome_is_its_own_key_in_the_apply_key_by_key(dl):
     whole = SaveAndApply(saved, ApplyOutcome(
         False, True, "Saved, not applied yet: the settings file is busy, press Apply again."))
     assert "the settings file is busy" in dl._outcome_words(whole, "workspaces_root")
-    assert dl._outcome_words(SaveAndApply(saved, None), "registry") == renderers.status_mark(
-        "ok", "Saved")
+    # A save with nothing more to say: no line, the act said by a toast (`_saved_line`).
+    assert dl._outcome_words(SaveAndApply(saved, None), "registry") is None
 
 
 def test_an_unreadable_file_has_one_notice_and_replace_keeps_a_copy(dl, monkeypatch, tmp_path):
@@ -1304,8 +1306,8 @@ const QUEUE_JS = __QUEUE_JS__;
       // and on the line next to it (no more than the button's own height between them).
       const gaps = (a, b) => { const p = box(a), q = words(b);
         const dy = Math.max(0, p.top - q.bottom, q.top - p.bottom);
-        const bar = a.closest('.shep-bar'), s = getComputedStyle(bar);
-        const start = box(bar).left + bar.clientLeft + parseFloat(s.paddingLeft);
+        const bar = a.closest('.shep-bar'), grp = a.closest('.shep-grp') || bar, s = getComputedStyle(grp);
+        const start = box(grp).left + grp.clientLeft + parseFloat(s.paddingLeft);
         return { column: q.left < p.right && q.right > p.left, nextLine: dy <= p.height,
                  line: q.top < p.bottom && q.bottom > p.top, after: q.left >= p.right - 1,
                  bar: bar.contains(b), edge: Math.abs(q.left - start) <= 1 || Math.abs(box(b).left - start) <= 1,
@@ -1378,7 +1380,8 @@ def test_each_rows_locked_buttons_say_why_beside_them(dl, tmp_path, monkeypatch,
     each read-only row a line taller than an operator's, and the panel's
     last line fell under its body's edge at 1850 x 960; the UI sweep's
     shared reason grid had once put it under the label column, 500 px from
-    them); Check and Save on the box's line wherever the bar holds the box
+    them), from their group's start since the owner's answer 1 (b) of
+    2026-12-09 (S-A: grouped with the controls it is for); Check and Save on the box's line wherever the bar holds the box
     at its least width and both beside it (K4: bound into their group, the
     phrase took them off it from 1550 x 830 down). An operator sees
     no lock and no phrase. Fails on d7ebfc3. The
@@ -1422,7 +1425,7 @@ def test_each_rows_locked_buttons_say_why_beside_them(dl, tmp_path, monkeypatch,
                     # bar, on their line after them where it holds it (the sweep's L7 check, D6:
                     # a line of its own under them made each read-only row a line taller, and
                     # "Where these are kept ›" fell under the body's edge at 1850 x 960), else
-                    # the line under them, on the bar's start edge.
+                    # the line under them, from their group's start (answer 1 (b), 2026-12-09).
                     assert button["bar"], (size, key, part, button)
                     assert (button["line"] and (part == "check" or button["after"])) or (
                         button["edge"] and button["nextLine"]), (size, key, part, button)
@@ -2087,3 +2090,66 @@ def test_a_page_says_the_transfer_folder_by_its_state_and_names_it_transfer(tmp_
     said = w.redact_server(f"Not exported: {usb / 'demo-20261201'} is there already.",
                            w.path_roots(environ))
     assert said == "Not exported: <transfer>/demo-20261201 is there already.", said
+
+
+def test_a_save_with_nothing_more_to_say_is_a_toast_and_its_row_draws_no_line(dl, monkeypatch,
+                                                                                tmp_path):
+    """**Data locations' bare "Saved"** (PLAN §6, the toast-only list; LR4, 2026-12-09). A Save
+    or a Create whose outcome is only that the value was saved (no apply to report) said "Saved"
+    as the row's outcome line, while the row's own facts show the saved value. It is a toast now,
+    through the one entry point (Success, the subject the row's name), and the row draws no line;
+    an outcome with more to say ("Saved and in effect", a wait and its reason, a refusal) stays
+    in the row and raises no toast."""
+    from src.api.services import data_locations as service
+    from src.api.services.data_locations import SaveAndApply
+    from src.utils.settings_store import ApplyOutcome, SaveOutcome
+    from src.webui.components import notify
+
+    raised = []
+    monkeypatch.setattr(notify, "toast", lambda level, message: raised.append((level, message)))
+    request = operator_request(monkeypatch)
+    folder = tmp_path / "ws"
+    folder.mkdir()
+    monkeypatch.setattr(service, "save_and_apply",
+                        lambda values, environ=None: SaveAndApply(SaveOutcome(True, "Saved."), None))
+    rows, _ = _parts(dl, dl._on_save("workspaces_root", str(folder), request))
+    assert rows["workspaces_root"]["result"]["value"] == ""
+    assert raised == [(notify.SUCCESS, "Workspaces folder saved.")]
+    # More to say: the row's line, no toast.
+    raised.clear()
+    monkeypatch.setattr(service, "save_and_apply", lambda values, environ=None: SaveAndApply(
+        SaveOutcome(True, "Saved."), ApplyOutcome(True, True, "Applied.", ("workspaces_root",), {})))
+    rows, _ = _parts(dl, dl._on_save("workspaces_root", str(folder), request))
+    assert "Saved and in effect" in rows["workspaces_root"]["result"]["value"] and raised == []
+
+
+def test_in_a_browser_a_read_only_rows_locked_buttons_and_their_phrase_are_seen_together(
+        dl, tmp_path, monkeypatch):
+    """**S-A** (LR1's recheck; checkpoint A, the owner's answer 1 (b) of 2026-12-09: the reader
+    must see which control a phrase explains, a reason several controls share said once, grouped
+    with them). Read-only, each row with nothing set draws its locked box, Check and Save and the
+    phrase "Operator controls only" that names them. The phrase was a group of the row's bar of
+    its own, so where Check and Save stood beside the box it went under the box, from its edge:
+    on the evidence folders' row (a box of two lines) a line under Check and Save, and brought
+    into view the two were not seen together (1550 x 830 to 1280 x 640, 9106553). In a real
+    browser, a request D8 refuses, at the owner's windows, the display floor, a short window and
+    a phone: no locked control of Data locations and its words fail the gate's ``adjacency``."""
+    from src.webui.app import create_gradio_app, mount_options
+    from tests.fixtures.browser import READ_ONLY_HEADERS, layout_problems, node_with_playwright, walk_ui
+    from tests.fixtures.operator_access import operator_mode
+    from tests.fixtures.served_page import served
+
+    if node_with_playwright() is None:
+        pytest.skip("Node with Playwright is not installed")
+    operator_mode(monkeypatch)
+    monkeypatch.setenv(ENV_SETTINGS_FILE, str(tmp_path / "settings.json"))
+    sizes = ([1850, 960], [1550, 830], [1366, 768], [1280, 720], [1280, 640], [320, 568])
+    stops = [{"size": size, "page": "settings", "focus": False} for size in sizes]
+    locked_js = """() => [...document.querySelectorAll('button[id^="dl_check_"]')]
+      .filter((b) => b.disabled && b.innerText.includes('🔒')).length"""
+    with served(create_gradio_app(), **mount_options()) as base:
+        seen = walk_ui(base[:-len("gradio_api")], tmp_path, stops, headers=READ_ONLY_HEADERS,
+                       extra_js=locked_js)
+    assert all(s["extra"] == len(KEYS) for s in seen), [s["extra"] for s in seen]
+    found = [line for line in layout_problems(seen, rules=("adjacency",)) if "#dl_" in line]
+    assert found == [], "\n".join(found)

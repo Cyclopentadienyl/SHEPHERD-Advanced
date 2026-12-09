@@ -814,8 +814,10 @@ def test_the_input_column_follows_the_row_and_no_window_media_query_decides_it()
     assert "calc(var(--dx-in-w) + 16px)" in css and "100% - var(--dx-in-w)" in css
     # The fields' one-column query on the column's own width served stacked windows under the
     # display floor only (stacked at or above it the column is 1248 px or wider): retired. The
-    # one container query left is the options' own (LR4d).
-    assert css.count("@container") == 1 and not hasattr(dp, "DX_FIELDS_ONE_COLUMN")
+    # container queries are the options' own (LR4d) and the stacked fields' (LR4: one column where
+    # two cannot each hold the options' line), each on a container's own width.
+    assert css.count("@container") == 2 and not hasattr(dp, "DX_FIELDS_ONE_COLUMN")
+    assert f"@container dx-fields (width < {dp.FIELDS_TWO_COLUMNS})" in css
     assert dp.OPTIONS_ONE_LINE.endswith("rem")
     assert (f"@container dx-options (width < {dp.OPTIONS_ONE_LINE}) {{ {dp._TAB} #dx_top_k label > input "
             "{ grid-column: 1 / -1; grid-row: 2; } }") in css
@@ -2765,7 +2767,7 @@ def test_run_is_greyed_with_a_bubble_and_a_reason_when_no_model_is_loaded():
     # dimmed control's local cause in (`renderers.need_words`, the neutral mark in a
     # column of its own), never a ⊖ and words of this page's own.
     assert dp.RUN_DISABLED_NO_MODEL == r.need_words("load a model first")
-    assert run["run_reason"] == r.marked_line("neutral", dp.RUN_DISABLED_NO_MODEL)
+    assert run["run_reason"] == r.marked_line("neutral", dp.RUN_DISABLED_NO_MODEL, control=dp.RUN_BTN)
     assert "⊖" not in run["run_reason"] and 'class="shep-reason"' in run["run_reason"]
     read_only = dp.run_controls(_card(_no_model_status(), operator=False), "idle")
     assert dp.RUN_DISABLED_NO_MODEL in read_only["run_reason"]
@@ -3489,7 +3491,7 @@ def test_run_waits_for_a_readable_reference_cohort_version():
                                   "idle")
             assert run["run_btn"]["interactive"] is False
             assert run["run_reason"] == r.marked_line(
-                "neutral", f"{dp.RUN_DISABLED_NO_COHORT} {words}")
+                "neutral", f"{dp.RUN_DISABLED_NO_COHORT} {words}", control=dp.RUN_BTN)
             assert "operator" in words and "SHEPHERD_" not in run["run_reason"]
             assert "--registry" not in run["run_reason"] and "<registry>" not in run["run_reason"]
             assert f'aria-describedby="{text_id("dx-run-no-cohort")}"' in run["run_cover"]
@@ -4005,7 +4007,7 @@ def test_a_gene_result_shows_its_genes_and_their_values():
     details = out["details_html"]["value"]
     assert "Mean hop distance" in details and ">1.500<" in details
     assert "1.000 to 6.840" in details
-    assert "#1</span> SCN1A</h2>" in out["details_hd"]
+    assert f'#1</span> <span class="shep-dx-det-name">{r.whole_words("SCN1A")}</span></h2>' in out["details_hd"]
     # The header is #rank, name and id only; the scores are the row's (R-1b).
     assert '<p class="shep-dx-det-sub"><code>disgenet:SCN1A</code></p>' in out["details_hd"]
     assert "0.610" not in out["details_hd"] + details and "0.400" not in details
@@ -4027,7 +4029,7 @@ def test_a_patients_like_me_result_shows_reference_patients_and_its_version():
     assert "Dravet syndrome" in body and ">SCN1A</td>" in body
     assert body.count("not recorded") == 2
     # The version by the one digest value (B72-N3), its whole value the title.
-    assert (f'Reference cohort <b>reference-1</b> · version <code class="shep-fpv" '
+    assert (f'Reference cohort <b>reference-1</b>{r.SEP}version <code class="shep-fpv" '
             f'title="{VERSION_SHA}">{VERSION_SHA[:12]}</code>' in body)
     # Only the version's title holds its whole digest; the samples' is the
     # identity drawer's.
@@ -4037,7 +4039,8 @@ def test_a_patients_like_me_result_shows_reference_patients_and_its_version():
     assert "<code>HP:0001250</code>, <code>HP:0001263</code>" in details
     assert "Recorded HPO terms (2)" in details and dp.REFERENCE_CONTEXT_NOTE in details
     assert "<code>MONDO:0011073</code>" in details
-    assert "#1</span> case-07</h2>" in out["details_hd"] and "-0.120" not in out["details_hd"]
+    assert f'<span class="shep-dx-det-name">{r.whole_words("case-07")}</span></h2>' in out["details_hd"]
+    assert "-0.120" not in out["details_hd"]
     assert '<p class="shep-dx-det-sub">Reference patient</p>' in out["details_hd"]
     second = dp.details_outputs(result, 2)["details_html"]["value"]
     assert second.count("not recorded") == 2
@@ -4172,6 +4175,10 @@ def test_path_settings_are_not_applicable_where_no_path_is_discovered():
     for identity in (_task_identity("disease_task"), _served_identity()):
         state, value = cells(identity)
         assert state == "in effect" and "`max_path_length` 4" in value
+    # In the drawer the settings are facts apart by the shared separator, never a literal " · ".
+    from src.webui.components import renderers as r
+    drawer = dp._value_html(dp._path_settings_cells(_served_identity())[1])
+    assert r.SEP in drawer and " · " not in drawer.replace(r.SEP, "")
 
 
 def test_the_task_help_texts_answer_first_within_their_budget():
@@ -4473,7 +4480,7 @@ def test_after_a_stop_run_is_off_with_the_backends_reason_and_the_result_keeps_i
     assert out["run_btn"]["interactive"] is False
     assert dp.RUN_DISABLED_NO_MODEL in out["run_reason"]
     # The chip's word (in its one run of text, `renderers.status_mark`), then when.
-    assert 'Stopped</span></span></span> <span class="shep-dx-when">at 16:00:30 UTC</span>' in \
+    assert f'Stopped</span></span></span> <span class="shep-dx-when">{r.bound_html("at 16:00:30 UTC")}</span>' in \
         out["card_body"]
     assert '<p class="shep-dx-line shep-dx-reason">By an operator</p>' in out["card_body"]
     assert "Inference was stopped by an operator" in out["card_body"]   # under Details ›
@@ -4481,7 +4488,7 @@ def test_after_a_stop_run_is_off_with_the_backends_reason_and_the_result_keeps_i
     compared = dp.compare_with_served(result, stopped)
     assert compared["state"] == "nothing" and compared["differ"] == []
     badge = out["badge"]
-    assert f"Produced by model {CHECKPOINT_SHA[:12]} · not compared" in badge
+    assert f"Produced by model {CHECKPOINT_SHA[:12]}, not compared" in badge
     assert "parts differ" not in badge and "the model in use" not in badge.split("dx-badge")[1]
     shown = dp.result_identity_html(result, stopped)
     assert "<b>Not compared:</b>" in shown and "<table" not in shown
@@ -5001,7 +5008,9 @@ def test_the_details_header_is_rank_name_and_id_and_each_score_is_said_once():
     page = _visible(dp.results_body_html(patients, 1) + out["details_hd"]
                     + out["details_html"]["value"])
     assert page.count("-0.120") == 1
-    assert _visible(out["details_hd"]) == "#1 case-07 Reference patient"
+    # The name drawn by the shared text roles (one unit, "case-07" never broken after its hyphen).
+    assert out["details_hd"].count(r.whole_words("case-07")) == 1
+    assert _visible(out["details_hd"]).endswith("Reference patient")
 
 
 def test_evidence_is_an_answer_then_facts_with_the_narrative_folded():
@@ -5120,6 +5129,8 @@ def test_the_results_header_says_no_milliseconds_and_the_report_keeps_them():
     hd = dp.results_header_html({**_sample_result(), "timestamp": "2026-07-07T16:00:00"})
     assert " ms" not in hd and "123.4" not in hd
     assert _visible(hd) == "Diagnosis results 2 candidates · produced 16:00:00 UTC"
+    # The two facts by the shared chain (one separator, each fact a unit), no literal " · ".
+    assert hd.count(r.SEP) == 1 and " · " not in hd.replace(r.SEP, "")
     assert "- **Inference time (ms)**: 123.4" in dp._build_results_report_md(_sample_result())
 
 
@@ -5448,3 +5459,102 @@ def test_in_a_browser_each_notice_score_and_path_length_is_said_once(served, mon
     assert seen["result"]["device"] == 1, seen
     (html1, words1), (html2, words2) = seen["time"]["before"], seen["time"]["after"]
     assert html1 != html2 and words1 == words2 == "current", seen
+
+
+#: The input column's boxes at a stop: how much wider than itself each holds content (its
+#: ``scrollWidth`` past its ``clientWidth``), the HPO terms box and Patient ID's box as drawn.
+_FIELDS_ROOM_JS = r"""() => {
+  const q = (s) => document.querySelector(s);
+  const over = (s) => { const e = q(s); return e && e.getClientRects().length ? e.scrollWidth - e.clientWidth : null; };
+  return { layout: document.documentElement.getAttribute('data-shep-layout'),
+           over: { fields: over('#shep-dx-fields'), side: over('#shep-dx-side'), options: over('#shep-dx-options') } };
+}"""
+
+
+def test_at_phone_and_reflow_widths_the_fields_hold_their_content_and_run_is_tied_to_its_reason(
+        tmp_path):
+    """**LR2G-CUT-1, Diagnosis' part** (LR4, 2026-12-09) and **Run Diagnosis' reason** (checkpoint
+    A, the owner's answer 1 (b): the reader sees which control a phrase explains). Stacked, the
+    fields stood in two columns at any width: at 320 CSS px HPO terms and Patient ID were about
+    115 px each and the options' rows ran 29 px past their column (the fields' box 27 px), drawn
+    past its edge. They are one column now where two cannot each hold the options' line. And
+    Run Diagnosis, dimmed at first use, had its reason drawn under it tied to nothing (the walk's
+    ``adjacency``: "dimmed with no aria-describedby", at every window, 9106553). In a real
+    browser at first use: a phone (320 x 568), the reflow's 320 x 180 (1280 x 720 at 400 %, an
+    equivalent window) and the display floor: no box of the input column holds content wider
+    than itself, the page never scrolls sideways, and Run Diagnosis has its words tied and seen
+    with it."""
+    from tests.fixtures import conditions as cf
+    from tests.fixtures.browser import layout_problems, node_with_playwright, ui_findings, walk_state
+
+    if node_with_playwright() is None:
+        pytest.skip("Node with Playwright is not installed")
+    seen = []
+    for name, windows in (("baseline", ((320, 568), (1280, 720))), ("reflow-320", ((1280, 720),))):
+        cond = cf.BY_NAME[name]
+        stops = cf.stops(cond, "clinical", windows=windows, focus=False, toggles=False)
+        seen += walk_state("first_use", tmp_path / name, stops, condition=cf.walk_options(cond),
+                           footer=cond.footer, extra_js=_FIELDS_ROOM_JS)
+    assert cf.condition_problems(seen) == []
+    wider = {s["window"]: s["extra"]["over"] for s in seen if s["extra"]["layout"] != "side"
+             and any((v or 0) > 1 for v in s["extra"]["over"].values())}
+    assert wider == {}, wider
+    found = [f["line"] for f in ui_findings(seen, rules=("page-sideways",))]
+    found += [line for line in layout_problems(seen, rules=("adjacency", "in-view", "clipped"))
+              if "shep-dx-run-btn" in line or "adjacency" not in line]
+    assert found == [], "\n".join(found)
+
+
+#: The folded card's run line: whether the card is folded, and how much of the line's words its
+#: box hides (``scrollWidth`` past ``clientWidth``), with its words as drawn.
+_RUN_LINE_JS = r"""() => {
+  const card = document.querySelector('#shep-dx-card'), sub = card && card.querySelector('.shep-dx-sub');
+  return { folded: !!card && card.hasAttribute('__FOLDED__'),
+           hidden: sub ? sub.scrollWidth - sub.clientWidth : null, words: sub ? sub.innerText : null };
+}""".replace("__FOLDED__", dp.FOLDED_ATTR)
+
+
+def test_the_folded_card_keeps_its_runs_words_whole(monkeypatch, tmp_path):
+    """**The folded Diagnosis card's undoing of the unit** (LR4, 2026-12-09; PLAN §7's list:
+    diagnosis_panel.py's folded card). Folded (OPS-FIX-N1), the card kept its run's facts on one
+    line beside the model's name, the run's name cut with an ellipsis and its facts' units undone
+    (``display: inline``), the whole words only in a title. Now the facts wrap as the shared units
+    they are and nothing of the line is hidden. In a real browser, a model served whose run has a
+    long name (the walk's long-names stand-in, about 1.4 times as long) and the footer's two
+    warning lines, at 1280 x 720 and 1366 x 768, where the card folds: the run line hides none
+    of its words."""
+    from src.webui import app, shell
+    from src.webui.app import mount_options
+    from tests.fixtures.browser import node_with_playwright, walk_ui
+    from tests.fixtures.conditions import stretch
+    from tests.fixtures.operator_access import operator_mode
+    from tests.fixtures.served_page import served
+
+    if node_with_playwright() is None:
+        pytest.skip("Node with Playwright is not installed")
+    operator_mode(monkeypatch)
+    monkeypatch.setattr(app, "probe_runtime", _two_warnings)
+    monkeypatch.setattr(app, "format_runtime_line", lambda report=None: "Python 3.12 · torch 2.10.0")
+    monkeypatch.setattr(dp.card, "read_status_within", lambda *a, **k: (
+        {**_status_serving(_served_identity()), "checkpoint_meta": {"epoch": 0, "completed_epochs": 1}},
+        None))
+    trained = _digest("dataset")
+    run = stretch("20261002-000000_disease-task-baseline_bbbbbb")
+    monkeypatch.setattr(dp.card, "served_facts", lambda s, **k: {
+        "key": dp.card.served_key(s), "operator": True, "serving": "demo",
+        "workspaces": [{"name": "demo", "dataset_fingerprint": trained}],
+        "item": {"architecture": "gatv2", "run": run, "completed_epochs": 1, "sha256": CHECKPOINT_SHA},
+        "item_problem": None, "recorded": {"state": "none"},
+        "trained": {"state": "read", "fingerprint": trained, "problem": None},
+        "cohorts": _cohorts(_version("cohort-a"))})
+    with gr.Blocks(analytics_enabled=False, fill_width=True) as demo:
+        shell.build_shell(demo, {**{page: (lambda ctx: None)
+                                    for page in (*shell.RESEARCH_PAGES, shell.SETTINGS)},
+                                 shell.CLINICAL: dp.create_diagnosis_tab})
+        shell.plain_html(app._runtime_footer(), elem_id="runtime_footer")
+    stops = [{"size": [w, h], "page": "clinical", "focus": False} for w, h in ((1280, 720), (1366, 768))]
+    with served(demo, **mount_options()) as base:
+        seen = walk_ui(base[:-len("gradio_api")], tmp_path, stops, extra_js=_RUN_LINE_JS)
+    facts = [s["extra"] for s in seen]
+    assert any(f["folded"] for f in facts), facts            # the condition: the card folds
+    assert all(f["hidden"] is not None and f["hidden"] <= 1 for f in facts), facts

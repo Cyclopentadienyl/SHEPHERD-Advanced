@@ -689,20 +689,26 @@ def _runtime_panel(ctx: Any, settings: Mapping[str, Any], saved_alloc: str,
                                         scale=0, elem_id="runtime_restart")
                 stop_btn = gr.Button(STOP_LABEL, variant="secondary", interactive=False, scale=0,
                                      elem_id="runtime_stop")
-            # Why Restart and Stop are off (a GPU job runs, nothing to apply),
-            # beside them.
-            restart_lock_note = plain_html("", visible=False, elem_id="runtime_restart_lock")
+                # Why Restart and Stop are off (a GPU job runs, nothing to apply): their group's
+                # last item (`shep-beside`), beside them while one line holds them, else under
+                # them (it stood after the groups by a flex base of the page's own; LR4).
+                restart_lock_note = plain_html("", visible=False, elem_id="runtime_restart_lock",
+                                               elem_classes=["shep-beside"])
         # The one question row of Restart Backend and Stop service (`_ask`):
         # the question asked, its own confirming button, Cancel.
-        with gr.Row(visible=False, elem_classes=["shep-panel-ft"],
+        # A bar (`shep-bar`): the question its note, a line of its own, its answers under it in
+        # one group (a message never shares a row with buttons; it stood beside them by a flex
+        # base of the page's own; LR4).
+        with gr.Row(visible=False, elem_classes=["shep-panel-ft", "shep-bar"],
                     elem_id="runtime_confirm") as confirm:
-            question = plain_html("", elem_id="runtime_question")
-            restart_now = gr.Button(RESTART_CONFIRM_LABEL, variant="primary", scale=0,
-                                    visible=False, elem_id="runtime_restart_now")
-            stop_now = gr.Button(STOP_CONFIRM_LABEL, variant="primary", scale=0,
-                                 visible=False, elem_id="runtime_stop_now")
-            cancel = gr.Button("Cancel", variant="secondary", scale=0,
-                               elem_id="runtime_confirm_cancel")
+            question = plain_html("", elem_id="runtime_question", elem_classes=["shep-bar-note"])
+            with gr.Row(elem_classes=["shep-grp"]):
+                restart_now = gr.Button(RESTART_CONFIRM_LABEL, variant="primary", scale=0,
+                                        visible=False, elem_id="runtime_restart_now")
+                stop_now = gr.Button(STOP_CONFIRM_LABEL, variant="primary", scale=0,
+                                     visible=False, elem_id="runtime_stop_now")
+                cancel = gr.Button("Cancel", variant="secondary", scale=0,
+                                   elem_id="runtime_confirm_cancel")
         with gr.Column(elem_id="shep-settings-out"):
             status = plain_html("", elem_id="runtime_status")
             restart_status = plain_html("", elem_id="runtime_restart_status")
@@ -822,16 +828,11 @@ PAGE_CSS = f"""
   {_PAGE} #shep-settings-side, {_PAGE} #shep-settings-pair > .shep-panel {{ width: 100% !important; }}
 }}
 {_PAGE} :is(#shep-settings-bd, #shep-display-bd) {{ padding: 14px 16px !important; gap: 12px !important; }}
-{_PAGE} #shep-settings-ft > .shep-grp > button {{ flex: none !important; min-width: max-content !important; white-space: nowrap; }}
-{_PAGE} #shep-settings-ft > .shep-html {{ flex: 1 1 240px !important; min-width: 0 !important; }}
-{_PAGE} #shep-settings-ft > #runtime_access_reason {{ flex-basis: 100% !important; }}
 {_PAGE} #shep-settings-out {{ padding: 0 16px 12px !important; gap: 6px !important; }}
 /* A status line takes no room while it says nothing (`gr.HTML` always draws its container: what
    is empty is the element inside it). */
 {_PAGE} #runtime_status:has(.shep-html:empty),
 {_PAGE} #runtime_restart_status:has(.shep-html:empty) {{ display: none !important; }}
-{_PAGE} #runtime_confirm > .shep-html {{ flex: 1 1 240px !important; min-width: 0 !important; }}
-{_PAGE} #runtime_confirm > button {{ flex: none !important; min-width: max-content !important; }}
 {_PAGE} #runtime_confirm p {{ margin: 0; }}
 """ + data_locations.PAGE_CSS
 
