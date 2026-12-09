@@ -682,10 +682,13 @@ def test_the_load_drawers_list_and_details_are_two_regions_that_fit_side_by_side
     css = " ".join(dp.PAGE_CSS.split())
 
     def px(selector, prop):
+        # In px at the browser's default text size (16 px): the panels' minimums are in rem since
+        # LR4d (DR-2), the tree's narrowest below is measured in that type too.
         found = re.findall(re.escape(selector) + r" \{[^}]*?" + re.escape(prop)
-                           + r": (\d+)px", css)
+                           + r": (\d+(?:\.\d+)?)(px|rem)", css)
         assert len(found) == 1, (selector, prop, found)
-        return int(found[0])
+        value, unit = found[0]
+        return float(value) * (16 if unit == "rem" else 1)
 
     body = f"{dp._TAB} #shep-dx-change .shep-model-body"
     rows, facts = f"{body} > .shep-model-rows", f"{body} > .shep-model-facts"
@@ -798,8 +801,11 @@ def test_the_input_column_follows_the_row_and_no_window_media_query_decides_it()
     row: the column's flex container and the drawers' containing block, so
     one width places all three); stacked (no wider than tall) the fields take
     the page's two columns. No window media query is left
-    on the page. Top-K's box holds ten widths of "0" in its own type (`ch`),
-    as every text box does, and its block (drawn as no box) clips nothing."""
+    on the page. Top-K's box takes the shared number width (R-WIDTH's ``shep-w-num``: ten
+    widths of "0" in its own type, `ch`, with its padding), the page's own box rule gone
+    (LR4d: its fixed ``11ch + 16px`` ran past the window at 462 and 320 CSS px), and goes under
+    its key where the options' line cannot hold both, by the options' own width (a container
+    query, in rem: the reader's text size); its block (drawn as no box) clips nothing."""
     css = " ".join(dp.PAGE_CSS.split())
     assert "@media" not in css
     assert dp.DX_IN_W.startswith("clamp(") and "%" in dp.DX_IN_W
@@ -807,13 +813,14 @@ def test_the_input_column_follows_the_row_and_no_window_media_query_decides_it()
     assert f"{dp._TAB} #shep-dx-input {{ flex: 0 0 var(--dx-in-w) !important;" in css
     assert "calc(var(--dx-in-w) + 16px)" in css and "100% - var(--dx-in-w)" in css
     # The fields' one-column query on the column's own width served stacked windows under the
-    # display floor only (stacked at or above it the column is 1248 px or wider): retired.
-    assert "@container" not in css and not hasattr(dp, "DX_FIELDS_ONE_COLUMN")
-    width = re.search(re.escape(f"{dp._TAB} #dx_top_k input[type=number] {{ width: calc(")
-                      + r"(\d+)ch \+ (\d+)px\); }", css)
-    pad = re.search(re.escape(f"{dp._TAB} #dx_top_k input[type=number] {{ height: 34px; padding: ")
-                    + r"\d+px (\d+)px; }", css)
-    assert width and pad and int(width.group(1)) >= 10 and int(width.group(2)) >= 2 * int(pad.group(1))
+    # display floor only (stacked at or above it the column is 1248 px or wider): retired. The
+    # one container query left is the options' own (LR4d).
+    assert css.count("@container") == 1 and not hasattr(dp, "DX_FIELDS_ONE_COLUMN")
+    assert dp.OPTIONS_ONE_LINE.endswith("rem")
+    assert (f"@container dx-options (width < {dp.OPTIONS_ONE_LINE}) {{ {dp._TAB} #dx_top_k label > input "
+            "{ grid-column: 1 / -1; grid-row: 2; } }") in css
+    assert f"{dp._TAB} .shep-dx-options {{ container: dx-options / inline-size; }}" in css
+    assert "#dx_top_k input[type=number]" not in css and dp.W_NUM == "shep-w-num"
     # Its block draws no box, so it clips nothing (the shared walk's clipped rule reads it so:
     # the page set no overflow of its own for the checker's sake).
     assert re.search(re.escape(f"{dp._TAB} .shep-dx-options #dx_top_k,") + r"[^{]*\{ display: contents !important; \}", css)
@@ -984,6 +991,111 @@ def test_in_a_browser_the_input_column_follows_the_row_and_top_k_holds_its_value
     opened = next(s["extra"] for s in seen if s.get("open"))
     assert abs(opened["change"] - (opened["input"][1] + opened["gap"])) <= 1, opened
     assert at["1280x1280"]["layout"] == "stack" and at["1280x1280"]["columns"] == 2, at["1280x1280"]
+
+
+#: **What the input column holds, read at a stop** (LR4d): how far each of its boxes' content runs
+#: past its own width (the column's body, the fields region, the Model-in-use card; 0 or less where
+#: it fits), and whether Run Diagnosis, brought into view, lies inside the window and inside every
+#: box that clips or scrolls it (its geometry: a stand-in cover is drawn over it while it is dimmed,
+#: so the browser's hit test finds the cover).
+_INPUTS_JS = r"""() => {
+  const q = (s) => document.querySelector(s);
+  const over = (s) => { const e = q(s); return e && e.getClientRects().length ? e.scrollWidth - e.clientWidth : null; };
+  const run = q('#shep-dx-run-btn');
+  let reached = false;
+  if (run) {
+    run.scrollIntoView({ block: 'nearest' });
+    const r = run.getBoundingClientRect();
+    reached = r.width > 0 && r.top >= 0 && r.bottom <= innerHeight && r.left >= 0 && r.right <= innerWidth;
+    for (let a = run.parentElement; a && a !== document.body; a = a.parentElement) {
+      const s = getComputedStyle(a);
+      if (s.overflowX === 'visible' && s.overflowY === 'visible') { continue; }
+      const b = a.getBoundingClientRect();
+      if (r.top < b.top - 1 || r.bottom > b.bottom + 1 || r.left < b.left - 1 || r.right > b.right + 1) { reached = false; }
+    }
+  }
+  return { layout: document.documentElement.getAttribute('data-shep-layout'),
+           root: getComputedStyle(document.documentElement).fontSize,
+           over: { body: over('#shep-dx-input-bd'), fields: over('#shep-dx-fields'), card: over('#shep-dx-card') },
+           reached };
+}"""
+
+
+def test_under_200_percent_text_the_inputs_keep_their_width_and_run_diagnosis_is_reached(tmp_path):
+    """**DR-2** (the design review of LR2, 2026-12-08; WCAG 1.4.4; LR4d). Under the browser's
+    doubled text at 1280 x 720 Diagnosis stayed side by side in three columns: its panel minimums
+    were px, so the shell's side-by-side test (`sideFits`) never saw them grow with the text; the
+    Patient phenotypes column held its fields as a sliver with its words run past its edge, the
+    model line cut at the column's right and a second region scrolling inside the first. In a real
+    browser at first use (`browser.walk_state`), the browser's own text setting doubled
+    (`conditions`' ``text-200``, read back as applied): no box of the input column holds content
+    wider than itself, Run Diagnosis brought into view lies in the window and in every box around
+    it, and nothing of the page is cut, squeezed under its floor, out of reach or drawn over
+    another control, with one scroll region an area (the gate's rules). Relations only: no
+    arrangement, column count or width is asserted."""
+    from tests.fixtures import conditions as cf
+    from tests.fixtures.browser import layout_problems, node_with_playwright, ui_findings, walk_state
+
+    if node_with_playwright() is None:
+        pytest.skip("Node with Playwright is not installed")
+    cond = cf.BY_NAME["text-200"]
+    stops = cf.stops(cond, "clinical", windows=((1280, 720),), focus=False, toggles=False)
+    seen = walk_state("first_use", tmp_path, stops, condition=cf.walk_options(cond),
+                      footer=cond.footer, extra_js=_INPUTS_JS)
+    assert cf.condition_problems(seen) == []
+    got = seen[0]["extra"]
+    assert all(v is not None and v <= 0 for v in got["over"].values()), got
+    assert got["reached"], got
+    found = [f["line"] for f in ui_findings(seen, rules=("page-sideways", "region-nested", "regions-per-area"))]
+    found += layout_problems(seen, rules=("in-view", "clipped", "narrow-box", "overlap", "reach"))
+    assert found == [], "\n".join(found)
+
+
+def test_top_k_keeps_its_box_whole_in_view_at_the_reflow_and_phone_widths(tmp_path):
+    """**Diagnosis' Top-K** (lane G's review of LR2g; LR4d). Its own field box, a fixed
+    ``11ch + 16px`` beside its key in the options' grid, ran past the window at 462 and 320 CSS
+    px (20 and 91 px), the page scrolling sideways to it. On the shared number width (R-WIDTH's
+    ``shep-w-num``), its box going under its key where the options' line cannot hold both. In a
+    real browser at first use: a phone (320 x 568) and the reflow's two windows (400 % of 1850 x
+    960 and of 1280 x 720, 462 x 240 and 320 x 180, an equivalent window): the page never scrolls
+    sideways, nothing is out of view where no scroll reaches or cut by a box, and no text box
+    holds fewer than ten of its own "0" (the gate's rules: never squeezed instead)."""
+    from tests.fixtures import conditions as cf
+    from tests.fixtures.browser import layout_problems, node_with_playwright, ui_findings, walk_state
+
+    if node_with_playwright() is None:
+        pytest.skip("Node with Playwright is not installed")
+    seen = []
+    for name, windows in (("baseline", ((320, 568),)), ("reflow-320", ((1850, 960), (1280, 720)))):
+        cond = cf.BY_NAME[name]
+        stops = cf.stops(cond, "clinical", windows=windows, focus=False, relations=False, toggles=False)
+        seen += walk_state("first_use", tmp_path / name, stops, condition=cf.walk_options(cond),
+                           footer=cond.footer)
+    assert cf.condition_problems(seen) == []
+    found = [f["line"] for f in ui_findings(seen, rules=("page-sideways",))]
+    found += layout_problems(seen, rules=("in-view", "clipped", "narrow-box"))
+    assert found == [], "\n".join(found)
+
+
+def test_the_cards_details_and_the_notices_link_are_each_a_whole_pointer_target(tmp_path):
+    """**T4, Diagnosis' part** (LR1's findings; LR4d). At first use the Model-in-use card says
+    why nothing is loaded with the shared notice: its next step, a link ("Choose one in Settings ›
+    Data locations"), and the "Details ›" that closes it. Where "Details ›" stood on a line of its
+    own its box was 51 x 18 px and its 24 px circle met the link above it (WCAG 2.5.8): the
+    shared notice drew both inline at the words' line height. Both now keep the shared pointer
+    target (a line of 1.5rem, never under 24 px), as a disclosure's summary and a phrase do. In a
+    real browser at first use, at the display floor and the short window: no pointer target of
+    the page under 24 x 24 px meets another (the gate's ``target-size``)."""
+    from tests.fixtures import conditions as cf
+    from tests.fixtures.browser import layout_problems, node_with_playwright, walk_state
+
+    if node_with_playwright() is None:
+        pytest.skip("Node with Playwright is not installed")
+    cond = cf.BASELINE
+    stops = cf.stops(cond, "clinical", windows=((1280, 720), (1280, 640)), focus=False, toggles=False)
+    seen = walk_state("first_use", tmp_path, stops, condition=cf.walk_options(cond), footer=cond.footer)
+    assert cf.condition_problems(seen) == []
+    assert layout_problems(seen, rules=("target-size",)) == []
 
 
 def test_the_page_css_hides_a_view_by_its_class_and_keeps_the_confirmation_in_view():

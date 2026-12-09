@@ -1120,6 +1120,92 @@ def test_back_to_the_list_keeps_its_words_on_one_line_in_a_stacked_drawer(
         assert got["page"][0] <= got["page"][1], (size, got)
 
 
+#: The Load drawer open side by side, a file chosen, its facts region read at its top state at
+#: each window height of ``process.argv[3]`` (JSON) at 1850 px wide: each group title (a section's
+#: heading) the region shows above its edge, and whether any line of what it heads shows too.
+_FACTS_EDGE_JS = r"""
+const { chromium } = require('playwright');
+const QUEUE_JS = __QUEUE_JS__;
+const ROWS = '#shep-models-clinical-rows', FACTS = '#shep-models-clinical-facts';
+(async () => {
+  const browser = await chromium.launch();
+  const out = {};
+  const heights = JSON.parse(process.argv[3]);
+  const page = await (await browser.newContext({ viewport: { width: 1850, height: heights[0] },
+                                                 deviceScaleFactor: 1 })).newPage();
+  await page.addInitScript(QUEUE_JS);
+  const idle = () => page.waitForFunction(() => window.__shepQueue && window.__shepQueue.idle(), null, { timeout: 30000 });
+  await page.goto(process.argv[2], { waitUntil: 'load' });
+  await page.waitForSelector('#shep-dx-change-btn:not([disabled])', { timeout: 60000 });
+  await idle();
+  await page.click('#shep-dx-change-btn');
+  await page.waitForSelector(`${ROWS} [data-key]`, { state: 'attached', timeout: 30000 });
+  await idle();
+  const key = await page.$eval(`${ROWS} tr[data-key]:not([hidden])`, (r) => r.getAttribute('data-key'));
+  await page.click(`${ROWS} tr[data-key="${key}"]`);
+  await page.waitForFunction(([F, k]) => { const t = document.querySelector(F + ' [data-facts-key]');
+    return !!t && t.getAttribute('data-facts-key') === k; }, [FACTS, key], { timeout: 30000 });
+  await idle();
+  for (const h of heights) {
+    await page.setViewportSize({ width: 1850, height: h });
+    await page.$eval(FACTS, (el) => { el.scrollTop = 0; });
+    await page.waitForTimeout(400);
+    await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+    out[h] = await page.evaluate((F) => {
+      const el = document.querySelector(F);
+      const r = el.getBoundingClientRect(), edge = r.top + el.clientTop + el.clientHeight;
+      // A line shows where half its height or more lies above the edge.
+      const shows = (q) => q.height > 0 && q.top + q.height / 2 < edge;
+      const lines = (node) => { const got = [], walk = document.createTreeWalker(node, NodeFilter.SHOW_TEXT);
+        for (let n = walk.nextNode(); n; n = walk.nextNode()) {
+          if (!n.data.trim()) { continue; }
+          const range = document.createRange(); range.selectNodeContents(n);
+          got.push(...range.getClientRects());
+        }
+        return got; };
+      const titles = [...el.querySelectorAll('.shep-facts-sec')].map((sec) => {
+        const head = sec.querySelector('h3'), body = sec.querySelector('.shep-facts-bd');
+        return { title: head.textContent.trim(), shown: lines(head).some(shows),
+                 heads: !!body && lines(body).length > 0, said: !!body && lines(body).some(shows) };
+      });
+      return { layout: document.documentElement.getAttribute('data-shep-layout'),
+               over: el.scrollHeight > el.clientHeight + 1, titles };
+    }, FACTS);
+  }
+  console.log(JSON.stringify(out));
+  await browser.close();
+})().catch((e) => { console.error(e); process.exit(1); });
+"""
+
+
+def test_the_load_drawers_facts_never_end_at_a_group_title_alone(root, serving, monkeypatch, tmp_path):
+    """**DR-12, Diagnosis' part** (the design review of LR2, 2026-12-08; LR4d): side by side at
+    1850 x 960 the Load drawer's facts ended with their "Data" title faded at the region's edge,
+    every row it heads under it. The titles were headings (h3) already, but the shared cut's
+    lone-title rule (R-CUE, the owner's D4: a region never ends at a title alone) asked only of a
+    title heading a control, and a facts group heads rows of words. In a real browser (skipped
+    without Node and Playwright), the drawer open for an operator and a file chosen, its facts read
+    at their top state as the window's height runs past each group's place: wherever the region
+    overflows, no group title shows above its edge without a line of what it heads (it goes under
+    the edge with its rows). A relation, at every height of the sweep: no height is a pass line."""
+    from src.webui.app import mount_options
+    from tests.fixtures.browser import QUEUE_JS, node_with_playwright, run_node
+    from tests.fixtures.served_page import served
+
+    if node_with_playwright() is None:
+        pytest.skip("Node with Playwright is not installed")
+    heights = list(range(960, 700, -12))
+    with served(_diagnosis_page(root, monkeypatch), **mount_options()) as base:
+        seen = run_node(_FACTS_EDGE_JS.replace("__QUEUE_JS__", json.dumps(QUEUE_JS)), tmp_path,
+                        base[:-len("gradio_api")], json.dumps(heights))
+    assert set(seen) == {str(h) for h in heights}
+    assert any(got["over"] for got in seen.values()), seen
+    for height, got in seen.items():
+        assert got["layout"] == "side", (height, got)
+        alone = [t["title"] for t in got["titles"] if t["shown"] and t["heads"] and not t["said"]]
+        assert alone == [], (height, got)
+
+
 def test_in_use_is_matched_by_the_full_fingerprint_only(root, serving, monkeypatch):
     sha = root["shas"]["model-05.pt"]
     serving["value"]["served_identity"]["checkpoint"]["sha256"] = sha[:12] + "f" * 52

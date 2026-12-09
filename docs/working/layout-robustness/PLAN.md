@@ -1937,6 +1937,40 @@ Nothing here is "accepted by the owner".*
   *(2026-12-08, the recheck of the integration: **Datasets › Evaluation data import's refusals name server paths**
   (D7, older than LR; §6's recheck note), a KG edge set's checkpoint by its whole path and the intake directory's
   path: with the Datasets views' move.)*
+  *(2026-12-08, **LR4d: Diagnosis' confirmed defects while checkpoint A waits** (checkpoint A's question 9, the
+  planner's answer: work that needs no visual decision; merged only after checkpoint A is submitted).
+  **DR-2, fixed:** the three panel minimums and the input column's floor in rem (`diagnosis_panel.py`'s `INPUT_MIN`,
+  `RESULTS_MIN`, `DETAILS_MIN` and `DX_IN_W`: 18.75, 33.25 and 23.75rem, the 300, 532 and 380 px they were at 16 px;
+  the gaps stay px), so `sideFits` sees them grow with the text, as Training's; under 200 % text at 1280 × 720 the page
+  stacks, no box of the input column holds content wider than itself (the column's body ran 98 px and its fields
+  159 px past their width) and Run Diagnosis is in view; at 16 px every width is what it was. The fold (OPS-FIX-N1 (b))
+  checked: it is side by side only, so stacked it folds nothing and no input; its floor (`FIELDS_FLOOR`, 304 px) stays
+  px. **Top-K, fixed:** its own box rule (``11ch + 16px``, its own height and padding) deleted, the shared number width
+  (`shep-w-num`) in its place, its box going under its key where the options' line cannot hold the widest key, its ⓘ
+  and the box (`OPTIONS_ONE_LINE`, 16rem, a container query on the options' own width); at 462 × 240, 320 × 180 and
+  320 × 568 the page no longer scrolls sideways (20, 91 and 91 px before). **DR-12, Diagnosis' part, fixed at the
+  shared cut:** the facts' group titles were headings (h3) already; the lone-title rule (`shell.py` `loneTitle`) asked
+  only of a title heading a control, so a heading over words alone ("Data", "Uses" over their rows) stayed the region's
+  last line, faded. A heading over no control now heads its lines of words (`headsWords`): with none of them above the
+  edge, the region ends in the gap above it (the skill's §2 line updated). It reaches every region whose top-state edge
+  falls under such a heading (Evaluation data's preview among them; the room the cut gives up is question 10's); the
+  shell test's text heading (`lt-text`, the Datasets round's A17) now goes under the edge with its words, its guard (a
+  footer's control is no part of what the heading heads) kept. **T4, Diagnosis' part, fixed at the shared notice:** its
+  "Details ›" (drawn inline at `min-height: 0`) and its next-step link (`button.shep-nb-go`) are each a pointer target
+  of 2.5.8's size on its own, a line of 1.5rem, never under 24 px, as a disclosure's summary and a phrase are
+  (`style.py`; the skill's §10 line updated): a notice's line holding one is 24 px tall, about 2 px more.
+  **Regressions**, each failing on `96bdb54` (a snapshot with the new tests) and passing after:
+  `test_diagnosis_panel.py`'s `test_under_200_percent_text_the_inputs_keep_their_width_and_run_diagnosis_is_reached`,
+  `test_top_k_keeps_its_box_whole_in_view_at_the_reflow_and_phone_widths` and
+  `test_the_cards_details_and_the_notices_link_are_each_a_whole_pointer_target`, and `test_webui_model_list.py`'s
+  `test_the_load_drawers_facts_never_end_at_a_group_title_alone` (a height sweep at 1850 px wide: "Uses" alone at its
+  edge at 960); relations only. Pins moved with them: Top-K's CSS pin, the drawer's regions test (the rem minimums read
+  at 16 px), the lone-title test's `lt-text`. Evidence: `evidence/lr4d/` (PROGRESS.md; before and after at 1280 × 720
+  under 200 % text and at 320 × 568). **Left:** the stacked fields' two columns at 320 CSS px (LR2G-CUT-1's field
+  rows: HPO terms and Patient ID about 115 px each, the options' Explanations row 9 px past its column, inside the
+  window); Run Diagnosis' known `adjacency` line (dimmed, nothing tied); `FIELDS_FLOOR` in rem for a loaded model's
+  card under enlarged text side by side (not measured); the walk's `edge-heading` rule still reads controls only (the
+  shell's words rule has its own regression); DR-14 and the rest of Diagnosis' move stay with LR4.)*
 - **Pass condition:** for each page, LR1's gate zero under the conditions its change touches, its visual-review report
   delivered, its listed special cases gone, and no page override left for a rule a component holds.
 - **Not verified, at the end of the programme unless done:** whole pages and flows against every AA criterion (so no

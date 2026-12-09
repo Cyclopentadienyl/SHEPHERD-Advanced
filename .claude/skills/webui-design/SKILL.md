@@ -149,7 +149,8 @@ that still carries a superseded rule is listed in the PLAN's §3.2.
   shared cut since LR2d), and so does a control whose tied words (its state or reason line, tied by
   `aria-describedby` or `data-for`, right under it) the edge would leave under it: the two are seen together, or
   neither. Words kept for a screen reader are no line. Where its last line in view would be a title (a
-  heading or a field's label) with every control it heads under the edge, the region ends in the gap above that
+  heading or a field's label) with every control it heads under the edge (a heading over words alone, such as a facts
+  group over its rows: every line it heads; LR4d, DR-12), the region ends in the gap above that
   title, with the edge cue. A group title is drawn as a heading so that rule can see it. That cut is the region's
   top state only (H01, the owner's direction of 2026-11-28): scrolled down by any means, the region takes the room
   back in the same pass (taller by its cut, the block under it unmoved), content passing its edge with the fade or
@@ -646,9 +647,11 @@ The floor, today: text no smaller than 14 px at the browser's default size (0.87
 borders, focus rings, selected indicators and chart lines 3:1; every interactive element shows focus; targets at least
 24 × 24 px by 2.5.8 with its exceptions: an undersized target passes when a 24 px circle centred on it meets no other
 target or its circle (spacing), when another control on the page does the same thing and meets the size
-(equivalent), when it sits in a sentence or a block of text, as a notice's GUI-path link does (inline), or when it is
+(equivalent), when it sits in a sentence or a block of text (inline), or when it is
 the browser's own; the ⓘ and Copy buttons are not inline and meet the size, and so does a dimmed control's phrase
-(§2: it stands beside its control, not in a sentence; LR2c); correct roles (tablist/tab,
+(§2: it stands beside its control, not in a sentence; LR2c), a notice's next-step link and the "Details ›" that closes
+its line (each a line of 1.5rem, never under 24 px: where one wraps to a line of its own it is in no sentence; LR4d,
+T4); correct roles (tablist/tab,
 listbox/option, dialog for a pinned bubble); a control and its hint in the same reading order as they are drawn; a
 status message announced
 without moving focus (`role=status`, `alert` only for an important error: every notice `renderers.notice_block` draws

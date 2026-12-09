@@ -1707,7 +1707,8 @@ _SHELL_JS = r"""
     return low;
   }
   // The top of the title `el` would end at alone over `edge` (its last line in view a heading
-  // or a field's label, every control it heads under the edge); null where it ends otherwise.
+  // or a field's label, every control it heads under the edge, or for a heading over no control
+  // every line of words it heads); null where it ends otherwise.
   function loneTitle(el, top, edge) {
     var low = lowestLine(el, top, edge), head = low && low.el.closest(HEADS);
     if (!head || !el.contains(head)) { return null; }
@@ -1725,12 +1726,38 @@ _SHELL_JS = r"""
         if (x.matches(CONTROLS) && counts(x)) { own.push(x); }
       }
     }
-    if (!own.length) { return null; }
+    // A heading over words alone (a facts group's rows: no control under it) heads its lines up
+    // to the next heading, and is alone when none of them shows (DR-12, LR4d: the Load drawer's
+    // facts ended at their "Data" title, faded at the edge, every row it heads under it).
+    if (!own.length) {
+      return !field && headsWords(el, head, edge) ? Math.min(head.getBoundingClientRect().top, low.r.top) : null;
+    }
     for (var k = 0; k < own.length; k++) {
       var q = lineOf(own[k]);
       if (q.top < edge - Math.max(1, q.height / 2)) { return null; }
     }
     return Math.min(head.getBoundingClientRect().top, low.r.top);
+  }
+  // Whether the heading `head` heads words in `el` (a text line after it, up to the next heading
+  // that is no field's label) and none of them shows above `edge` (`shows`).
+  function headsWords(el, head, edge) {
+    var walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT), range = document.createRange();
+    var any = false;
+    for (var n = walker.nextNode(); n; n = walker.nextNode()) {
+      var p = n.parentElement;
+      if (!p || !n.data.trim() || head.contains(p) || p.closest(UNSAID) || !seenEl(p)
+          || !(head.compareDocumentPosition(n) & Node.DOCUMENT_POSITION_FOLLOWING)) { continue; }
+      var h = p.closest(HEADS);
+      if (h && !h.matches(LABEL)) { break; }
+      range.selectNodeContents(n);
+      var rs = range.getClientRects();
+      for (var i = 0; i < rs.length; i++) {
+        if (rs[i].width < 1 || rs[i].height < 1) { continue; }
+        if (shows(rs[i], edge)) { return false; }
+        any = true;
+      }
+    }
+    return any;
   }
   // What of a control must show for it to be seen (the L8 close, CK8-2: Diagnosis' Top-K box
   // showed its top border, 12 px, under the fade, its value and its label under the edge, and
