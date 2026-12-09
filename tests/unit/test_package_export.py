@@ -1077,7 +1077,7 @@ def test_the_command_carries_a_lineage_and_test_results_and_says_what_went(mine,
 
 
 @pytest.mark.parametrize("extra, words", [
-    (["--results"], "--results and --registry go together"),
+    (["--results"], "No results registry is set, and --registry is not given"),
     (["--registry", "/srv/registry"], "--results and --registry go together"),
     (["--results", "--registry", "relative"], "--registry relative is not an absolute path"),
     (["--lineage", "[{"], "--lineage is not a lineage: its record is not plain data"),

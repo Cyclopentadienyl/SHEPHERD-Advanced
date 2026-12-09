@@ -535,34 +535,21 @@ _FLAG_FIELDS = {"epochs": "num_epochs", "lr": "learning_rate",
                 "grad_accum": "gradient_accumulation_steps", "resume": "resume_from",
                 "no_amp": "use_amp", "stage": "learning_stage", "workspace": "data_dir"}
 
-#: Why a run that names no workspace is refused (`named_workspace`).
-NO_WORKSPACE = ("A run names its workspace: --workspace NAME, one in the workspaces folder in "
-                "effect (Settings › Data locations, or SHEPHERD_WORKSPACES_ROOT set for this "
-                "command), or --data-dir PATH, a workspace directory. None is assumed.")
-
-
 def named_workspace(args: argparse.Namespace, config: TrainConfig) -> str:
     """**The workspace this run names**, or a ValueError saying why there is
-    none to use (DLU, 2026-12-09). ``--workspace`` is looked up as the server
-    lists it, in the workspaces folder in effect (`server_lists.
-    resolve_workspace`, the lookup the dashboard's starts use: only a listed
-    name resolves, inside that folder); ``--data-dir`` or the configuration
-    file's ``data_dir`` is a path, taken as given. Naming it twice is
-    refused, and so is naming none: no directory is assumed."""
-    name = getattr(args, "workspace", None)
-    if name is None:
-        if not config.data_dir:
-            raise ValueError(NO_WORKSPACE)
-        return config.data_dir
-    if config.data_dir:
-        raise ValueError(f"--workspace {name[:80]!r} and a workspace directory "
-                         f"({config.data_dir[:120]}) name the workspace twice; give one.")
-    from src.api.services.server_lists import ServerListRefused, resolve_workspace
+    none to use (DLU, 2026-12-09), by the one rule of every command line that
+    names a workspace (`server_lists.command_workspace`; since round 2 of
+    2026-12-09 measure_scorer.py and import_cohort.py apply it too):
+    ``--workspace`` is looked up as the server lists it, in the workspaces
+    folder in effect (`server_lists.resolve_workspace`, the lookup the
+    dashboard's starts use: only a listed name resolves, inside that folder);
+    ``--data-dir`` or the configuration file's ``data_dir`` is a path, taken
+    as given. Naming it twice is refused, and so is naming none: no directory
+    is assumed."""
+    from src.api.services.server_lists import command_workspace
 
-    try:
-        return str(resolve_workspace(name))
-    except ServerListRefused as exc:
-        raise ValueError(f"--workspace: {exc}.") from None
+    return str(command_workspace(getattr(args, "workspace", None), config.data_dir or None,
+                                 what="A run"))
 
 
 def load_config_with_explicit(args: argparse.Namespace) -> Tuple[TrainConfig, Set[str]]:

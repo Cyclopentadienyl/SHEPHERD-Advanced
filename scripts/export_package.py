@@ -6,7 +6,8 @@ Export a package: a workspace, or a model with its workspace, into the transfer 
 export (`src.evaluation.package_transfer.export_package`) as a command: the job
 runner starts it as the data job ``package_export`` (Datasets › Workspaces'
 Export…, Models' Export with its workspace…), and an operator can run it by
-hand. It reads no settings: the service resolved every path once::
+hand. Run by the service it reads no settings: the service resolved every path
+once and passes each::
 
     python scripts/export_package.py --transfer-dir /media/shepherd/STICK \\
         --device 2049 --name demo-disease-20261201 --contents model \\
@@ -19,6 +20,18 @@ hand. It reads no settings: the service resolved every path once::
 
 ``--device`` is the transfer folder's device number (``os.stat(...).st_dev``)
 as the service read it: a drive replaced or pulled since stops the export.
+
+**Run by hand, a folder flag may be left out** (DLU round 2, 2026-12-09): the
+folder is then the one in effect, read by the shared resolution
+(`server_settings.command_folder`: its SHEPHERD_* variable set for this
+command, else the folder saved in Settings › Data locations) --
+``--transfer-dir``; ``--sources-dir`` with ``--source``; ``--registry`` with
+``--results`` -- and ``--workspace-dir`` is the workspace the server lists as
+``--workspace-name`` in the workspaces folder in effect
+(`server_lists.resolve_workspace`). A folder named is checked by its own rule
+(the transfer and source files folders outside the repository, as the
+server's). Nothing set and nothing named: refused (exit 2), naming the setting
+and the flag; no folder is assumed.
 
 ``--lineage`` (a model package, SPEC I.2.4) is the runs the model was trained
 from that do not travel, base first, as compact JSON
@@ -69,6 +82,12 @@ project_root = Path(__file__).resolve().parent.parent
 if str(project_root) not in sys.path:
     sys.path.insert(0, str(project_root))
 
+from src.config.deployment_settings import (  # noqa: E402 - after the path is set
+    KEY_REGISTRY,
+    KEY_SOURCES_DIR,
+    KEY_TRANSFER_DIR,
+)
+
 #: Exit statuses (module docstring).
 EXIT_PUBLISHED, EXIT_REFUSED, EXIT_USAGE, EXIT_CANCELLED = 0, 1, 2, 130
 
@@ -85,15 +104,18 @@ def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         description="Export a workspace, or a model with its workspace, as a package into the "
                     "transfer folder.")
-    parser.add_argument("--transfer-dir", required=True, type=Path,
-                        help="the transfer folder (absolute; it must exist)")
+    parser.add_argument("--transfer-dir", default=None, type=Path,
+                        help="the transfer folder (absolute; it must exist, outside the "
+                             "repository). Omitted, the transfer folder in effect (Settings › "
+                             "Data locations, or SHEPHERD_TRANSFER_DIR set for this command)")
     parser.add_argument("--device", required=True, type=int,
                         help="the transfer folder's device number as the service read it")
     parser.add_argument("--name", required=True, help="the package's folder name")
     parser.add_argument("--contents", required=True, choices=("workspace", "model"),
                         help="what the package holds")
-    parser.add_argument("--workspace-dir", required=True, type=Path,
-                        help="the workspace exported (absolute)")
+    parser.add_argument("--workspace-dir", default=None, type=Path,
+                        help="the workspace exported (absolute). Omitted, the workspace listed "
+                             "as --workspace-name in the workspaces folder in effect")
     parser.add_argument("--workspace-name", required=True, help="the workspace's listed name")
     parser.add_argument("--fingerprint", required=True,
                         help="the SHA-256 of the workspace's split_manifest.json, as listed")
@@ -102,7 +124,8 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument("--model", default=None, metavar="LAYOUT/RUN/FILE=SHA256",
                         help="the checkpoint chosen, with its SHA-256 as listed")
     parser.add_argument("--sources-dir", default=None, type=Path,
-                        help="the source files folder (absolute), with --source")
+                        help="the source files folder (absolute), with --source. Omitted, the "
+                             "source files folder in effect")
     parser.add_argument("--source", action="append", default=[], metavar="ROLE=SHA256",
                         help="a source file carried, by its role and digest")
     parser.add_argument("--lineage", default=None, metavar="JSON",
@@ -112,7 +135,8 @@ def _parser() -> argparse.ArgumentParser:
                         help="carry the test results of the carried checkpoints (with "
                              "--registry)")
     parser.add_argument("--registry", default=None, type=Path,
-                        help="the results registry (absolute), with --results")
+                        help="the results registry (absolute), with --results. Omitted, the "
+                             "results registry in effect")
     parser.add_argument("--job-id", default=None,
                         help="names this job's staging (the runner gives it)")
     parser.add_argument("--progress-file", default=None, type=Path,
@@ -180,7 +204,7 @@ def _request(args: argparse.Namespace):
 
     for flag, folder in (("--transfer-dir", args.transfer_dir),
                          ("--workspace-dir", args.workspace_dir)):
-        if not folder.is_absolute() or not folder.is_dir():
+        if folder is not None and (not folder.is_absolute() or not folder.is_dir()):
             raise UsageError(f"{flag} {folder} is not an absolute path to a folder")
     problem = package_name_problem(args.name)
     if problem is not None:
@@ -188,12 +212,18 @@ def _request(args: argparse.Namespace):
     if not _DIGEST.fullmatch(args.fingerprint):
         raise UsageError("--fingerprint is not a SHA-256 (64 lowercase hex digits)")
     sources = _sources(args.source)
-    if sources and (args.sources_dir is None or not args.sources_dir.is_absolute()):
+    if sources and args.sources_dir is not None and not args.sources_dir.is_absolute():
         raise UsageError("--source needs --sources-dir, an absolute path")
-    if args.results != (args.registry is not None):
+    if args.registry is not None and not args.results:
         raise UsageError("--results and --registry go together")
     if args.registry is not None and not args.registry.is_absolute():
         raise UsageError(f"--registry {args.registry} is not an absolute path")
+    transfer_dir = _folder(KEY_TRANSFER_DIR, args.transfer_dir, "--transfer-dir")
+    workspace_dir = args.workspace_dir or _listed_workspace(args.workspace_name)
+    sources_dir = _folder(KEY_SOURCES_DIR, args.sources_dir, "--sources-dir") if sources else None
+    registry = args.registry
+    if args.results and registry is None:
+        registry = _folder(KEY_REGISTRY, None, "--registry")
     if args.job_id is None:
         from src.api.services.training_manager import training_manager
 
@@ -203,12 +233,53 @@ def _request(args: argparse.Namespace):
     if not _JOB_ID.fullmatch(job_id):
         raise UsageError(f"--job-id {job_id[:80]!r} is not a plain job id")
     return ExportRequest(
-        transfer_dir=args.transfer_dir, device=args.device, name=args.name,
-        contents=args.contents, workspace_dir=args.workspace_dir,
+        transfer_dir=transfer_dir, device=args.device, name=args.name,
+        contents=args.contents, workspace_dir=workspace_dir,
         workspace_name=args.workspace_name, fingerprint=args.fingerprint,
         runs=_runs(args.run), model=_model(args.model),
-        sources_dir=args.sources_dir if sources else None, sources=sources, job_id=job_id,
-        lineage=_lineage(args.lineage), registry=args.registry)
+        sources_dir=sources_dir, sources=sources, job_id=job_id,
+        lineage=_lineage(args.lineage), registry=registry)
+
+
+def _folder(key: str, given: Optional[Path], flag: str) -> Path:
+    """**A data folder of this export** (DLU round 2, 2026-12-09), by the
+    shared resolution (`server_settings.command_folder`): the folder `flag`
+    names, checked by that folder's own rule (the transfer and source files
+    folders outside the repository, as the server's), else the one in effect
+    (its SHEPHERD_* variable set for this command, else the one saved in
+    Settings › Data locations). The service always passes the flags, so a
+    job's child reads no setting.
+
+    Raises:
+        UsageError: the folder named is refused, or none is named and none
+            is set (or the one set is refused): nothing was done.
+    """
+    from src.config.server_settings import DirectoryRefused, command_folder
+
+    try:
+        return command_folder(key, given, flag=flag)
+    except DirectoryRefused as exc:
+        said = str(exc).rstrip().rstrip(".")
+        raise UsageError(f"{flag} {given}: {said}" if given is not None else said) from None
+
+
+def _listed_workspace(name: str) -> Path:
+    """The workspace the server lists as `name` (``--workspace-name``) in the
+    workspaces folder in effect (`server_lists.resolve_workspace`, the lookup
+    the Export form's own start uses), for a run by hand that gives no
+    ``--workspace-dir``.
+
+    Raises:
+        UsageError: no workspaces folder is in effect, or it lists no such
+            workspace: nothing was done.
+    """
+    from src.api.services.server_lists import ServerListRefused, resolve_workspace
+
+    try:
+        return resolve_workspace(name)
+    except ServerListRefused as exc:
+        raise UsageError(f"--workspace-dir is not given, and --workspace-name {name[:80]!r}: "
+                         f"{str(exc).rstrip().rstrip('.')}") from None
 
 
 def main(argv: Optional[Sequence[str]] = None) -> int:

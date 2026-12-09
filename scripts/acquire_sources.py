@@ -14,6 +14,15 @@ comes from::
         phenotype_hpoa=https://purl.obolibrary.org/obo/hp/hpoa/phenotype.hpoa \\
         genes_to_phenotype=/srv/shepherd/intake/genes_to_phenotype.txt
 
+**The folder** (DLU round 2, 2026-12-09): ``--sources-dir DIR``, checked as
+the server checks its own (absolute, an existing directory outside the
+repository), or, omitted, the source files folder in effect: SHEPHERD_SOURCES_DIR
+set for this command, else the one saved in Settings › Data locations
+(`server_settings.command_folder`, the server's own reader). With neither the
+command is refused (exit 2), naming the setting and the flag; no folder is
+assumed. The service always passes the flag, so a job's child reads no
+setting for it.
+
 SOURCE is
 
 - an ``http``/``https`` URL, with no user name, password, query or fragment
@@ -220,8 +229,11 @@ def _say(result) -> str:
 def main(argv: Optional[Sequence[str]] = None) -> int:
     parser = argparse.ArgumentParser(
         description="Get source files (ontologies and annotation files) into the source store.")
-    parser.add_argument("--sources-dir", required=True, type=Path,
-                        help="the source files folder (absolute; it must exist)")
+    parser.add_argument("--sources-dir", default=None, type=Path,
+                        help="the source files folder (absolute; it must exist, outside the "
+                             "repository). Omitted, the source files folder in effect "
+                             "(Settings › Data locations, or SHEPHERD_SOURCES_DIR set for this "
+                             "command); with neither, nothing is done")
     parser.add_argument("--job-id", default=None,
                         help="names this job's staging and receipts (the runner gives it)")
     parser.add_argument("--progress-file", default=None, type=Path,
@@ -270,6 +282,29 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     return EXIT_KEPT if kept else EXIT_NOT_KEPT
 
 
+def _folder(given: Optional[Path]) -> Path:
+    """**The source files folder** (DLU round 2, 2026-12-09), resolved by the
+    shared resolution (`server_settings.command_folder`): ``--sources-dir`` as
+    given, checked by the folder's own rule (outside the repository, as the
+    server's), else the folder in effect (SHEPHERD_SOURCES_DIR set for this
+    command, else the one saved in Settings › Data locations), with that
+    reader's checks. A job's child is always given the flag.
+
+    Raises:
+        UsageError: the folder named is refused, or none is named and none is
+            set (or the one set is refused): nothing was done.
+    """
+    from src.config.deployment_settings import KEY_SOURCES_DIR
+    from src.config.server_settings import DirectoryRefused, command_folder
+
+    try:
+        return command_folder(KEY_SOURCES_DIR, given, flag="--sources-dir")
+    except DirectoryRefused as exc:
+        said = str(exc).rstrip().rstrip(".")
+        raise UsageError(f"--sources-dir {given}: {said}" if given is not None else said) \
+            from None
+
+
 def _arguments(args: argparse.Namespace) -> Tuple[Path, str, list, Tuple[str, ...]]:
     """The folder, the job id, the batch and the allowed hosts the command
     line names, the ``default`` roles' URLs read once from the settings.
@@ -279,8 +314,9 @@ def _arguments(args: argparse.Namespace) -> Tuple[Path, str, list, Tuple[str, ..
             cannot be read; nothing was done.
     """
     root = args.sources_dir
-    if not root.is_absolute() or not root.is_dir():
+    if root is not None and (not root.is_absolute() or not root.is_dir()):
         raise UsageError(f"--sources-dir {root} is not an absolute path to a folder")
+    root = _folder(root)
     if args.job_id is None:
         from src.api.services.training_manager import training_manager
 

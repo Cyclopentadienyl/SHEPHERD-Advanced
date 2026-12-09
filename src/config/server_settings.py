@@ -279,6 +279,7 @@ __all__ = [
     "bind_is_loopback",
     "check_registry_root",
     "cohort_registry",
+    "command_folder",
     "configured",
     "deployment_mode",
     "deployment_registry_refusal",
@@ -728,6 +729,14 @@ _check_sources_directory = partial(check_operator_directory, what="the source fi
                                    holds="the source data", outside_repository=True)
 _check_transfer_directory = partial(check_operator_directory, what="the transfer folder",
                                     holds="packages for another server", outside_repository=True)
+#: Each data folder's rule, by its key in the saved settings file: the one a
+#: value to be saved is checked by (`check_data_location`) and a folder a
+#: command line names (`command_folder`).
+_CHECKS: Mapping[str, Callable[[Any], Path]] = {
+    KEY_WORKSPACES_ROOT: _check_workspaces_root, KEY_REGISTRY: check_registry_root,
+    KEY_INTAKE_DIR: _check_intake_directory, KEY_SOURCES_DIR: _check_sources_directory,
+    KEY_TRANSFER_DIR: _check_transfer_directory,
+}
 
 # ---------------------------------------------------------------------------
 # A setting's state in parts (the WebUI's notices) and as one sentence
@@ -1401,11 +1410,7 @@ def check_data_location(key: str, value: Any, *,
         return None, None
     if key == KEY_TRAINING_EVIDENCE_DIRS:
         return _check_evidence_dirs(value)
-    check = {KEY_WORKSPACES_ROOT: _check_workspaces_root, KEY_REGISTRY: check_registry_root,
-             KEY_INTAKE_DIR: _check_intake_directory,
-             KEY_SOURCES_DIR: _check_sources_directory,
-             KEY_TRANSFER_DIR: _check_transfer_directory}[key]
-    resolved = check(value)
+    resolved = _CHECKS[key](value)
     refusal = _apart_refusal(key, resolved, beside or {})
     if refusal is not None:
         raise DirectoryRefused(refusal)
@@ -1423,6 +1428,65 @@ def all_settings(environ: Optional[Mapping[str, str]] = None) -> Tuple[Setting, 
         transfer_directory(environ),
         training_evidence_dirs(environ),
     )
+
+
+# ---------------------------------------------------------------------------
+# A command line's folder: its flag, else the one setting (DLU, 2026-12-09)
+# ---------------------------------------------------------------------------
+#: Each data folder's reader, by its key in the saved settings file.
+_READERS: Mapping[str, Callable[[Optional[Mapping[str, str]]], Setting]] = {
+    KEY_WORKSPACES_ROOT: workspaces_root, KEY_REGISTRY: cohort_registry,
+    KEY_INTAKE_DIR: intake_directory, KEY_SOURCES_DIR: sources_directory,
+    KEY_TRANSFER_DIR: transfer_directory,
+}
+#: Each data folder's state with nothing set, as its reader says it.
+_NOT_SET = {KEY_WORKSPACES_ROOT: NO_WORKSPACES_FOLDER, KEY_REGISTRY: NO_RESULTS_REGISTRY,
+            KEY_INTAKE_DIR: NO_IMPORT_FOLDER, KEY_SOURCES_DIR: NO_SOURCES_FOLDER,
+            KEY_TRANSFER_DIR: NO_TRANSFER_FOLDER}
+
+
+def command_folder(key: str, given: Any = None, *, flag: str,
+                   environ: Optional[Mapping[str, str]] = None) -> Path:
+    """**The folder a command line uses for the data location `key`** (a key
+    of the saved settings file), resolved: the one setting, as the server
+    reads it, unless the command names another (DLU round 2, 2026-12-09; the
+    owner's item 1: the command lines use the shared settings, and a missing
+    one is said, never replaced by another place).
+
+    - `given`, the folder the command's `flag` names: checked by that
+      folder's own rule (`_CHECKS`, the one a value to be saved is checked
+      by: absolute, an existing directory, and for the results registry and
+      the import, source files and transfer folders outside the repository
+      after `resolve()`, as the server checks its own). The flag wins, as a
+      variable set for the command does, and no setting is read for it;
+    - else the folder in effect, read by the server's own reader of `key`
+      (`_READERS`: the variable set for this command, else the folder saved
+      in Settings › Data locations), with every check that reader applies
+      (the source files and transfer folders kept apart from the others too);
+    - else a refusal that names the setting and the flag. **Never a default
+      path**, in the repository or anywhere else.
+
+    A job the service starts is always given its folders by flag (the service
+    resolved them once), so its child reads no settings here.
+
+    Raises:
+        DirectoryRefused: the folder `given` fails its rule, or none is given
+            and the setting is not set, its saved file cannot be read, or the
+            value set is refused (its reader's words, then the flag).
+    """
+    if given is not None:
+        return _CHECKS[key](given)
+    setting = _READERS[key](environ)
+    if setting.available:
+        return Path(setting.value)
+    if setting.unset:
+        raise DirectoryRefused(
+            f"{_NOT_SET[key]}, and {flag} is not given. Name the folder with {flag} DIR, or "
+            f"choose it in {DATA_LOCATIONS} (Ref: {SAVED_VARIABLES[key]}, which a command run "
+            "with it set reads first). No folder is assumed.")
+    said = setting.problem.rstrip()
+    raise DirectoryRefused(f"{said}{'' if said.endswith('.') else '.'} Or name the folder with "
+                           f"{flag} DIR.")
 
 
 # ---------------------------------------------------------------------------

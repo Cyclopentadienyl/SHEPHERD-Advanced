@@ -1575,9 +1575,13 @@ the same way (a real source gets an adapter that writes this format):
 
 ```bash
 python scripts/import_cohort.py --registry /srv/shepherd/cohorts \
-    --data-dir <Workspaces folder>/<ws> --source /srv/intake/cases.json \
+    --workspace <ws> --source /srv/intake/cases.json \
     --label mygene2-2026-10 --role mygene2 [--partial-phenotypes keep|exclude]
 ```
+
+`--workspace <ws>` is the workspace listed under that name in the Workspaces folder in effect
+(`--data-dir PATH` names one by its path instead), and `--registry` left out is the Results
+registry in effect (2026-12-09; §4.12, "One set of data locations for every entry point").
 
 Labels and roles are lowercase identifiers (letters, digits, `_`, `-`, `.`; at most 64
 characters); a supplied cohort's role may not be `train` or `val` (a KG edge set's role is its
@@ -1618,8 +1622,8 @@ The same preview and commit import it:
 
 ```bash
 python scripts/import_cohort.py --kind kg_edges --registry /srv/shepherd/cohorts \
-    --data-dir <Workspaces folder>/<ws> \
-    --from-checkpoint <Workspaces folder>/<ws>/runs/gatv2/<run>/checkpoints/best.pt \
+    --workspace <ws> \
+    --from-checkpoint "<Workspaces folder>/<ws>/runs/gatv2/<run>/checkpoints/best.pt" \
     --label kg-test-2026-11 --role test
 ```
 
@@ -1692,7 +1696,7 @@ as a registry version with a limited data identity of its own:
 
 ```bash
 python scripts/import_cohort.py --kind generated --registry /srv/shepherd/cohorts \
-    --data-dir <Workspaces folder>/<ws> --label gen-val-2026-11 --role val
+    --workspace <ws> --label gen-val-2026-11 --role val
 ```
 
 - **The role is the split, recorded as given:** `train`, `val` or `test`; none is refused for
@@ -1786,8 +1790,8 @@ genes-to-phenotype), and a new source needs the builder's own extension first.
 
 ```bash
 python scripts/measure_scorer.py --mode disease \
-    --checkpoint <Workspaces folder>/<ws>/runs/<arch>/<run>/checkpoints/<file>.pt \
-    --data-dir <Workspaces folder>/<ws> \
+    --checkpoint "<Workspaces folder>/<ws>/runs/<arch>/<run>/checkpoints/<file>.pt" \
+    --workspace <ws> \
     --cohort mygene2-2026-10 --registry /srv/shepherd/cohorts \
     [--training-evidence DIR ...] [--record] [--device auto|cuda|cpu] [--batch-size 32]
 ```
@@ -1892,8 +1896,8 @@ role, the exposure and the research question, not in how they are scored.
 
 ```bash
 python scripts/measure_scorer.py --mode kg_link_prediction \
-    --checkpoint <Workspaces folder>/<ws>/runs/<arch>/<run>/checkpoints/<file>.pt \
-    --data-dir <Workspaces folder>/<ws> \
+    --checkpoint "<Workspaces folder>/<ws>/runs/<arch>/<run>/checkpoints/<file>.pt" \
+    --workspace <ws> \
     --cohort kg-test-2026-11 --registry /srv/shepherd/cohorts [--batch-size 512] [--device cpu]
 ```
 
@@ -2398,7 +2402,7 @@ with `--split`); the other two apply to both:
 
 ```bash
 python scripts/measure_scorer.py --mode <protocol> \
-    --checkpoint <file>.pt --data-dir <Workspaces folder>/<ws> \
+    --checkpoint <file>.pt --workspace <ws> \
     --cohort <label> --registry /srv/shepherd/cohorts [--record] \
     [--deterministic] [--expect-checkpoint-sha256 HEX] [--expect-version-sha256 HEX] \
     [--outcome FILE]
@@ -2941,6 +2945,24 @@ A **workspace** is one directory in the Workspaces folder: its graph export (`kg
   digest; a role's path flag (`--mondo-path` ...) and `--external-dir DIR` (a folder holding the
   two annotation files under their names) stay. An annotation file named by none is refused.
   *Until 2026-12-09 `--external-dir` defaulted to the repository's `data/external/`.*
+- **A folder flag left out is the folder this setting gives** (2026-12-09, round 2): the
+  command reads it as the server does (the variable set for the command, else the folder saved
+  in Settings › Data locations, with the server's own checks). This holds for
+  `acquire_sources.py --sources-dir`, `import_cohort.py --registry`, `measure_scorer.py
+  --registry` (with `--cohort`), `export_package.py --transfer-dir`, `--sources-dir` (with
+  `--source`) and `--registry` (with `--results`), `import_package.py --workspaces-root`, and
+  `export_results.py` given neither `--workspaces-root` nor `--registry` (the deployment's own,
+  as the Results segment reads them). With nothing set and no flag the command is refused,
+  naming the setting and the flag; no folder is assumed. A folder named by its flag is used as
+  named, and the registry, import, source files and transfer folders are held to the server's
+  rule (outside the repository). The service passes every folder to the jobs it starts, so a
+  job reads none of its own. `import_package.py --sources-dir` and `--registry` keep their
+  meaning: left out, nothing of that kind is added. *Until 2026-12-09 (round 2) each of these
+  flags was required, and a command line user copied the folder from
+  `scripts/deployment_settings.py show`.*
+- `measure_scorer.py` and `import_cohort.py` name their workspace as `train_model.py` does:
+  `--workspace NAME` (listed in the Workspaces folder in effect) or `--data-dir PATH`; neither or
+  both is refused (2026-12-09, round 2; until then `--data-dir` was required).
 - The job runner and `POST /pipeline/reload` refuse a request whose `data_dir` is empty (until
   2026-12-09 it was read as the repository's `data/workspaces/default`, or its current
   directory).

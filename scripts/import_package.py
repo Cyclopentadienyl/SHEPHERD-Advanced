@@ -5,14 +5,24 @@ Import a package from the transfer folder into this server
 `docs/working/packages/SPEC.md` §C (the package round, 2026-12-01). The one
 import (`src.evaluation.package_transfer.import_package`) as a command: the
 job runner starts it as the data job ``package_import`` (Datasets ›
-Workspaces' Import package…), and an operator can run it by hand. It reads no
-settings: the service resolved every path once::
+Workspaces' Import package…), and an operator can run it by hand. Run by the
+service it reads no settings: the service resolved every path once::
 
     python scripts/import_package.py --package-dir /media/shepherd/STICK/demo-20261201 \\
         --manifest-sha256 <sha256 of its shepherd-package.json, as previewed> \\
         --device 2049 --workspaces-root /srv/shepherd/workspaces \\
         (--name demo | --into demo) [--sources-dir /srv/shepherd/sources] \\
         [--registry /srv/shepherd/registry]
+
+**Run by hand, ``--workspaces-root`` may be left out** (DLU round 2,
+2026-12-09): the folder is then the workspaces folder in effect, read by the
+shared resolution (`server_settings.command_folder`: SHEPHERD_WORKSPACES_ROOT
+set for this command, else the folder saved in Settings › Data locations);
+with neither, refused (exit 2) naming the setting and the flag. ``--sources-dir``
+and ``--registry`` keep their meaning: left out, nothing of that kind is added
+(the service leaves them out for an unticked box or no usable folder). A
+``--sources-dir`` given is checked by the source files folder's own rule
+(absolute, existing, outside the repository, as the server's).
 
 ``--name`` makes a new workspace of that name; ``--into`` adds to the
 workspace of that name, which holds the same dataset. Without
@@ -68,6 +78,11 @@ project_root = Path(__file__).resolve().parent.parent
 if str(project_root) not in sys.path:
     sys.path.insert(0, str(project_root))
 
+from src.config.deployment_settings import (  # noqa: E402 - after the path is set
+    KEY_SOURCES_DIR,
+    KEY_WORKSPACES_ROOT,
+)
+
 #: Exit statuses (module docstring).
 EXIT_IMPORTED, EXIT_REFUSED, EXIT_USAGE, EXIT_CANCELLED = 0, 1, 2, 130
 
@@ -90,8 +105,10 @@ def _parser() -> argparse.ArgumentParser:
                         help="the SHA-256 of its record as the preview read it")
     parser.add_argument("--device", default=None, type=int,
                         help="the transfer folder's device number as the service read it")
-    parser.add_argument("--workspaces-root", required=True, type=Path,
-                        help="the workspaces folder (absolute)")
+    parser.add_argument("--workspaces-root", default=None, type=Path,
+                        help="the workspaces folder (absolute). Omitted, the workspaces folder "
+                             "in effect (Settings › Data locations, or SHEPHERD_WORKSPACES_ROOT "
+                             "set for this command); with neither, nothing is done")
     into = parser.add_mutually_exclusive_group(required=True)
     into.add_argument("--name", default=None, help="a new workspace's name")
     into.add_argument("--into", default=None,
@@ -119,12 +136,16 @@ def _request(args: argparse.Namespace):
 
     for flag, folder in (("--package-dir", args.package_dir),
                          ("--workspaces-root", args.workspaces_root)):
-        if not folder.is_absolute():
+        if folder is not None and not folder.is_absolute():
             raise UsageError(f"{flag} {folder} is not an absolute path")
-    if not args.workspaces_root.is_dir():
+    if args.workspaces_root is not None and not args.workspaces_root.is_dir():
         raise UsageError(f"--workspaces-root {args.workspaces_root} is not a folder")
+    workspaces_root = _named_folder(KEY_WORKSPACES_ROOT, args.workspaces_root,
+                                    "--workspaces-root")
     if args.sources_dir is not None and not args.sources_dir.is_absolute():
         raise UsageError(f"--sources-dir {args.sources_dir} is not an absolute path")
+    sources_dir = (_named_folder(KEY_SOURCES_DIR, args.sources_dir, "--sources-dir")
+                   if args.sources_dir is not None else None)
     if args.registry is not None and not args.registry.is_absolute():
         raise UsageError(f"--registry {args.registry} is not an absolute path")
     if not _DIGEST.fullmatch(args.manifest_sha256):
@@ -138,9 +159,32 @@ def _request(args: argparse.Namespace):
     if not _JOB_ID.fullmatch(job_id):
         raise UsageError(f"--job-id {job_id[:80]!r} is not a plain job id")
     return ImportRequest(package_dir=args.package_dir, manifest_sha256=args.manifest_sha256,
-                         device=args.device, workspaces_root=args.workspaces_root,
-                         name=args.name, into=args.into, sources_dir=args.sources_dir,
+                         device=args.device, workspaces_root=workspaces_root,
+                         name=args.name, into=args.into, sources_dir=sources_dir,
                          job_id=job_id, registry=args.registry)
+
+
+def _named_folder(key: str, given: Optional[Path], flag: str) -> Path:
+    """**A data folder of this import** (DLU round 2, 2026-12-09), by the
+    shared resolution (`server_settings.command_folder`): the folder `flag`
+    names, checked by that folder's own rule (the source files folder outside
+    the repository, as the server's), else the one in effect (its SHEPHERD_*
+    variable set for this command, else the one saved in Settings › Data
+    locations) -- for ``--workspaces-root`` only: a ``--sources-dir`` left out
+    adds no source file. The service always passes the flags it means, so a
+    job's child reads no setting.
+
+    Raises:
+        UsageError: the folder named is refused, or none is named and none
+            is set (or the one set is refused): nothing was done.
+    """
+    from src.config.server_settings import DirectoryRefused, command_folder
+
+    try:
+        return command_folder(key, given, flag=flag)
+    except DirectoryRefused as exc:
+        said = str(exc).rstrip().rstrip(".")
+        raise UsageError(f"{flag} {given}: {said}" if given is not None else said) from None
 
 
 def _said(result) -> list:

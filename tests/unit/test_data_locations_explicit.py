@@ -21,6 +21,19 @@ implicit repository default that was removed, and fails on 4f634d2:
   repository's data/external/. A source file is now named by ``--source
   ROLE=SHA256`` (the stored file, found by the lookup the Datasets build
   uses), by its path flag, or by an explicit ``--external-dir``.
+
+Round 2 (the acceptance's observations on 949acb0; each test below fails
+there):
+
+- O1: a command line's folder flag left out is the folder the one setting
+  gives, read as the server reads it (`server_settings.command_folder`: the
+  SHEPHERD_* variable, else the saved account settings); nothing set is
+  refused, naming the setting and the flag. At 949acb0 acquire_sources.py,
+  import_cohort.py, measure_scorer.py, export_package.py and
+  import_package.py required the folder by flag, and export_results.py a
+  source. A folder of the four kept outside the repository, named by flag,
+  is held to that rule too. measure_scorer.py and import_cohort.py name
+  their workspace as train_model.py does (`server_lists.command_workspace`).
 """
 from __future__ import annotations
 
@@ -292,3 +305,241 @@ def test_the_setup_next_steps_and_the_deployment_config_name_no_repository_data_
     paths = yaml.safe_load((REPO / "configs" / "deployment.yaml").read_text())["paths"]
     assert not [key for key, value in paths.items()
                 if isinstance(value, str) and value.startswith("data/")], paths
+
+
+# =========================================================================== round 2
+# O1 (acceptance of 949acb0): a command line whose folder flag is left out reads
+# the one setting, as the server does; nothing set is refused, naming both.
+ACQUIRE = REPO / "scripts" / "acquire_sources.py"
+#: The data location variables; a test of the saved settings removes each.
+LOCATION_VARIABLES = ("SHEPHERD_WORKSPACES_ROOT", "SHEPHERD_REGISTRY", "SHEPHERD_INTAKE_DIR",
+                      "SHEPHERD_SOURCES_DIR", "SHEPHERD_TRANSFER_DIR")
+#: Each data location's key and its folder's suggested name under SHEPHERD-data.
+FOLDERS = {"workspaces_root": "workspaces", "registry": "registry", "intake_dir": "import",
+           "sources_dir": "sources", "transfer_dir": "transfer"}
+
+
+def _no_location_variables(monkeypatch) -> None:
+    for variable in LOCATION_VARIABLES:
+        monkeypatch.delenv(variable, raising=False)
+
+
+@pytest.fixture
+def saved(tmp_path, monkeypatch):
+    """The five data folders saved and applied in Settings › Data locations by
+    the dashboard's own writer (`settings_store`), and no SHEPHERD_* location
+    variable: what a shell of the service's account reads. Resolved, by key."""
+    from src.utils import settings_store
+
+    _no_location_variables(monkeypatch)
+    root = tmp_path / "SHEPHERD-data"
+    folders = {key: root / name for key, name in FOLDERS.items()}
+    for folder in folders.values():
+        folder.mkdir(parents=True)
+    outcome = settings_store.save({key: str(folder) for key, folder in folders.items()})
+    assert outcome.saved, outcome.message
+    applied = settings_store.apply_saved()
+    assert applied.applied and not applied.pending, applied.message
+    return {key: folder.resolve() for key, folder in folders.items()}
+
+
+def test_acquire_sources_without_its_flag_keeps_the_file_in_the_saved_folder(saved, tmp_path):
+    """At 949acb0 ``--sources-dir`` was required (argparse, exit 2) although
+    the folder is saved in Settings: a command line user copied it by hand.
+    Now the folder left out is the one in effect, read as the server reads it,
+    and the file is kept there; nothing is written under the current directory."""
+    cwd = tmp_path / "cwd"
+    cwd.mkdir()
+    done = _run(ACQUIRE, cwd, f"hpo={FIXTURE / FILES['hpo']}")
+    assert done.returncode == 0, done.output[-3000:]
+    from src.kg import source_store
+
+    assert [entry.role for entry in source_store.list_store(saved["sources_dir"])] == ["hpo"]
+    assert _tree(cwd) == []
+
+
+def test_a_command_with_no_folder_named_and_none_set_is_refused_naming_both(tmp_path,
+                                                                             monkeypatch):
+    """Nothing set and no flag: refused, the words naming the setting (where
+    to choose it) and the flag; no folder is assumed and nothing is done."""
+    _no_location_variables(monkeypatch)
+    cwd = tmp_path / "cwd"
+    cwd.mkdir()
+    done = _run(ACQUIRE, cwd, f"hpo={FIXTURE / FILES['hpo']}")
+    assert done.returncode == 2, done.output[-3000:]
+    assert ("No source files folder is set, and --sources-dir is not given. Name the folder "
+            "with --sources-dir DIR, or choose it in Settings › Data locations") in done.output
+    assert "No folder is assumed. Nothing was done." in done.output
+    assert _tree(cwd) == []
+
+    import export_package
+    import import_package
+
+    args = export_package._parser().parse_args(
+        ["--device", "1", "--name", "p", "--contents", "workspace", "--workspace-dir",
+         str(cwd), "--workspace-name", "w", "--fingerprint", "a" * 64, "--job-id", "j"])
+    with pytest.raises(export_package.UsageError,
+                       match=r"No transfer folder is set, and --transfer-dir is not given"):
+        export_package._request(args)
+    args = import_package._parser().parse_args(
+        ["--package-dir", str(cwd), "--manifest-sha256", "a" * 64, "--name", "w",
+         "--job-id", "j"])
+    with pytest.raises(import_package.UsageError,
+                       match=r"No workspaces folder is set, and --workspaces-root is not given"):
+        import_package._request(args)
+
+
+def test_import_cohort_takes_the_saved_registry_and_names_its_workspace(saved, monkeypatch):
+    """``--registry`` left out is the results registry in effect; the
+    workspace is named as train_model.py names one (``--workspace NAME`` in the
+    workspaces folder in effect, or ``--data-dir PATH``). The commit command
+    printed names both folders as the preview read them."""
+    import import_cohort
+
+    (saved["workspaces_root"] / "ws1").mkdir()
+    argv = ["--kind", "generated", "--label", "gen-val", "--role", "val"]
+    args = import_cohort.parse_args([*argv, "--workspace", "ws1"])
+    import_cohort._named_locations(args)
+    assert (args.registry, args.data_dir) == (saved["registry"], saved["workspaces_root"] / "ws1")
+    command = import_cohort._commit_command(args, "0" * 16)
+    assert f"--registry {saved['registry']} --data-dir {saved['workspaces_root'] / 'ws1'}" \
+        in command
+    for given, words in (([], r"An import names its workspace: --workspace NAME"),
+                         (["--workspace", "ws1", "--data-dir", "x"], r"name the workspace twice"),
+                         (["--workspace", "nope"], r"--workspace: 'nope' is not a workspace")):
+        with pytest.raises(ValueError, match=words):
+            import_cohort._named_locations(import_cohort.parse_args([*argv, *given]))
+    monkeypatch.setenv("SHEPHERD_SETTINGS_FILE", str(saved["intake_dir"] / "none.json"))
+    with pytest.raises(ValueError, match=r"No results registry is set, and --registry is not"):
+        import_cohort._named_locations(import_cohort.parse_args([*argv, "--data-dir", "x"]))
+
+
+def test_measure_scorer_names_its_workspace_and_measures_in_the_saved_registry(saved,
+                                                                               capsys):
+    """measure_scorer.py names its workspace as train_model.py does, and a
+    ``--cohort`` run with no ``--registry`` measures in the results registry in
+    effect, the only one it may measure in. Neither workspace, or both: refused
+    (exit 1) before the device is resolved or anything is read."""
+    import measure_scorer
+
+    (saved["workspaces_root"] / "ws1").mkdir()
+    base = ["--mode", "disease", "--checkpoint", "c.pt", "--cohort", "v1"]
+    args = measure_scorer.parse_args([*base, "--workspace", "ws1"])
+    assert measure_scorer._named_workspace(args) == saved["workspaces_root"] / "ws1"
+    assert measure_scorer._refuse_another_registry(args) == saved["registry"]
+    for given, words in (([], "A measurement names its workspace: --workspace NAME"),
+                         (["--workspace", "ws1", "--data-dir", "d"], "name the workspace twice")):
+        assert measure_scorer._run_as_program([*base, *given, "--device", "cpu"]) == 1
+        err = capsys.readouterr().err
+        assert words in err and "Nothing was" in err, err
+
+
+def test_measure_scorer_with_no_registry_named_or_set_is_refused_naming_both(tmp_path,
+                                                                            monkeypatch):
+    _no_location_variables(monkeypatch)
+    import measure_scorer
+
+    args = measure_scorer.parse_args(["--mode", "disease", "--checkpoint", "c.pt", "--cohort",
+                                      "v1", "--data-dir", str(tmp_path)])
+    with pytest.raises(ValueError, match=r"No results registry is set, and --registry is not "
+                                         r"given\. Name the folder with --registry DIR"):
+        measure_scorer._refuse_another_registry(args)
+
+
+def test_the_package_commands_by_hand_take_the_saved_folders(saved):
+    """export_package.py and import_package.py required every folder by flag
+    (at 949acb0); the service still passes each, and by hand a folder left
+    out is the one in effect: the transfer folder, the source files folder
+    with ``--source``, the registry with ``--results``, the workspace listed
+    as ``--workspace-name``, the workspaces folder of an import. An import's
+    ``--sources-dir`` and ``--registry`` left out still add nothing."""
+    import export_package
+    import import_package
+
+    (saved["workspaces_root"] / "ws1").mkdir()
+    args = export_package._parser().parse_args(
+        ["--device", "1", "--name", "p", "--contents", "workspace", "--workspace-name", "ws1",
+         "--fingerprint", "a" * 64, "--source", f"hpo={'b' * 64}", "--results",
+         "--job-id", "package_export-1"])
+    request = export_package._request(args)
+    assert (request.transfer_dir, request.workspace_dir, request.sources_dir,
+            request.registry) == (saved["transfer_dir"], saved["workspaces_root"] / "ws1",
+                                  saved["sources_dir"], saved["registry"])
+    args = import_package._parser().parse_args(
+        ["--package-dir", str(saved["transfer_dir"] / "p"), "--manifest-sha256", "a" * 64,
+         "--name", "w", "--job-id", "package_import-1"])
+    request = import_package._request(args)
+    assert (request.workspaces_root, request.sources_dir, request.registry) == \
+        (saved["workspaces_root"], None, None)
+
+
+def test_export_results_with_no_source_named_reads_the_deployments_own(saved, tmp_path,
+                                                                       monkeypatch, capsys):
+    """At 949acb0 an export that named no source was a usage error; it now
+    reads the deployment's own workspaces folder and results registry, as the
+    Results segment does (`results.deployment_sources`). Nothing set: refused,
+    naming the settings and the flags."""
+    import export_results
+
+    from src.config import server_settings
+
+    read = []
+    real = export_results.results.query
+
+    def query(sources):
+        sources = tuple(sources)
+        read.extend((source.name, server_settings.workspaces_root(source.environ).value,
+                     server_settings.cohort_registry(source.environ).value)
+                    for source in sources)
+        return real(sources)
+
+    monkeypatch.setattr(export_results.results, "query", query)
+    out = tmp_path / "out.json"
+    assert export_results.main(["--format", "json", "--output", str(out)]) == 0
+    assert read == [("deployment", saved["workspaces_root"], saved["registry"])]
+    assert json.loads(out.read_text())["rows"] == []
+    monkeypatch.setenv("SHEPHERD_SETTINGS_FILE", str(tmp_path / "none.json"))
+    with pytest.raises(SystemExit) as refused:
+        export_results.main(["--format", "json"])
+    assert refused.value.code == 2
+    assert export_results.NO_SOURCE in capsys.readouterr().err
+
+
+def test_a_named_folder_of_the_four_inside_the_repository_is_refused_as_on_the_server(
+        tmp_path, monkeypatch):
+    """The registry, import, source files and transfer folders are kept
+    outside the repository (`check_operator_directory`); a folder named by a
+    command's flag is held to the same rule, as the server holds its own. At
+    949acb0 ``acquire_sources.py --sources-dir`` and ``export_package.py
+    --transfer-dir`` inside the repository were taken. The workspaces folder
+    may be inside it, named on purpose (the owner's addendum)."""
+    import acquire_sources
+    import export_package
+    import import_package
+
+    from src.config import server_settings
+
+    repo = tmp_path / "repo"
+    inside = repo / "data" / "folder"
+    inside.mkdir(parents=True)
+    monkeypatch.setattr(server_settings, "REPO_ROOT", repo)
+    with pytest.raises(acquire_sources.UsageError, match="inside the repository"):
+        acquire_sources._arguments(argparse.Namespace(
+            sources_dir=inside, job_id="sources-1", allowed_host=[],
+            items=[f"hpo={FIXTURE / FILES['hpo']}"]))
+    for extra in (["--transfer-dir", str(inside)],
+                  ["--transfer-dir", str(tmp_path), "--sources-dir", str(inside),
+                   "--source", f"hpo={'b' * 64}"]):
+        args = export_package._parser().parse_args(
+            ["--device", "1", "--name", "p", "--contents", "workspace", "--workspace-dir",
+             str(tmp_path), "--workspace-name", "w", "--fingerprint", "a" * 64,
+             "--job-id", "j", *extra])
+        with pytest.raises(export_package.UsageError, match="inside the repository"):
+            export_package._request(args)
+    argv = ["--package-dir", str(tmp_path / "p"), "--manifest-sha256", "a" * 64, "--name", "w",
+            "--job-id", "j", "--workspaces-root", str(inside)]
+    with pytest.raises(import_package.UsageError, match="inside the repository"):
+        import_package._request(import_package._parser().parse_args(
+            [*argv, "--sources-dir", str(inside)]))
+    assert import_package._request(import_package._parser().parse_args(argv)
+                                   ).workspaces_root == inside.resolve()

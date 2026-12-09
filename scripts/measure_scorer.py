@@ -86,10 +86,17 @@ be imported today (the generator writes train and val), so none is measured.
     # beside the checkpoint.
     python scripts/measure_scorer.py --mode disease \
         --checkpoint <workspace>/runs/<arch>/<run>/checkpoints/best.pt \
-        --data-dir <workspace> \
-        --cohort mygene2-2026-10 --registry /srv/shepherd/registry \
+        --workspace <name> \
+        --cohort mygene2-2026-10 [--registry /srv/shepherd/registry] \
         [--training-evidence DIR ...] [--record] [--deterministic] \
         [--expect-checkpoint-sha256 HEX] [--expect-version-sha256 HEX] [--outcome FILE]
+
+    # **The workspace is named** (DLU round 2, 2026-12-09), as train_model.py
+    # names it: --workspace NAME, the workspace the server lists in the
+    # workspaces folder in effect (Settings › Data locations, or
+    # SHEPHERD_WORKSPACES_ROOT set for this command), or --data-dir PATH, a
+    # workspace directory. Neither or both: refused before anything is read.
+    # --registry omitted is the results registry in effect (below).
 
     # A generated split. --split val is the checkpoint-selection split, not
     # held-out data. Its report and ranks are new files at --output, and are
@@ -129,8 +136,12 @@ directory. So every run on a cohort version is in the usage history
 the service reads, and its report in the store a registration accepts; a copy
 of the registry keeps its own. With neither set, every `--cohort` run is
 refused saying to choose it in Settings or set the variable for this command
-to the service's value. A shell of the account the service runs as reads the
-saved registry, so nothing needs to be set first (for a service started with
+to the service's value. **`--registry` omitted** (DLU round 2, 2026-12-09) is
+that registry, read by the shared resolution
+(`server_settings.command_folder`); with none set the run is refused in words
+that name the setting and the flag, and no registry is assumed. A shell of the
+account the service runs as reads the saved registry, so nothing needs to be
+set first (for a service started with
 `--settings-file`, name that file here with `SHEPHERD_SETTINGS_FILE`; for a
 service given the registry by a variable at start, the systemd unit's
 `Environment=` lines, give this shell the same `SHEPHERD_REGISTRY`, deployment
@@ -1289,14 +1300,22 @@ def parse_args(argv: Optional[List[str]] = None) -> argparse.Namespace:
                              "model must be one the protocol takes; the report's mode is the "
                              "protocol's name")
     parser.add_argument("--checkpoint", type=Path, required=True)
-    parser.add_argument("--data-dir", type=Path, required=True)
+    parser.add_argument("--data-dir", type=Path, default=None, metavar="PATH",
+                        help="The workspace directory, by its path. A measurement names its "
+                             "workspace by this or --workspace; none is assumed")
+    parser.add_argument("--workspace", default=None, metavar="NAME",
+                        help="The workspace, by its name in the workspaces folder in effect "
+                             "(Settings › Data locations, or SHEPHERD_WORKSPACES_ROOT set for "
+                             "this command), as the dashboard lists it; or --data-dir")
     cohort = parser.add_mutually_exclusive_group(required=True)
     cohort.add_argument("--split", metavar="{train,val}", help=SPLIT_ARGUMENT_HELP)
     cohort.add_argument("--cohort", metavar="LABEL", help=COHORT_ARGUMENT_HELP)
     parser.add_argument("--registry", type=Path, default=None, metavar="DIR",
                         help="The registry --cohort was imported into: an absolute path "
-                             "outside the repository that already exists. Required with "
-                             "--cohort; refused with --split")
+                             "outside the repository that already exists, the deployment's. "
+                             "Omitted with --cohort, the results registry in effect "
+                             "(Settings › Data locations, or SHEPHERD_REGISTRY set for this "
+                             "command); with neither the run is refused. Refused with --split")
     parser.add_argument("--training-evidence", type=Path, action="append", default=None,
                         metavar="DIR",
                         help="A directory whose *_samples.json files (not recursive) may "
@@ -1409,11 +1428,9 @@ def _refuse_mixed_arguments(parser: argparse.ArgumentParser, args: argparse.Name
                 "say. Nothing was read or written."
             )
         return
-    if args.registry is None:
-        parser.error(
-            "--cohort needs --registry DIR, the registry the version was imported into. "
-            "Nothing was read or written."
-        )
+    # A --cohort run with no --registry measures in the results registry in
+    # effect (`_refuse_another_registry`), the only one it may measure in;
+    # with none set it is refused there, naming the setting and the flag.
     if args.output is not None:
         parser.error(
             "--output does not apply to --cohort: a registered version's report is kept in "
@@ -2009,6 +2026,7 @@ def main(argv: Optional[List[str]] = None) -> int:
 
     job_logging("%(levelname)s %(name)s: %(message)s")
     args = parse_args(argv)
+    args.data_dir = _named_workspace(args)
     _check_outcome_target(args.outcome)
     _check_generated_targets(args.output)
     registry = _refuse_another_registry(args)
@@ -2025,6 +2043,17 @@ def main(argv: Optional[List[str]] = None) -> int:
             return _run(args, registry=registry)
 
 
+def _named_workspace(args: argparse.Namespace) -> Path:
+    """**The workspace this measurement names** (DLU round 2, 2026-12-09), by
+    the rule train_model.py applies (`server_lists.command_workspace`):
+    ``--workspace NAME``, the workspace the server lists under that name in
+    the workspaces folder in effect, or ``--data-dir PATH``, taken as given.
+    Neither or both: refused (a ValueError, exit 1) before anything is read."""
+    from src.api.services.server_lists import command_workspace
+
+    return Path(command_workspace(args.workspace, args.data_dir, what="A measurement"))
+
+
 def _refuse_another_registry(args: argparse.Namespace) -> Optional[Path]:
     """**A `--cohort` run measures in the deployment's registry only** (D7,
     BACKLOG 37), checked before the GPU lock, the device or any input: the
@@ -2036,6 +2065,13 @@ def _refuse_another_registry(args: argparse.Namespace) -> Optional[Path]:
     copy's usage history only, which the service never reads, and its report
     could not be registered. A generated split has no registry (None).
 
+    **Without ``--registry``** (DLU round 2, 2026-12-09) the root is the
+    deployment's own, read by the shared resolution
+    (`server_settings.command_folder`: SHEPHERD_REGISTRY set for this command,
+    else the results registry saved in Settings › Data locations, by its
+    rule); with neither, refused in words that name the setting and the flag
+    (a ValueError, exit 1). No registry is assumed.
+
     **Returns the root it checked**, resolved (`validate_registry`'s contract:
     every later step joins onto it), and the run reads and writes through that
     root, never through `--registry` resolved again: a link named there and
@@ -2044,10 +2080,13 @@ def _refuse_another_registry(args: argparse.Namespace) -> Optional[Path]:
     directory."""
     if args.cohort is None:
         return None
-    from src.config.server_settings import deployment_registry_refusal
+    from src.config.deployment_settings import KEY_REGISTRY
+    from src.config.server_settings import command_folder, deployment_registry_refusal
     from src.evaluation.cohort_registry import validate_registry
     from src.evaluation.report_store import NotTheDeploymentRegistry
 
+    if args.registry is None:
+        args.registry = command_folder(KEY_REGISTRY, flag="--registry")
     root = validate_registry(args.registry)
     why = deployment_registry_refusal(root)
     if why is not None:

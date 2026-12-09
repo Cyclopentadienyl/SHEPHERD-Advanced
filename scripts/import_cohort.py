@@ -39,9 +39,21 @@ printed, only aggregate counts and the terms that did not map. A refusal of a
 malformed source names each problem by case index, case id, field and position
 and says what type the value was or which rule it broke, never the value.
 
+**The registry and the workspace are named, or the settings' are used** (DLU
+round 2, 2026-12-09): ``--registry DIR``, else the results registry in effect
+(Settings › Data locations, or ``SHEPHERD_REGISTRY`` set for this command;
+with neither the import is refused, no registry assumed); ``--workspace
+NAME`` (a workspace the server lists in the workspaces folder in effect) or
+``--data-dir PATH``, as train_model.py names one (neither or both: refused).
+The commit command printed names both folders as the preview read them.
+
 Usage:
     python scripts/import_cohort.py \\
         --registry /srv/shepherd/cohorts --data-dir data/workspaces/<ws> \\
+        --source /srv/intake/cases.json --label mygene2-2026-10 --role mygene2
+
+    # the same, with the registry and the workspaces folder saved in Settings
+    python scripts/import_cohort.py --workspace <ws> \\
         --source /srv/intake/cases.json --label mygene2-2026-10 --role mygene2
 
     # then, with the same arguments, the id the preview printed:
@@ -108,14 +120,21 @@ def parse_args(argv: Optional[Sequence[str]] = None) -> argparse.Namespace:
                              "checkpoint was trained on, with its fixed link-prediction "
                              "pairs. generated: one of the workspace's own generated splits, "
                              "its samples kept as written.")
-    parser.add_argument("--registry", type=Path, required=True,
+    parser.add_argument("--registry", type=Path, default=None,
                         help="The cohort registry: an existing directory, given as an "
                              "absolute path outside the repository. It holds "
-                             "patient-level data.")
-    parser.add_argument("--data-dir", type=Path, required=True,
+                             "patient-level data. Omitted, the results registry in effect "
+                             "(Settings › Data locations, or SHEPHERD_REGISTRY set for this "
+                             "command); with neither the import is refused.")
+    parser.add_argument("--data-dir", type=Path, default=None, metavar="PATH",
                         help="The workspace whose graph the cases are mapped to, whose "
                              "graph the KG edge set is taken from, or whose generated split "
-                             "is kept.")
+                             "is kept, by its path. An import names its workspace by this "
+                             "or --workspace; none is assumed.")
+    parser.add_argument("--workspace", default=None, metavar="NAME",
+                        help="That workspace, by its name in the workspaces folder in effect "
+                             "(Settings › Data locations, or SHEPHERD_WORKSPACES_ROOT set for "
+                             "this command), as the dashboard lists it; or --data-dir.")
     parser.add_argument("--source", type=Path, default=None,
                         help=f"--kind supplied: the case file, in the {SOURCE_FORMAT} format. "
                              "Its bytes are kept verbatim in the registry.")
@@ -395,6 +414,30 @@ def _fixture_lines(plan: ImportPlan) -> List[str]:
     ]
 
 
+def _named_locations(args: argparse.Namespace) -> None:
+    """**The registry and the workspace this import names** (DLU round 2,
+    2026-12-09), each by the shared rule: ``--registry`` as given (the
+    registry's own rule checks it, `validate_registry`), else the results
+    registry in effect (`server_settings.command_folder`: SHEPHERD_REGISTRY set
+    for this command, else the one saved in Settings › Data locations);
+    ``--workspace NAME`` or ``--data-dir PATH`` as train_model.py names a
+    workspace (`server_lists.command_workspace`). Both are set on `args`, so
+    the commit command printed names the very folders the preview read.
+
+    Raises:
+        ValueError: no registry is set and none is named, the one set is
+            refused, or the workspace is named twice, not at all, or by a
+            name the server does not list. Nothing was read or written.
+    """
+    from src.api.services.server_lists import command_workspace
+    from src.config.deployment_settings import KEY_REGISTRY
+    from src.config.server_settings import command_folder
+
+    if args.registry is None:
+        args.registry = command_folder(KEY_REGISTRY, flag="--registry")
+    args.data_dir = Path(command_workspace(args.workspace, args.data_dir, what="An import"))
+
+
 def main(argv: Optional[Sequence[str]] = None) -> int:
     logging.basicConfig(level=logging.WARNING, format="%(levelname)s %(name)s: %(message)s")
     args = parse_args(argv)
@@ -402,6 +445,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     # The one dispatch every importer calls (`cohort_registry.prepare_version`):
     # each kind's arguments were checked above, so the core is given only its own.
     try:
+        _named_locations(args)
         plan = prepare_version(args.kind, registry=args.registry, data_dir=args.data_dir,
                                label=args.label, role=args.role, source_path=args.source,
                                partial_policy=args.partial_phenotypes,

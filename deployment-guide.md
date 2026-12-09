@@ -1871,9 +1871,13 @@ registry 中的東西。
 
 ```bash
 python scripts/import_cohort.py --registry /srv/shepherd/cohorts \
-    --data-dir <Workspaces folder>/<ws> --source /srv/intake/cases.json \
+    --workspace <ws> --source /srv/intake/cases.json \
     --label mygene2-2026-10 --role mygene2 [--partial-phenotypes keep|exclude]
 ```
+
+`--workspace <ws>` 是目前生效的 Workspaces 資料夾中以該名稱列出的 workspace（改用 `--data-dir PATH`
+則以路徑指定），省略 `--registry` 時使用目前生效的 Results registry（2026-12-09；§4.12「所有入口共用
+一套資料位置」）。
 
 label 與 role 是小寫識別字（字母、數字、`_`、`-`、`.`；最多 64 字元）；supplied cohort 的 role
 不可為 `train` 或 `val`（KG 邊集合的 role 是它在切分中的部分，generated split 的 role 是它本身
@@ -1907,8 +1911,8 @@ comparison Stage 5；見下文「KG link-prediction 量測」）。它以同樣�
 
 ```bash
 python scripts/import_cohort.py --kind kg_edges --registry /srv/shepherd/cohorts \
-    --data-dir <Workspaces folder>/<ws> \
-    --from-checkpoint <Workspaces folder>/<ws>/runs/gatv2/<run>/checkpoints/best.pt \
+    --workspace <ws> \
+    --from-checkpoint "<Workspaces folder>/<ws>/runs/gatv2/<run>/checkpoints/best.pt" \
     --label kg-test-2026-11 --role test
 ```
 
@@ -1969,7 +1973,7 @@ revision reads kinds supplied and kg_edges only"。
 
 ```bash
 python scripts/import_cohort.py --kind generated --registry /srv/shepherd/cohorts \
-    --data-dir <Workspaces folder>/<ws> --label gen-val-2026-11 --role val
+    --workspace <ws> --label gen-val-2026-11 --role val
 ```
 
 - **role 就是那個 split，依給定值記錄：**`train`、`val` 或 `test`；沒有任何 role 因其為何而被拒絕，
@@ -2046,8 +2050,8 @@ differs、missing、unreadable 或 not checked），從不是版本無法讀取�
 
 ```bash
 python scripts/measure_scorer.py --mode disease \
-    --checkpoint <Workspaces folder>/<ws>/runs/<arch>/<run>/checkpoints/<file>.pt \
-    --data-dir <Workspaces folder>/<ws> \
+    --checkpoint "<Workspaces folder>/<ws>/runs/<arch>/<run>/checkpoints/<file>.pt" \
+    --workspace <ws> \
     --cohort mygene2-2026-10 --registry /srv/shepherd/cohorts \
     [--training-evidence DIR ...] [--record] [--device auto|cuda|cpu] [--batch-size 32]
 ```
@@ -2134,8 +2138,8 @@ recorded`（checkpoint 記錄了訓練輸入，而且完全沒有驗證的條目
 
 ```bash
 python scripts/measure_scorer.py --mode kg_link_prediction \
-    --checkpoint <Workspaces folder>/<ws>/runs/<arch>/<run>/checkpoints/<file>.pt \
-    --data-dir <Workspaces folder>/<ws> \
+    --checkpoint "<Workspaces folder>/<ws>/runs/<arch>/<run>/checkpoints/<file>.pt" \
+    --workspace <ws> \
     --cohort kg-test-2026-11 --registry /srv/shepherd/cohorts [--batch-size 512] [--device cpu]
 ```
 
@@ -2544,7 +2548,7 @@ shell 中手動使用（§4.11）。
 
 ```bash
 python scripts/measure_scorer.py --mode <protocol> \
-    --checkpoint <file>.pt --data-dir <Workspaces folder>/<ws> \
+    --checkpoint <file>.pt --workspace <ws> \
     --cohort <label> --registry /srv/shepherd/cohorts [--record] \
     [--deterministic] [--expect-checkpoint-sha256 HEX] [--expect-version-sha256 HEX] \
     [--outcome FILE]
@@ -2997,6 +3001,20 @@ export SHEPHERD_INTAKE_DIR=/srv/shepherd/intake
   Datasets 建圖相同的方式找到並檢查，並依該 digest 讀取；各角色的路徑參數（`--mondo-path` 等）與
   `--external-dir DIR`（以固定檔名存放兩個註解檔的資料夾）都保留。沒有任何方式指定的註解檔會被拒絕。
   *2026-12-09 之前，`--external-dir` 預設為 repository 的 `data/external/`。*
+- **省略資料夾參數時，使用這個設定給出的資料夾**（2026-12-09，第二輪）：命令列以伺服器相同的方式讀取
+  （該命令設定的變數，否則 Settings › Data locations 中儲存的資料夾，並套用伺服器本身的檢查）。適用於
+  `acquire_sources.py --sources-dir`、`import_cohort.py --registry`、`measure_scorer.py --registry`
+  （搭配 `--cohort`）、`export_package.py --transfer-dir`、`--sources-dir`（搭配 `--source`）與
+  `--registry`（搭配 `--results`）、`import_package.py --workspaces-root`，以及未給 `--workspaces-root`
+  也未給 `--registry` 的 `export_results.py`（讀部署自己的資料夾，與 Results 區段相同）。沒有設定也沒有
+  參數時拒絕執行，並同時說明該設定與該參數；不假設任何資料夾。以參數指定的資料夾照指定使用，其中
+  registry、import、source files 與 transfer 四個資料夾套用與伺服器相同的規則（必須在 repository 之外）。
+  服務啟動的工作一律由服務傳入每個資料夾，工作本身不另讀設定。`import_package.py` 的 `--sources-dir` 與
+  `--registry` 維持原意：省略時不加入該類內容。*2026-12-09（第二輪）之前這些參數都是必填，命令列使用者
+  須自行從 `scripts/deployment_settings.py show` 複製資料夾路徑。*
+- `measure_scorer.py` 與 `import_cohort.py` 指定 workspace 的方式與 `train_model.py` 相同：
+  `--workspace NAME`（目前生效的 Workspaces 資料夾中列出的名稱）或 `--data-dir PATH`；兩者皆無或同時
+  給出時拒絕（2026-12-09，第二輪；之前 `--data-dir` 為必填）。
 - 背景工作執行器與 `POST /pipeline/reload` 會拒絕 `data_dir` 為空的請求（2026-12-09 之前分別被當成
   repository 的 `data/workspaces/default` 或目前目錄）。
 
