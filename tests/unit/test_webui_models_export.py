@@ -757,8 +757,11 @@ def test_the_foot_says_its_own_causes_and_leaves_the_shared_ones_to_loads_line(m
     monkeypatch.setattr(pp, "transfer_notice", lambda environ=None: None)
     monkeypatch.setattr(me.training_manager, "writing_run_dirs", lambda: ())
     listing = {"workspace": "lab-a", "items": [ITEM]}
+    # D8: its own phrase after it, naming it (checkpoint A's question 1, the owner's (b) of
+    # 2026-12-09: Load's phrase, before it in the bar, is not next to it).
     button, line = me.foot_state({"refused": True}, None, allowed=False, slot=None, place=me.CLOSED)
-    assert button["interactive"] is False and button["value"].startswith("🔒") and line == ""
+    assert button["interactive"] is False and button["value"].startswith("🔒")
+    assert 'data-why="d8"' in line and f'data-for="{me.EXPORT_ID}"' in line
     button, line = me.foot_state(listing, None, allowed=True, slot=None, place=me.CLOSED)
     assert button == {"value": pp.EXPORT_MODEL, "interactive": False} and line == ""
     for item, words in (({**ITEM, "record": "refused"}, "Its record cannot be read here."),
@@ -1767,13 +1770,16 @@ def test_the_foot_is_the_shared_bar_and_the_aside_hides_it(demo):
     assert ids[0] == "shep-mp-detail" and ids[-1] == "shep-models-research-note", ids
 
 
-def test_loads_d8_line_names_export_too():
+def test_loads_d8_line_names_load_alone_and_export_has_its_own():
+    """Checkpoint A's question 1, the owner's (b) of 2026-12-09 (LR1's A3): read-only, Load's
+    D8 phrase named Export too, so Export's words stood before it with Load's group between; each
+    now has its phrase after it, naming it alone."""
     html = ml.load_reason_html(None, {"refused": True, "condition": "forwarded"},
-                               control="shep-models-research-load", also=(me.EXPORT_ID,))
-    assert f'data-for="shep-models-research-load {me.EXPORT_ID}"' in html
-    gpu = ml.load_reason_html(None, {"no_gpu": True}, control="shep-models-research-load",
-                              also=(me.EXPORT_ID,))
-    assert me.EXPORT_ID not in gpu
+                               control="shep-models-research-load")
+    assert 'data-for="shep-models-research-load"' in html and me.EXPORT_ID not in html
+    _button, line = me.foot_state({"refused": True}, None, allowed=False, slot=None,
+                                  place=me.CLOSED)
+    assert f'data-for="{me.EXPORT_ID}"' in line and "Operator controls only" in line
 
 
 # =============================================================================

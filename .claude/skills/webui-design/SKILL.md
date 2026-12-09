@@ -500,9 +500,11 @@ reason drawn once per screen.
 Beside each dimmed control stands either its cause's phrase, five words at most, a focusable link-styled button keyed
 to that source (`reason_phrase`: a notice's is brought into view with the focus on its link, a chip's or a help
 text's opens the help bubble at the phrase), or, for a cause of the page's own, one line in the page's words led by the need
-(`need_words`: "Choose a dataset to start.", "Load a model first."). Where the cause's own notice is drawn in the same
-bar as the controls it dims, nothing is added beside them: the notice names them (`notice_block(describes=…)`). The
-control's `aria-describedby` names its phrase or notice. Two causes are never one phrase, and the words never say
+(`need_words`: "Choose a dataset to start.", "Load a model first."). It follows the controls it explains, grouped
+with them, even where the cause's own notice is drawn in the same bar: a notice elsewhere in the bar is not next to
+the controls it would name (checkpoint A's question 1, the owner's (b) of 2026-12-09; D6's same-bar notice and
+`notice_block(describes=…)` are retired), and a cause shared by several controls is said once, after them, naming
+each. The control's `aria-describedby` names its phrase or line. Two causes are never one phrase, and the words never say
 "disabled", "see above", "see below" or "(see <place>)": the dimmed look says the control cannot be used.
 
 ## 9a. Toasts and the page's messages (LR-T; LR-S, the owner's supplement of 2026-12-07 agreed with Codex)

@@ -6160,7 +6160,7 @@ _HEADER_FACTS_JS = r"""() => {
   const words = (s) => { const e = document.querySelector(s); if (!e || !e.getClientRects().length) { return null; }
     const r = document.createRange(); r.selectNodeContents(e);
     const q = [...r.getClientRects()].filter((x) => x.width > 1 && x.height > 1);
-    return q.length ? { top: q[0].top, mid: (q[0].top + q[0].bottom) / 2, left: q[0].left } : null; };
+    return q.length ? { top: q[0].top, bottom: q[0].bottom, mid: (q[0].top + q[0].bottom) / 2, left: q[0].left } : null; };
   const start = box('#shep-train-start');
   return { wrapped: document.getElementById('shep-shell').classList.contains('shep-nav-wrapped'),
            gpu: ((document.querySelector('#shep-chips .shep-chip-gpu .shep-chip-text') || {}).textContent || '').trim(),
@@ -6254,25 +6254,33 @@ def test_at_first_use_the_job_state_stands_on_the_run_bars_line(ui_walk_first_us
     """LOOK2 (SW-LK5, partly): at 1850 x 960 at first use the job state ("○ Idle · …") shared
     the line of Start and its relation but stood about 5 px higher, top-aligned with the
     40 px buttons. Since L8 §2 (the owner's C and SW-LK5 of 2026-11-24) the run bar is two
-    groups: the cause is said once in the facts slot under Dataset and nothing stands beside
-    the actions; the job state stands under them, on their left edge (§2.2: the state slot
-    "sits under the actions, on their left edge"; the L8 close adds the edge, which lane T's
-    rewrite did not hold). Wherever the state shares the facts' line, its words' middle is the
-    facts' words' middle, as it was Start's (the walk's layout sizes). The words are the mark's
-    words (``.shep-st-w``), not its shape, whose glyph box is the font's own (the portrait stop
-    at 1080 x 1920 read the ring's box, 1.25 px over the line's middle, the words 0.75)."""
+    groups: the cause is said once in the facts slot under Dataset, and the actions it dims
+    have its phrase after them (checkpoint A's question 1, the owner's (b) of 2026-12-09); the
+    job state stands under them, on their left edge (§2.2: the state slot "sits under the
+    actions, on their left edge"). **Read as the reader meets it** (checkpoint A's answers,
+    Codex's point (i), accepted by the owner on 2026-12-09: a misalignment of about 1 px is no
+    defect by its number; this test held the words' middles within 1 px and failed at 1.125 px,
+    LR fix 2, `619eb43`/`f6df33a` staying as harmless): the state reads under the actions (its
+    first line box lies past Start's box but for less than half a line) and from their edge
+    (its mark's start within half a line of Start's); and wherever its first line and the
+    facts' first line share a line at all, they read as one line, their line boxes overlapping
+    by more than half the shorter one, never a line half off the other. The words are the
+    mark's words (``.shep-st-w``), not its shape, whose glyph box is the font's own."""
     stops = [s for s in ui_walk_first_use if s["page"] == "training" and not s.get("open")]
     shared = 0
     for stop in stops:
         bar = stop["extra"]["runbar"]
-        assert bar and bar["state"] and bar["facts"] and bar["why"] is None, (stop["size"], bar)
-        start = bar["start"]
-        assert bar["state"]["top"] >= start["bottom"] - 1, (stop["size"], bar)
-        assert abs(bar["mark"]["left"] - start["left"]) <= 1, (stop["size"], bar)
-        if abs(bar["state"]["top"] - bar["facts"]["top"]) > start["bottom"] - start["top"]:
+        assert bar and bar["state"] and bar["facts"] and bar["why"], (stop["size"], bar)
+        start, state, facts = bar["start"], bar["state"], bar["facts"]
+        half = (state["bottom"] - state["top"]) / 2
+        assert state["top"] >= start["bottom"] - half, (stop["size"], bar)
+        assert abs(bar["mark"]["left"] - start["left"]) < half, (stop["size"], bar)
+        overlap = min(state["bottom"], facts["bottom"]) - max(state["top"], facts["top"])
+        if overlap <= 0:
             continue                                  # the state on a line of its own
         shared += 1
-        assert abs(bar["state"]["mid"] - bar["facts"]["mid"]) <= 1, (stop["size"], bar)
+        least = min(state["bottom"] - state["top"], facts["bottom"] - facts["top"])
+        assert overlap > least / 2, (stop["size"], bar)
     assert shared, [s["size"] for s in stops]
 
 
@@ -8485,8 +8493,8 @@ def test_the_relations_find_what_a_reader_cannot_do_and_pass_a_usable_arrangemen
 
     - **adjacency**: a dimmed button whose phrase stands beside it (``#ag-btn``) passes, and so
       do one whose reason was moved under it past a note (``#au-btn``: UI-SW-ER3 C's shape,
-      usable; its place is ``reason-place``, visual review) and one whose words come just before
-      it (``#ab-btn``: R-WHY's same-bar notice, reported as its place); found: no
+      usable; its place is ``reason-place``, visual review); found: words just before it
+      (``#ab-btn``: D6's same-bar notice, not next to it by the owner's answer of 2026-12-09), no
       ``aria-describedby`` (``#an-btn``), words not drawn (``#ah-btn``), another control between
       them after it (``#aw-btn``) or before it (``#ab2-btn``), an id not in the page
       (``#am-btn``), words never seen
@@ -8520,10 +8528,11 @@ def test_the_relations_find_what_a_reader_cannot_do_and_pass_a_usable_arrangemen
     def hits(key, element):
         return [line for line in rel[key] if element in line]
 
-    for good in ("#ag-btn", "#au-btn", "#ab-btn"):
+    for good in ("#ag-btn", "#au-btn"):
         assert not hits("adjacency", good), (good, rel["adjacency"])
-    # Words just before their control (R-WHY's same-bar notice) are its place, visual review.
-    assert [r for r in rel["readBefore"] if "#ab-btn" in r], rel["readBefore"]
+    # Words just before their control (D6's same-bar notice) are not next to it: checkpoint A's
+    # question 1, the owner's (b) of 2026-12-09.
+    assert [a for a in hits("adjacency", "#ab-btn") if "come before it" in a], rel["adjacency"]
     assert [a for a in hits("adjacency", "#ab2-btn") if "between them" in a], rel["adjacency"]
     assert [a for a in hits("adjacency", "#an-btn") if "no aria-describedby" in a], rel["adjacency"]
     assert [a for a in hits("adjacency", "#ah-btn") if "no words" in a], rel["adjacency"]

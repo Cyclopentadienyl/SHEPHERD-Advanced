@@ -761,34 +761,54 @@ def test_a_mode_never_seen_before_is_shown_as_recorded_with_no_list_of_modes():
 
 
 
-def test_a_described_measurements_caveat_stays_on_the_page_and_is_no_help_text(monkeypatch):
-    """LR3b finish, review RV-M1: the note of a described measurement (`caveats.mode_note`, a
-    caveat: "uncalibrated", "never called held out") had gone from Recorded results and Results'
-    table into an ⓘ only, which the skill's §9a (a caveat stays in the page where it applies) and
-    §7 (a bubble is never the only place for a must-know fact) do not allow. It stands after its
-    label on the page again, its words unchanged, in Recorded results and in Results' table
-    alike (`renderers.mode_head_html`), and no help text anywhere repeats it, so no help text is
-    drawn on the page (``help-on-page``, the walk's H1); a mode this build does not describe has
-    no note."""
+def test_a_measurements_must_know_sentence_is_on_the_page_and_its_explanation_behind_its_i(
+        monkeypatch):
+    """Checkpoint A's answers (the measurement note, RV-M1, 2026-12-09): the one sentence of a
+    described measurement's governed note (`caveats.mode_note`) that changes how its numbers
+    read (its first: "uncalibrated") is visible page text where the numbers are, after the
+    label, in Recorded results, Results' table and Test's result alike, through one renderer
+    (`renderers.mode_head_html`); its explanation, the note's other sentences, is one click away
+    behind the ⓘ after it (the skill's §7: a bubble explains, it never warns), every word of the
+    note kept, none said twice: no help text repeats the page's sentence, and the explanation is
+    no page text. LR3b's RV-M1 had drawn the whole note on the page; before it, the whole note had
+    been behind the ⓘ only. A mode this build does not describe has no note and no ⓘ."""
     from src.evaluation.caveats import MODE_RESULT_NOTES, mode_note
     from src.webui.components import results_segment as rs
+    from src.webui.components import test_page as tp
     from tests.unit.test_evaluation_sidecar import registered_report
     from tests.unit.test_webui_help import _dashboard_help
 
     records = _kept_c_and_d_records((registered_report(), "f" * 64))
     views = [mp.record_view(record) for record in records]
-    note = mode_note("disease")
-    raw = mp.records_block_html(views, {})
-    head = re.search(r'<p class="shep-mp-p"><b>[^<]*Disease[^<]*</b>([^<]*)</p>', raw)
-    assert head and html_lib.unescape(head.group(1)).strip() == note, raw
-    assert "data-help" not in head.group(0)
-    table = rs.protocol_table_html("disease", [], {})
-    assert note in html_lib.unescape(_text(table)) and "data-help" not in table.split("</p>")[0]
-    # Modes C and D: no note.
-    plain = mp.records_block_html(views[:2], {})
-    assert not any(n.split(". ")[0] in html_lib.unescape(_text(plain)) for n in MODE_RESULT_NOTES.values())
     helps = _dashboard_help(monkeypatch)
-    assert not [k for k, text in helps.items() if any(n.split(". ")[0] in text for n in MODE_RESULT_NOTES.values())]
+    for mode, note in MODE_RESULT_NOTES.items():
+        lead, rest = r.first_sentence(note)
+        head = r.mode_head_html(mode)
+        words = html_lib.unescape(_text(head))
+        assert lead in words and (not rest or rest.split(". ")[0] not in words), (mode, words)
+        key = r.MODE_HELP[mode]
+        assert f'data-help="{key}"' in head and key in helps, (mode, head)
+        # Every word of the note kept: its first sentence on the page, the rest in the bubble.
+        assert " ".join(helps[key].split()) == rest, (mode, helps[key])
+    # No help text says a note's must-know sentence (so none is drawn on the page).
+    assert not [k for k, text in helps.items()
+                if any(r.first_sentence(n)[0] in text for n in MODE_RESULT_NOTES.values())]
+    # The three places draw it through the one renderer: Recorded results, Results, Test.
+    note = mode_note("disease")
+    lead = r.first_sentence(note)[0]
+    raw = mp.records_block_html(views, {})
+    table = rs.protocol_table_html("disease", [], {})
+    for html in (raw, table):
+        text = html_lib.unescape(_text(html))
+        assert lead in text and r.first_sentence(note)[1] not in text, text
+        assert f'data-help="{r.MODE_HELP["disease"]}"' in html
+    # The Test page registers the same explanations for its result's label.
+    assert set(r.MODE_HELP_TOPICS) <= set(tp.TOPIC_HELP)
+    # Modes C and D: no note, no ⓘ.
+    plain = mp.records_block_html(views[:2], {})
+    assert not any(r.first_sentence(n)[0] in html_lib.unescape(_text(plain))
+                   for n in MODE_RESULT_NOTES.values())
+    assert "data-help=\"measurement-" not in plain
 
 
 def test_a_task_record_keeps_its_columns_and_shows_every_metric_one_click_away():
@@ -3889,11 +3909,11 @@ def test_the_load_reason_has_room_beside_or_under_its_button_at_every_window(
     # R-WHY (the owner's D6; S1C-7): the phrase beside 🔒 Load names it (``data-for``) and the
     # dimmed Load is described by the phrase (``aria-describedby``, set by the shell's head
     # script). Fails before: the phrase had no data-for and the Load no description.
-    # The package round's P5-M: Export with its workspace… stands beside Load under the same
-    # D8 refusal, so the one phrase names both dimmed buttons, Load first.
+    # Export with its workspace…, under the same D8 refusal, has its own phrase after it
+    # (checkpoint A's question 1, the owner's (b) of 2026-12-09: Load's phrase, before Export in
+    # the foot, is not next to it; the package round's P5-M had named both in Load's one phrase).
     for size, at in seen.items():
-        assert at["dimmed"] and at["phraseFor"].split() == [
-            "shep-models-research-load", "shep-mp-export"], (size, at)
+        assert at["dimmed"] and at["phraseFor"].split() == ["shep-models-research-load"], (size, at)
         assert at["phraseId"] and at["phraseId"] in at["describedBy"], (size, at)
 
 

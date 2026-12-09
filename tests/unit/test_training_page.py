@@ -474,7 +474,9 @@ def test_the_chip_shows_the_dataset_and_its_details_escaped_without_a_path(root)
     assert str(root) not in html
     # Running: the select is the job's, and says so.
     assert "in use by the running job" in tc.chip_html(state, in_use=True)
-    assert tc.NONE_CHOSEN in tc.chip_html({"choices": [["a", "a"]]})
+    # None chosen is no fact of a dataset: the facts slot says nothing, the actions' need is
+    # said after them (`run_bar_view`'s phrase).
+    assert tc.chip_html({"choices": [["a", "a"]]}) == ""
 
 
 def test_page_open_keeps_datasets_choice_then_the_sessions_then_the_first_trainable(root):
@@ -655,18 +657,23 @@ def test_the_run_bars_actions_and_their_one_reason():
                      "test": False})
     assert 'data-why="gpu_busy"' in cli["phrase"] and "open-test" not in cli["phrase"]
 
-    # A dataset-level cause: the facts slot's, said once there in the shared notice's form,
-    # naming the actions it dims; nothing beside them.
+    # No dataset chosen: the need after the actions, naming both, said once (checkpoint A's
+    # question 1, the owner's (b) of 2026-12-09: the facts slot's notice, before them in the bar,
+    # was not next to them); the facts slot names no action.
     none = _view(ws={"row": None, "choices": [["demo", "demo"]]})
-    assert none["start"] is False and none["phrase"] == "" and none["one_line"] is False
-    assert tc.NONE_CHOSEN in none["facts"] and f'data-for="{tc.RUN_BAR_ACTIONS}"' in none["facts"]
-    # None listed yet (a usable, empty workspaces folder): the state and where a dataset comes
-    # from, as Research › Datasets says it (built on the server, its commands there).
+    assert none["start"] is False and none["one_line"] is False
+    assert tc.NONE_CHOSEN in none["phrase"] and f'data-for="{tc.RUN_BAR_ACTIONS}"' in none["phrase"]
+    assert none["facts"] == ""
+    # None listed yet (a usable, empty workspaces folder): the facts slot says the state and where
+    # a dataset comes from, as Research › Datasets says it (built on the server, its commands
+    # there); the actions say their need after them.
     unlisted = _view(ws={"row": None, "choices": []})
-    assert unlisted["start"] is False and unlisted["phrase"] == ""
+    assert unlisted["start"] is False and tc.NONE_LISTED in unlisted["phrase"]
+    assert f'data-for="{tc.RUN_BAR_ACTIONS}"' in unlisted["phrase"]
     facts = re.sub(r"<[^>]+>", "", unlisted["facts"])
     assert tc.NOTHING_LISTED["summary"] in facts and "on the server" in facts
     assert 'data-shep-go="datasets"' in unlisted["facts"] and "choose" not in facts.lower()
+    assert "data-for" not in unlisted["facts"]
     untrainable = _view(ws={"row": {"name": "scratch_ws", "trainable": False,
                                     "not_trainable": "x", "manifest": "absent"}})
     assert untrainable["start"] is False and untrainable["phrase"] == ""
@@ -763,10 +770,12 @@ def test_first_use_says_the_cause_once_in_the_bar_and_start_points_to_it(monkeyp
     pointer to a reason that may have scrolled away. Now the facts slot under
     Dataset holds the one notice (the workspaces folder's, the GPU lock's
     merged into its Details: it follows from the folder), with the page's
-    consequence and its next step as a link; it names Start and Continue…
-    (``data-for``: their ``aria-describedby`` points at it), so nothing beside
-    them repeats it; and the run view says what will appear, never the cause
-    or a pointer. The notice is chosen by the readers' ``unset`` flags
+    consequence and its next step as a link; and the run view says what will
+    appear, never the cause or a pointer. Checkpoint A's question 1, the
+    owner's (b) of 2026-12-09 (LR1's A6): the notice named Start and Continue…
+    from before them in the bar (R-WHY's same-bar rule), which is not next to
+    them; their reason is now the notice's phrase after them, once for both,
+    naming both and keyed to the notice drawn. The notice is chosen by the readers' ``unset`` flags
     (`workspaces.setting_notice`, `lock_notice`), never by their words. A
     read-only request sees the same notice (it names no server path), and
     D8's phrase beside the actions: two causes, two statements."""
@@ -786,15 +795,19 @@ def test_first_use_says_the_cause_once_in_the_bar_and_start_points_to_it(monkeyp
     facts = view["facts"]
     assert facts.count('data-notice="workspaces_root"') == 1
     assert 'data-notice-also="gpu_lock"' in facts
-    assert f'data-for="{tc.RUN_BAR_ACTIONS}"' in facts
+    assert "data-for" not in facts
     words = re.sub(r"<[^>]+>", "", facts)
     assert words.count("No workspaces folder is set.") == 1 and tc.NEEDS_FOLDER in words
     assert 'data-shep-go="settings"' in facts and "Details ›" in facts
-    # Nothing beside Start says the cause: no phrase, no reason line, and the one-line form
-    # is not taken (a message never shares a line with fields).
-    assert view["phrase"] == "" and view["one_line"] is False
+    # After Start and Continue…, grouped with them: the notice's phrase, once, naming both and
+    # keyed to the notice drawn (activated, it brings the notice into view with the focus on its
+    # link), never the notice's words again; the one-line form is not taken.
+    assert view["one_line"] is False
     short = r.REASON_PHRASES["workspaces_root"]
-    assert short not in view["phrase"]
+    assert view["phrase"].count(f">{short}<") == 1
+    assert f'data-for="{tc.RUN_BAR_ACTIONS}"' in view["phrase"]
+    assert 'data-why-notice="gpu_lock workspaces_root"' in view["phrase"]
+    assert "No workspaces folder is set." not in view["phrase"]
     for whole in (WORKSPACES_ROOT_NOT_SET, GPU_LOCK_NOT_CONFIGURED):
         assert whole not in facts and r.e(whole) not in facts
     # The run view says what will appear: neither the cause's words nor a pointer to them.
@@ -4181,8 +4194,8 @@ def test_the_run_bar_is_inputs_and_actions_over_facts_and_state_at_the_owner_win
     RB-WRAP-1, the review of LR3a); the facts start on the
     bar's edge, under Dataset; at first use the cause is the one notice in
     the facts slot (the GPU lock's merged into it), its "Details ›" in its
-    lead's last line box, Start described by it and nothing beside the
-    actions; every group holds its controls on one line, every control
+    lead's last line box, and Start described by its phrase after the actions
+    (checkpoint A's answers, 2026-12-09); every group holds its controls on one line, every control
     inside the bar's padding and the first thing at its centre; every part of
     the facts (each text line and button) inside the slot's box; no long text
     of the bar beside a control but the identity, the phrase and the state;
@@ -4249,7 +4262,9 @@ def test_the_run_bar_is_inputs_and_actions_over_facts_and_state_at_the_owner_win
             details = drawn["details"]
             assert details and min(last[3], details[3]) - max(last[1], details[1]) \
                 > 0.5 * (details[3] - details[1]) and details[0] >= last[0], where
-            assert drawn["why"] is None, where                  # nothing beside the actions
+            # After the actions, once for both, the notice's phrase (checkpoint A's question 1, the
+            # owner's (b) of 2026-12-09: the notice before them in the bar was not next to them).
+            assert drawn["why"] and "Needs a workspaces folder" in drawn["why"], where
             assert "shep-why-shep-train-start" in (drawn["startBy"] or ""), where
         else:
             assert drawn["why"] is None and drawn["notices"] == [], where

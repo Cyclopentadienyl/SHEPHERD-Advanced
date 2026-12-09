@@ -128,8 +128,8 @@ with Codex, O1).
 - Every empty region says what will appear and the next step in 1–2 sentences, own words per cause, at most one action
   (skill §9); never blank. First use: each cause once per screen through the one notice, where it empties a region, its
   GUI path as the link ("Choose one in Settings › Data locations."); elsewhere on that screen each control it dims has
-  the notice's phrase ("Needs a workspaces folder", `renderers.reason_phrase`), or nothing where the notice stands in
-  the same bar and names them; a dimmed control's own cause is one line led by the need ("Choose a dataset to start.",
+  the notice's phrase ("Needs a workspaces folder", `renderers.reason_phrase`) after it, the notice in the same bar
+  included (the owner's (b) of 2026-12-09); a dimmed control's own cause is one line led by the need ("Choose a dataset to start.",
   `renderers.need_words`), never "disabled" (skill §9); no env vars, file names or defaults.
 
 ## 11. Help bubbles (ⓘ)
@@ -178,8 +178,9 @@ Dataset and Run name, in the notice's form: "○ No workspaces folder is set. Tr
 Settings › Data locations" with `Details ›` closing the line. Its Details holds the folder's rows and, merged, the GPU
 lock's ("GPU lock: `.shepherd-gpu.lock` in the workspaces folder", "Taken by: every process that uses the folder",
 "GPU jobs: refused while it is unset, never run without the lock"), then one Ref line (`SHEPHERD_WORKSPACES_ROOT` ·
-deployment guide §4.11). Beside Start, nothing: the notice is in the same bar and names Start and Continue…, so it is
-their description. On Fine-tune the notice stands at the top of the form, away from Start, so Start has the phrase
+deployment guide §4.11). After Start and Continue…, once for both, the phrase "Needs a workspaces folder", which brings
+the notice into view with the focus on its link (2026-12-09: the notice before them in the bar was not next to them,
+the owner's (b)). On Fine-tune the notice stands at the top of the form, away from Start, so Start has the phrase
 "Needs a workspaces folder", which brings the notice into view with the focus on its link.
 
 ## 13. Do not

@@ -951,7 +951,7 @@ def records_block_html(views: Sequence[Mapping[str, Any]], contest: Mapping[str,
             parts.append('<p class="shep-mp-p">Dataset of every record below: '
                          f'{r.dataset_origin_html(next(iter(origins)))}.</p>')
         for mode, group in _by_mode(views):
-            # The label and its caveat on the page (`renderers.mode_head_html`).
+            # The label, its must-know sentence and its ⓘ (`renderers.mode_head_html`).
             parts.append(f'<p class="shep-mp-p">{r.mode_head_html(mode, ".")}</p>')
             for view in group:
                 key = view.get("key")
@@ -1945,6 +1945,9 @@ def create_models_page(ctx: Any) -> None:
 
     ctx.help.topics(PAGE_HELP)
     ctx.help.topics(rs.SEGMENT_HELP)
+    # A measurement's explanation, behind the ⓘ after its must-know sentence (Recorded results,
+    # Results: `renderers.mode_head_html`).
+    ctx.help.topics(r.MODE_HELP_TOPICS)
     data_state = gr.State({"readonly": False, "listing_key": None, "versions": [], "ledgers": {},
                            "contest": {}, "usage": {}})
     #: True from "Reload with …" until the page reads its data after that Load.
@@ -2019,8 +2022,7 @@ def create_models_page(ctx: Any) -> None:
     with gr.Row(elem_classes=["shep-page", "shep-models"], equal_height=False):
         # The details' "Saved files" pick through the list's one selection.
         handle = ctx.create_model_list("research", head=head, tools=tools, foot=foot, body=body,
-                                       picks=lambda: [parts["detail_top"]], aside=aside,
-                                       also_described=(me.EXPORT_ID,))
+                                       picks=lambda: [parts["detail_top"]], aside=aside)
 
     control_inputs = [parts["order"], parts["task"]]
     page_outputs = [data_state, handle.view, parts["task"], parts["order"], parts["options"],

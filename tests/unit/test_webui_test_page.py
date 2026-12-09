@@ -3303,7 +3303,9 @@ def test_the_r10_help_sits_beside_the_r10_lines(site):
     label = html[html.index('class="shep-rec-label"'):]
     label = label[:label.index("</div>")]
     help_label = f"Help: {renderers.R10_TITLE}"
-    assert help_label not in label and "data-help" not in label
+    # The label's one ⓘ is its measurement's explanation (checkpoint A's answers, 2026-12-09).
+    assert help_label not in label and re.findall(r'data-help="([^"]+)"', label) == [
+        renderers.MODE_HELP["disease"]]
     r10 = html[html.index(f">{renderers.R10_TITLE}"):]
     assert r10.index(help_label) < r10.index('class="shep-v') < r10.index(
         '<table class="shep-r10"')
@@ -4294,12 +4296,13 @@ def test_a_task_record_shows_its_own_tiles_coverage_and_figures(mode):
     shown = {f"k={name[len('pooled_top'):]} " for name in tiles if name.startswith("pooled_top")}
     assert shown and not any(k in pooled for k in shown)
     assert all(f"k={k} " in pooled for k in (1, 3, 10) if f"k={k} " not in shown)
-    # The governed note in its own words, on the page under the result's label (a caveat, the
-    # skill's §9a), and no help text (LR3b finish, RV-M1).
+    # The governed note's must-know sentence on the page under the result's label, its
+    # explanation behind the ⓘ after it, every word kept (checkpoint A's answers, 2026-12-09).
     label = raw[raw.index('class="shep-rec-label"'):]
-    assert mode_note(mode) in html_lib.unescape(label[:label.index("</div>")])
-    assert "data-help" not in label[:label.index("</div>")]
-    assert f"test-mode-{mode}" not in tp.TOPIC_HELP
+    lead, rest = renderers.first_sentence(mode_note(mode))
+    assert lead in html_lib.unescape(label[:label.index("</div>")])
+    assert f'data-help="{renderers.MODE_HELP[mode]}"' in label[:label.index("</div>")]
+    assert " ".join(tp.TOPIC_HELP[renderers.MODE_HELP[mode]][1].split()) == rest
     assert HOSTILE not in raw and html_lib.escape(HOSTILE, quote=False) in raw
 
 
@@ -4537,7 +4540,9 @@ def test_a_kg_link_prediction_result_has_its_measurement_note():
     raw = tp._record_html(_kind_record("kg_edges"), {}, {})
     label = raw[raw.index('class="shep-rec-label"'):]
     label = label[:label.index("</div>")]
-    assert KG_LINK_PREDICTION_NOTE in html_lib.unescape(label) and "data-help" not in label
+    lead, rest = renderers.first_sentence(KG_LINK_PREDICTION_NOTE)
+    assert lead in html_lib.unescape(label) and rest not in html_lib.unescape(label)
+    assert f'data-help="{renderers.MODE_HELP["kg_link_prediction"]}"' in label
     assert mode_label("kg_link_prediction") in _result_text(raw)
     assert "shep-rec-tile-l" not in raw
 

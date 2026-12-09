@@ -310,9 +310,10 @@ FIELD_HELP = {
         "It deletes no report and changes nothing.",
     ),
 }
-#: Help a rendered ⓘ names. A described measurement's note is no help text: it is
-#: the result's caveat, drawn under its label (`renderers.mode_head_html`).
+#: Help a rendered ⓘ names; a described measurement's explanation among them (its must-know
+#: sentence the result's page text under its label, `renderers.mode_head_html`).
 TOPIC_HELP = {
+    **r.MODE_HELP_TOPICS,
     "test-batch": (
         "Batch size",
         "Cases scored at once, fixed by the job runner.\n"

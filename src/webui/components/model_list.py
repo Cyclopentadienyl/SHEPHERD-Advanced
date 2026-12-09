@@ -2089,7 +2089,7 @@ CHOOSE_A_MODEL = r.need_words("choose a model in the list first")
 
 def load_reason_html(item: Optional[Mapping[str, Any]],
                      listing: Optional[Mapping[str, Any]] = None, *,
-                     control: Optional[str] = None, also: Sequence[str] = ()) -> str:
+                     control: Optional[str] = None) -> str:
     """Beside the Load button, why it is off: for a listing D8 refused, its
     reason with the lock and its phrase (`chips.operator_only`, the skill's
     §3); on a server with no usable GPU (the listing's ``no_gpu``, the
@@ -2102,16 +2102,15 @@ def load_reason_html(item: Optional[Mapping[str, Any]],
     `renderers.unreadable_words`); nothing otherwise. Every dimmed Load says
     why, in the shared form. `control`: the element id of the Load it
     explains, the instance's own (`create_model_list`): a phrase names it
-    (R-WHY's ``data-for``), so the dimmed Load is described by its phrase;
-    `also`, a page's controls D8 dims with it (Models' Export with its
-    workspace…, `docs/working/packages/SPEC.md` E.7), which the D8 phrase
-    names too: one line for the cause they share."""
+    (R-WHY's ``data-for``), so the dimmed Load is described by its phrase. A
+    page's own control D8 dims too (Models' Export with its workspace…, SPEC
+    E.7) has its own phrase after it, never Load's from before it (checkpoint
+    A's question 1, the owner's (b) of 2026-12-09)."""
     if (listing or {}).get("refused"):
         from src.webui.components.chips import LOCK
 
-        named = " ".join((control, *also)) if control else None
         return (f'<div class="shep-reason shep-reason-grey">{LOCK} '
-                f'{refused_line(listing or {}, control=named)}</div>')
+                f'{refused_line(listing or {}, control=control)}</div>')
     if (listing or {}).get("no_gpu"):
         # No choice would enable it (BACKLOG 84): the cause's phrase, whose bubble says why.
         return r.phrase_line("no_gpu", control=control)
@@ -2202,7 +2201,7 @@ class ListDrawing(NamedTuple):
 def list_drawing(listing: Mapping[str, Any], key: Any, preset: Preset, *,
                  show_older: Any = False, view: Any = None, search: Any = "",
                  fold: Any = None, said: Any = None,
-                 load_id: Optional[str] = None, also: Sequence[str] = ()) -> ListDrawing:
+                 load_id: Optional[str] = None) -> ListDrawing:
     """**Everything the list shows, from one state** (G07; the review of
     00258f4, SL-R1): the rows, the count, and what describes the selection
     (the facts, Load, its reason, the note), all from the same listing,
@@ -2215,16 +2214,14 @@ def list_drawing(listing: Mapping[str, Any], key: Any, preset: Preset, *,
     the selection drawn is the one it was said for, else the selection's own
     (`load_reason_html`); a search, a fold or "Show older runs" keeps them
     (the review of 5171661). `load_id`: the element id of this instance's
-    Load, which its reason's phrase names (R-WHY); `also`, the page's
-    controls that share Load's D8 cause, which that phrase names too."""
+    Load, which its reason's phrase names (R-WHY)."""
     view = view_for_listing(view, listing, listing)
     fold = fold if isinstance(fold, Mapping) else {}
     item = find_item(listing, key)
     key = key if item is not None else None
     older, search = bool(show_older), search or ""
     reason = (str(said.get("html") or "") if isinstance(said, Mapping)
-              and said.get("key") == key else load_reason_html(item, listing, control=load_id,
-                                                                  also=also))
+              and said.get("key") == key else load_reason_html(item, listing, control=load_id))
     return ListDrawing(
         list_html(listing, key, preset, show_older=older, view=view, search=search, fold=fold),
         count_line(listing, preset, older, view, search=search, fold=fold),
@@ -3840,7 +3837,7 @@ def create_model_list(ctx: Any, preset: str = "clinical", *, elem_id: Optional[s
                       picks: Optional[Callable[[], Sequence[Any]]] = None,
                       view: Optional[Mapping[str, Any]] = None,
                       aside: Optional[Callable[[], Any]] = None,
-                      also_described: Sequence[str] = ()) -> ModelList:
+                      ) -> ModelList:
     """Build the shared list in the current layout context and wire its events.
 
     `ctx` is the page context (`src.webui.shell.PageContext`): its chips are
@@ -3880,10 +3877,7 @@ def create_model_list(ctx: Any, preset: str = "clinical", *, elem_id: Optional[s
     serve, and none while the server cannot load, `list_drawing`). `aside`,
     when given, is called inside a hidden column after the confirmation
     (``<elem_id>-aside``, ``shep-model-aside``), which a page shows in the
-    foot's place (Models' export, `docs/working/packages/SPEC.md` E.7);
-    `also_described`, the element ids of the page's controls that share Load's
-    causes (no model chosen, D8): Load's reason names them too (its phrase's
-    ``data-for``), so one line says why both are dimmed."""
+    foot's place (Models' export, `docs/working/packages/SPEC.md` E.7)."""
     chosen = PRESETS[preset]
     elem_id = elem_id or f"shep-models-{preset}"
     # What Load's "No usable GPU here" opens (R-WHY's ``no_gpu``, BACKLOG 84).
@@ -4252,7 +4246,7 @@ def create_model_list(ctx: Any, preset: str = "clinical", *, elem_id: Optional[s
         try:
             drawing = list_drawing(data, key, chosen, show_older=older, view=current_view,
                                    search=query, fold=session.folds(fold_state), said=said_now,
-                                   load_id=load.elem_id, also=tuple(also_described))
+                                   load_id=load.elem_id)
         except Exception:  # noqa: BLE001 - the next change draws the list again
             logger.exception("The model list could not be drawn")
             return (gr.update(),) * 6

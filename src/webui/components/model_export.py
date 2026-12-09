@@ -156,16 +156,17 @@ def foot_state(listing: Mapping[str, Any], item: Optional[Mapping[str, Any]], *,
                allowed: bool, slot: Optional[Mapping[str, Any]], place: str
                ) -> Tuple[Dict[str, Any], str]:
     """**Export with its workspace…, as the gated button's fields, and its line**
-    (E.7): locked while D8 refuses (Load's line names both, so its own says
-    nothing); dimmed with nothing of its own while no model is chosen (Load's line
-    again); else dimmed by its own first cause: a record that cannot be read here,
+    (E.7): locked while D8 refuses, with D8's phrase after it, its own (Load's
+    is before it: checkpoint A's question 1, the owner's (b) of 2026-12-09, a
+    phrase from elsewhere in the bar is not next to it); dimmed with nothing of
+    its own while no model is chosen (Load's line again); else dimmed by its own first cause: a record that cannot be read here,
     another dataset than the workspace's, its run being trained now, the transfer
     folder's phrase (not set, or set and not usable: its notice's, keyed to the button;
     a drive only unplugged dims nothing, `package_panel.transfer_notice`), a data job
     holding the slot (with "Show it ›" while that is a package
     export the aside does not show); usable otherwise. A base can be exported."""
     if listing.get("refused") or not allowed:
-        return gated(pp.EXPORT_MODEL, False), ""
+        return gated(pp.EXPORT_MODEL, False), r.phrase_line("d8", control=EXPORT_ID, lock=True)
     if item is None:
         return gated(pp.EXPORT_MODEL, True, interactive=False), ""
     cause = None
