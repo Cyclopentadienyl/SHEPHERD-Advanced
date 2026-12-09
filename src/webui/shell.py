@@ -1506,7 +1506,7 @@ _SHELL_JS = r"""
           var s = getComputedStyle(k);
           if (!drawn(k) || s.position === 'absolute' || s.position === 'fixed') { continue; }
           kids += 1;
-          // A region's foot given way to a lone title (`recut`, CUT) is not counted: the measure
+          // A region's foot given way by the cut (`recut`, CUT) is not counted: the measure
           // never depends on the state the cue pass sets.
           need += px(s.marginTop) + px(s.marginBottom) - (parseFloat(k.getAttribute('data-shep-more-cut')) || 0)
             + (k === room ? 0 : k.getBoundingClientRect().height);
@@ -1644,27 +1644,22 @@ _SHELL_JS = r"""
     var r = el.getBoundingClientRect(), top = r.top + el.clientTop, edge = top + el.clientHeight;
     return el.scrollTop <= 1 ? fadeAt(el, top, edge) : fadeLength(el, top, edge);
   }
-  // **A region never ends at a lone title** (R-CUE, the owner's D4 of 2026-11-24: "never show
-  // only a section title with every control under the edge"; the L8 close: Fine-tune's form
-  // ended at its Device and Run name labels, Settings' Data locations at its Import folder
-  // heading, each faded over its title with every control under the edge). Where the region's
-  // last line in view is a heading or a field's label (HEADS) and every control it heads (a
-  // field's own, a heading's up to the next heading) lies under the edge, the region ends in the
-  // gap above that title instead: its foot gives way by CUT px (a bottom margin, so a footer
-  // after it stays where it was), the title goes under the edge with its controls, and the cue
-  // (`fadeOf`) is drawn over the lines above it or, in a gap, as the edge cue. Never a fade over
-  // the title, and never more than half the region. It is measured with the region read whole
-  // at its top (its content never moves with the region's height), so the cut never depends on
-  // the state it sets. The cut is the region's top state only: scrolled down, the region gives
-  // the room back (`cue`, H01), and back at its top the cut is measured again.
+  // **A title may stand alone at a region's edge** (checkpoint A's question 10, the owner's answer
+  // (b) of 2026-12-09, withdrawing D4 of 2026-11-24 for titles: "a region runs to its foot and the
+  // fade says more lies below; no large blank is kept so that every title shows whole"). Until
+  // then a region whose last line in view was a heading or a field's label, every control it
+  // headed under the edge, ended in the gap above that title (`loneTitle`, deleted): at the top
+  // state the room it gave up was blank (41 px over Runtime settings' "Memory allocator" at
+  // 1280 x 720). Now a heading may stand under the fade, and a field's label, which the fade never
+  // covers (`covered`), over the edge cue. What the cut still sends under the edge whole is what
+  // the cue may not cover or cut: a control, a field's own words, a control parted from its words,
+  // a sliver of a line, a box starting in the gap the edge falls in (`cutOf`).
   var CUT = 'data-shep-more-cut';
-  var HEADS = 'h1, h2, h3, h4, h5, h6, [role=heading], legend, [data-testid="block-info"]';
   var LABEL = '[data-testid="block-info"]';
   // A field's own words (`covered`): its label and its note (Gradio's ``info=`` line).
   var OWN_WORDS = LABEL + ', .info-text';
   var CONTROLS = 'button, input:not([type=hidden]), textarea, select, a[href], [role=button], '
     + '[role=tab], [role=radio], [role=checkbox], [role=switch], summary';
-  var NOT_OWN = '.shep-i, .shep-copy, .shep-help, button.shep-why';
   var UNSAID = 'script, style, noscript, .sr-only, .shep-vh, [hidden], #shep-help-texts, '
     + '#shep-help-bubble, ul.option-list';
   // `p` is drawn in `el`'s own scroll, no region between them scrolling it.
@@ -1705,59 +1700,6 @@ _SHELL_JS = r"""
       if (line.top < edge - Math.max(1, line.height / 2)) { take(line, f); }
     }
     return low;
-  }
-  // The top of the title `el` would end at alone over `edge` (its last line in view a heading
-  // or a field's label, every control it heads under the edge, or for a heading over no control
-  // every line of words it heads); null where it ends otherwise.
-  function loneTitle(el, top, edge) {
-    var low = lowestLine(el, top, edge), head = low && low.el.closest(HEADS);
-    if (!head || !el.contains(head)) { return null; }
-    var field = head.matches(LABEL) ? head.closest('.block') : null, own = [];
-    function counts(c) { return !c.matches(NOT_OWN) && !c.closest(UNSAID) && seenEl(c); }
-    if (field) {
-      own = [].filter.call(field.querySelectorAll(CONTROLS), counts);
-    } else {
-      var all = el.querySelectorAll(CONTROLS + ', ' + HEADS), after = false;
-      for (var i = 0; i < all.length; i++) {
-        var x = all[i];
-        if (x === head) { after = true; continue; }
-        if (!after || head.contains(x)) { continue; }
-        if (x.matches(HEADS) && !x.matches(LABEL)) { break; }
-        if (x.matches(CONTROLS) && counts(x)) { own.push(x); }
-      }
-    }
-    // A heading over words alone (a facts group's rows: no control under it) heads its lines up
-    // to the next heading, and is alone when none of them shows (DR-12, LR4d: the Load drawer's
-    // facts ended at their "Data" title, faded at the edge, every row it heads under it).
-    if (!own.length) {
-      return !field && headsWords(el, head, edge) ? Math.min(head.getBoundingClientRect().top, low.r.top) : null;
-    }
-    for (var k = 0; k < own.length; k++) {
-      var q = lineOf(own[k]);
-      if (q.top < edge - Math.max(1, q.height / 2)) { return null; }
-    }
-    return Math.min(head.getBoundingClientRect().top, low.r.top);
-  }
-  // Whether the heading `head` heads words in `el` (a text line after it, up to the next heading
-  // that is no field's label) and none of them shows above `edge` (`shows`).
-  function headsWords(el, head, edge) {
-    var walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT), range = document.createRange();
-    var any = false;
-    for (var n = walker.nextNode(); n; n = walker.nextNode()) {
-      var p = n.parentElement;
-      if (!p || !n.data.trim() || head.contains(p) || p.closest(UNSAID) || !seenEl(p)
-          || !(head.compareDocumentPosition(n) & Node.DOCUMENT_POSITION_FOLLOWING)) { continue; }
-      var h = p.closest(HEADS);
-      if (h && !h.matches(LABEL)) { break; }
-      range.selectNodeContents(n);
-      var rs = range.getClientRects();
-      for (var i = 0; i < rs.length; i++) {
-        if (rs[i].width < 1 || rs[i].height < 1) { continue; }
-        if (shows(rs[i], edge)) { return false; }
-        any = true;
-      }
-    }
-    return any;
   }
   // What of a control must show for it to be seen (the L8 close, CK8-2: Diagnosis' Top-K box
   // showed its top border, 12 px, under the fade, its value and its label under the edge, and
@@ -1903,22 +1845,16 @@ _SHELL_JS = r"""
     }
     return high;
   }
-  // How far `el`'s foot gives way (px) for it to end in the gap above a lone title, or above a
-  // field's box that starts in the gap its edge falls in, read whole (its current cut added
-  // back): 0 for none.
-  // **One edge that holds both rules at once** (UI-SW-ER2, the external review of ffb1483): a
-  // box that starts in the gap goes under the edge whole, and that can leave the title over it
-  // alone, where the title rule was asked only before the box moved (Diagnosis at first use at
-  // 1280 x 720, the environment warning on two lines: Patient ID's input, 25 of its 43 px above
-  // the edge, went under it and left "Patient ID (optional)" over it with its one control under
-  // the edge). So the two rules are asked in turn until neither moves the edge, a title and the
-  // field it labels going under together. Each step only raises the edge (to a lone title's top,
-  // or to a box's top under the last line shown), so the steps end where neither rule moves it,
-  // or past half the region, where no cut is given; CUT_STEPS bounds them (a box, its label, the
-  // section heading over it, that heading's box: four, and the step that finds nothing to move;
-  // since LR2d a line cut without showing and a control parted from its words are asked too, each
-  // a step of its own before the box over them), and a cut that would need more is not given
-  // either.
+  // How far `el`'s foot gives way (px) for it to end above what its edge may not cut (a sliver of
+  // a line, a control parted from its words, a box that starts in the gap its edge falls in and,
+  // where the fade is refused, a control or a field's own words the edge cuts), read whole (its
+  // current cut added back): 0 for none.
+  // **One edge that holds every rule at once** (UI-SW-ER2, the external review of ffb1483): a
+  // box sent under the edge can leave another line or box over the new edge cut, so the rules are
+  // asked in turn until none moves the edge. Each step only raises the edge, so the steps end
+  // where none moves it, or past half the region, where no cut is given; CUT_STEPS bounds them,
+  // and a cut that would need more is not given either. A title left alone over the new edge
+  // stays there (checkpoint A's question 10, (b): the lone-title step is gone).
   var CUT_STEPS = 12;
   function cutOf(el) {
     var s = getComputedStyle(el), had = parseFloat(el.getAttribute(CUT)) || 0;
@@ -1934,11 +1870,9 @@ _SHELL_JS = r"""
     // `every`), at each step.
     var fade = fadeAt(el, top, edge), refused = !fade && fadeLength(el, top, edge) > 0;
     for (var i = 0; i < CUT_STEPS; i++) {
-      // A title under a title (a section's heading, then its label) goes one at a time; then a
-      // line the edge would cut without showing (`sliverTop`), and a control whose tied words
+      // A line the edge would cut without showing (`sliverTop`), and a control whose tied words
       // would be under the edge (`unitTop`), each going under it whole (LR2d).
-      var head = loneTitle(el, top, at);
-      if (head === null) { head = sliverTop(el, top, at, refused); }
+      var head = sliverTop(el, top, at, refused);
       if (head === null) { head = unitTop(el, top, at); }
       var next = head === null ? at : head;
       // A field's box, or a control's, that starts in the gap the edge falls in (under every
@@ -1980,7 +1914,7 @@ _SHELL_JS = r"""
   // the least band that held it). The cue is the region's own: its fade over its last line, or the
   // edge cue at its foot, both drawn inside the region's box (`style.py`), so nothing of the cue
   // lies outside the region, over its neighbours or in the room a cut gives up. That room is a
-  // cut rule's alone (a lone title, a line or a box the edge would cut, a control parted from its
+  // cut rule's alone (a line or a box the edge would cut, a control parted from its
   // words), never widened for a mark, and its ground is the box it lies in. The region's own
   // scrollbar is never hidden by the shared style; where it shows, it is the system's, and its
   // being set proves nothing about whether a reader sees it (systems may hide it at rest).
@@ -2000,7 +1934,7 @@ _SHELL_JS = r"""
     var more = scrolls(s.overflowY) && el.scrollHeight - el.scrollTop - el.clientHeight > 1;
     var side = scrolls(s.overflowX) && el.scrollWidth - el.scrollLeft - el.clientWidth > 1;
     var left = scrolls(s.overflowX) && el.scrollWidth > el.clientWidth + 1 && el.scrollLeft > 1;
-    // A foot given way to a lone title (CUT) ends in a gap: its cue is the edge cue.
+    // A foot given way by a cut (CUT) ends in a gap: its cue is the edge cue.
     var length = more && !el.hasAttribute(CUT) ? fadeOf(el) : 0, fade = length ? length + 'px' : '';
     if (el.style.getPropertyValue(FADE_VAR) !== fade) {
       if (fade) { el.style.setProperty(FADE_VAR, fade); } else { el.style.removeProperty(FADE_VAR); }

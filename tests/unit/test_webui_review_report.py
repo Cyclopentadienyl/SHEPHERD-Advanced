@@ -45,9 +45,12 @@ _GATE = {"narrow-box", "overlap", "clipped", "empty-region", "help-on-page", "po
          "reflow-keeps", "focus-sticky",
          # The review of LR1: Tab reaching every enabled control; at the reflow's width, anything but
          # a table or a picture scrolled sideways (WCAG 1.4.10).
-         "tab-reach", "reflow-2d", "left-open"}
+         "tab-reach", "reflow-2d", "left-open",
+         # Checkpoint A's question 10, (b), 2026-12-09: the fade at a region's top state over a
+         # control or a field's own words (it replaces the visual edge-heading, D4 withdrawn).
+         "fade-cover"}
 _VISUAL = {"beside", "orphan", "centred", "split-group", "edge", "wrap-end", "row-top",
-           "row-control-top", "row-height", "tab-lines", "edge-heading", "notice-repeat",
+           "row-control-top", "row-height", "tab-lines", "notice-repeat",
            "reason-repeat", "sep-end", "fingerprint-repeat",
            # LR1c: disabled-reason's reading by place, and the page tests' pinned shapes.
            "reason-place", "shape-pin",

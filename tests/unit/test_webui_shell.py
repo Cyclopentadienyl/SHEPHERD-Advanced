@@ -4342,6 +4342,16 @@ const ENGINE = require('playwright')[process.env.SHEP_WALK_BROWSER || 'chromium'
              cut: el.getAttribute('data-shep-more-cut'), ft: ft.top, bottom: r.bottom, scrollTop: el.scrollTop,
              titlesUnder: titles.every((t) => t.getBoundingClientRect().top >= edge - 0.5),
              titleAbove: titles.some((t) => t.getBoundingClientRect().top < edge - 0.5),
+             // The fade's reach over the edge, and what of a control or a field's label lies in it.
+             fade: parseFloat(el.style.getPropertyValue('--shep-more-fade')) || 0,
+             inFade: [...el.querySelectorAll('button, input, [data-testid="block-info"]')].filter((c) => {
+               const q = c.getBoundingClientRect(), f = parseFloat(el.style.getPropertyValue('--shep-more-fade')) || 0;
+               return s.maskImage !== 'none' && f > 0 && q.bottom > edge - f + 0.5 && q.top < edge - 0.5; }).length,
+             // A control the edge cuts, and a ground across the edge (it would hide the edge cue).
+             boxesUnder: [...el.querySelectorAll('input, button')].filter((b) => { const q = b.getBoundingClientRect();
+               return q.top < edge - 0.5 && q.bottom > edge + 0.5; }).length,
+             grounds: [...el.querySelectorAll('*')].filter((b) => { const q = b.getBoundingClientRect();
+               return q.top < edge - 0.5 && q.bottom > edge + 0.5 && !/rgba\(0, 0, 0, 0\)|transparent/.test(getComputedStyle(b).backgroundColor); }).length,
              lineAbove: before.getBoundingClientRect().bottom <= edge + 0.5,
              footDocked: Math.abs(ft.bottom - panel.bottom) <= 1 };
   }, id);
@@ -4358,44 +4368,38 @@ const ENGINE = require('playwright')[process.env.SHEP_WALK_BROWSER || 'chromium'
     out[id].back = await read(id);
   }
   await page.addScriptTag({ content: look });
-  out.layout = await page.evaluate(() => { const l = window.__shepLook.check().layout; return { edgeHead: l.edgeHead, cue: l.cue }; });
+  out.layout = await page.evaluate(() => { const l = window.__shepLook.check().layout; return { fadeCover: l.fadeCover, cue: l.cue }; });
   out.textHead = await page.evaluate(() => { const el = document.getElementById('lt-text'), r = el.getBoundingClientRect();
     const edge = r.top + el.clientTop + el.clientHeight, h = el.querySelector('h3').getBoundingClientRect();
     const next = el.querySelector('h3').nextElementSibling.getBoundingClientRect();
+    const ft = document.getElementById('lt-text-ft').getBoundingClientRect();
     return { more: el.hasAttribute('data-shep-more'), headInView: h.top < edge - h.height / 2,
-             lastInView: next.top > edge - next.height / 2, cut: el.getAttribute('data-shep-more-cut') }; });
+             lastInView: next.top > edge - next.height / 2, cut: el.getAttribute('data-shep-more-cut'),
+             mask: getComputedStyle(el).maskImage !== 'none', toFoot: Math.abs(r.bottom - ft.top) <= 0.5 }; });
   console.log(JSON.stringify(out));
   await browser.close();
 })().catch((e) => { console.error(e); process.exit(1); });
 """
 
 
-def test_a_region_ends_in_the_gap_above_a_title_whose_controls_are_all_under_its_edge(tmp_path):
-    """**R-CUE: a region never ends at a lone title** (the owner's D4 of 2026-11-24: "never show
-    only a section title with every control under the edge"; the L8 close's suite: E1 found
-    Fine-tune's form ending at its Device and Run name labels at 1366 x 768 and 1280 x 720, and
-    Settings' Data locations at its Import folder heading at 1280 x 720, each title faded with
-    its controls under the edge). The shell's cue pass ends such a region in the gap above the
-    title: the title (and a field's box) lies under the edge with its controls, the line before
-    it stays in view, the region draws the edge cue (no fade over the gap), the footer under it
-    stays at its panel's foot, and the walk's ``edge-heading`` and ``scroll-cue`` rules find
-    nothing. A heading whose only control is a field under it goes under the edge with that
-    field's label. A heading whose field shows only its box's top 12 px over the edge (under half
-    its value line) is a lone title too (the L8 close, CK8-2: Diagnosis' Options over Top-K at
-    1280 x 720). Where the edge falls in a gap 22 px under the last line, a fade would only graze
-    that line's foot: the region draws the edge cue, and a field's box that starts in that gap goes
-    under the edge whole, its ground no longer over the cue (``lt-gapbox``; LOOK5 of the L8 sweep,
-    L8-4: Test's Run region at 1280 x 720 ended 22 px under "Register when the run ends", a fade
-    over the blank, its Deterministic box 12 px over the edge). The cut is the region's top state
-    (H01, the owner's direction of 2026-11-28): scrolled, the region gives it back, taller by
-    exactly its cut, its footer where it was, and back at its top the cut and its height return
-    (at ``dc94cf2`` a scrolled region kept its cut). A region of its own fixed height (its height
-    is not its column's to give) is left as it is. **Both rules at the one edge** (UI-SW-ER2, the external review of ffb1483): where a
-    field's empty input shows more than half its box over an edge that falls in the gap under
-    its label, the box goes under the edge whole, and its label with it, and a heading over that
-    label too (``lt-boxlabel``, ``lt-boxhead``; Diagnosis' Patient ID at first use at 1280 x 720
-    had its label left alone over its moved input; both fail on c78b9fd). Measured in a browser
-    on a page of its own (Node and Playwright, skipped without)."""
+def test_a_lone_title_may_stand_at_a_regions_edge_and_the_region_runs_to_its_foot(tmp_path):
+    """**A title may stand alone at a region's edge** (checkpoint A's question 10, the owner's answer
+    (b) of 2026-12-09, withdrawing D4 of 2026-11-24 for titles: "a region runs to its foot and the
+    fade says more lies below; no large blank is kept so that every title shows whole"; LR-S2 §3:
+    the cue still covers no control, label, note or the focus). Where a region's last line in view
+    is a title with every control it heads under the edge (a field's label, ``lt-label``; a heading
+    over two buttons, ``lt-head``; a heading and a field's label, ``lt-nested``; a heading over
+    words alone, ``lt-text``), the region keeps its whole height to its footer at its top state
+    (no cut: until 9106553 it ended in the gap above the title, a blank 20 to 44 px under its edge
+    cue), the title stands in view, its cue is drawn (the fade, or the edge cue), and no control and
+    no field's label lies in the fade. What the cue may not cover or cut still goes under the edge
+    whole, the cut given back on scroll (H01) and taken again at the top: a field whose value line
+    shows under half (``lt-boxtop``), a box that starts in the gap the edge falls in
+    (``lt-gapbox``), a field's empty input more than half above an edge in the gap under its label
+    (``lt-boxlabel``, ``lt-boxhead``: UI-SW-ER2's input, its label now left standing over the edge
+    cue). The walk finds no cue drawn over a control or a field's label (``fade-cover``) and no
+    region with more and no cue (``scroll-cue``). Measured in a browser on a page of its own (Node
+    and Playwright, skipped without)."""
     from src.webui.style import SHELL_CSS
     from tests.fixtures.browser import LOOK_JS, node_with_playwright, run_node
 
@@ -4406,11 +4410,22 @@ def test_a_region_ends_in_the_gap_above_a_title_whose_controls_are_all_under_its
     js_path.write_text(_page_shell_js(), encoding="utf-8")
     look_path.write_text(LOOK_JS, encoding="utf-8")
     seen = run_node(_LONE_TITLE_JS, tmp_path, str(css_path), str(js_path), str(look_path))
-    for region in ("lt-label", "lt-head", "lt-nested", "lt-boxtop", "lt-gapbox", "lt-boxlabel", "lt-boxhead"):
+    for region in ("lt-label", "lt-head", "lt-nested"):
         got = seen[region]
-        assert got["more"] and got["titlesUnder"] and got["lineAbove"], (region, got)
-        assert got["edgeCue"] and not got["mask"], (region, got)
-        assert got["footDocked"], (region, got)
+        # The region runs to its foot: no room given up, its footer under it, the title in view.
+        assert got["more"] and got["cut"] is None and got["margin"] == "0px", (region, got)
+        assert abs(got["bottom"] - got["ft"]) <= 0.5 and got["footDocked"], (region, got)
+        assert got["titleAbove"] and got["lineAbove"], (region, got)
+        # Its cue is drawn, and neither a control nor a field's label lies in its fade.
+        assert got["edgeCue"] or got["mask"], (region, got)
+        assert got["inFade"] == 0 and got["boxesUnder"] == 0, (region, got)
+        # No ground across the edge hides the edge cue (a field's box, its label over the edge).
+        assert not got["edgeCue"] or got["grounds"] == 0, (region, got)
+    for region in ("lt-boxtop", "lt-gapbox", "lt-boxlabel", "lt-boxhead"):
+        got = seen[region]
+        # The box goes under the edge whole (no box left cut by it), over the edge cue.
+        assert got["more"] and got["cut"] and got["boxesUnder"] == 0, (region, got)
+        assert got["edgeCue"] and not got["mask"] and got["footDocked"] and got["grounds"] == 0, (region, got)
         # Scrolled (H01): the cut given back, the region taller by exactly its cut and ending on its
         # footer, which has not moved; back at its top, the cut and the height it had.
         cut, scrolled, back = int(got["cut"]), got["scrolled"], got["back"]
@@ -4419,17 +4434,15 @@ def test_a_region_ends_in_the_gap_above_a_title_whose_controls_are_all_under_its
         assert scrolled["ft"] == got["ft"] and abs(scrolled["bottom"] - got["ft"]) <= 0.5, (region, got)
         assert back["scrollTop"] == 0 and back["cut"] == got["cut"], (region, got)
         assert back["height"] == got["height"] and back["ft"] == got["ft"], (region, got)
-        assert not [f for f in seen["layout"]["edgeHead"] + seen["layout"]["cue"] if f"#{region} " in f], seen["layout"]
-    # A heading over words alone, the region's last line in view, its panel's footer holding the
-    # only control after it (Evaluation data's preview at 1280 x 720, the Datasets round's A17
-    # walk): the footer's control is no part of what the heading heads (the rule read it as the
-    # heading's; fails on 3be32bf's rule), and the walk finds no lone title. Since LR4d (DR-12:
-    # the Load drawer's facts ended at their "Data" title, every row under the edge) a heading
-    # over words alone heads its lines: with every line it heads under the edge, the region ends
-    # in the gap above it, the heading going under the edge with its words.
+    # A field's label left by its input stands over the edge cue (UI-SW-ER2's case, (b)).
+    assert seen["lt-boxlabel"]["titleAbove"] and seen["lt-boxhead"]["titleAbove"], seen
+    for region in ("lt-label", "lt-head", "lt-nested", "lt-boxtop", "lt-gapbox", "lt-boxlabel", "lt-boxhead"):
+        assert not [f for f in seen["layout"]["fadeCover"] + seen["layout"]["cue"] if f"#{region} " in f], seen["layout"]
+    # A heading over words alone (Evaluation data's preview; DR-12's facts group): the region runs to
+    # its foot, the heading in view under its cue, its words under the edge.
     text = seen["textHead"]
-    assert text["more"] and text["cut"] and not text["headInView"] and text["lastInView"], text
-    assert not [f for f in seen["layout"]["edgeHead"] if "#lt-text " in f], seen["layout"]
+    assert text["more"] and text["headInView"], text
+    assert not [f for f in seen["layout"]["fadeCover"] + seen["layout"]["cue"] if "#lt-text " in f], seen["layout"]
     fixed = seen["lt-fixed"]
     assert fixed["margin"] == "0px" and fixed["titleAbove"] and fixed["cut"] is None, fixed
     assert fixed["scrolled"]["height"] == fixed["height"] == fixed["back"]["height"], fixed
@@ -4441,9 +4454,9 @@ def test_a_region_ends_in_the_gap_above_a_title_whose_controls_are_all_under_its
 #: LR2j), on a page of its own with the shell's style sheet and head script: stand-in panels (a
 #: region over a docked footer, as `_LONE_TITLE_JS`'s), each region keeping the shared room under
 #: what it brings into view (``scroll-padding-bottom: var(--shep-caret-room)``, the rule every
-#: region in a panel has, `style.SHELL_CSS`). Regions whose edge would end at a lone title
-#: (``cu-big``: a heading, a label and an empty box under the edge), over a field box starting in
-#: the gap (``cu-small``, ``cu-focus``, ``cu-resize``), with content only 2 px past the region's whole
+#: region in a panel has, `style.SHELL_CSS`). Regions whose edge cuts a field's empty box more than
+#: half above it (``cu-big``: a heading and a label over it, which stand since checkpoint A's
+#: question 10, (b)), whose edge cuts a field's label (``cu-small``, ``cu-focus``, ``cu-resize``), with content only 2 px past the region's whole
 #: height (``cu-edge2``), with their edge in their text (``cu-fade``: H01's DR-9 case, no cut at
 #: all), that fit (``cu-fits``), with a disclosure that opens and closes (``cu-toggle``), with a
 #: button to scroll by keys (``cu-keys``), and whose content is emptied (``cu-empty``) or whose panel
@@ -4475,9 +4488,9 @@ const fs = require('fs');
     ${panel('cu-fits', 1100, 20, lines(5))}
     ${panel('cu-edge2', 20, 360, lines(11) + '<div style="height: 10px"></div><div class="block" style="height: 11px; background: #fff"></div>')}
     <button type="button" id="cu-before" style="position: absolute; left: 560px; top: 330px">Before</button>
-    ${panel('cu-focus', 560, 360, lines(10) + field('Device') + lines(10))}
-    ${panel('cu-resize', 1100, 360, lines(10) + field('Device') + lines(10))}
-    ${panel('cu-twin', 20, 720, lines(10) + field('Device') + lines(10), 330)}
+    ${panel('cu-focus', 560, 360, lines(10) + '<div style="height: 10px"></div>' + field('Device') + lines(10))}
+    ${panel('cu-resize', 1100, 360, lines(10) + '<div style="height: 10px"></div>' + field('Device') + lines(10))}
+    ${panel('cu-twin', 20, 720, lines(10) + '<div style="height: 10px"></div>' + field('Device') + lines(10), 340)}
     ${panel('cu-empty', 560, 720, heavy)}
     ${panel('cu-grow', 1100, 720, heavy)}
     ${panel('cu-fade', 20, 1080, lines(30))}
@@ -4653,7 +4666,7 @@ const fs = require('fs');
   // cu-resize: scrolled, then its panel taller (cu-twin's from the start); back at the top.
   out.resize = { top: await read('cu-resize'), twin: await read('cu-twin') };
   await scroll('cu-resize', 30);
-  await page.evaluate(() => { document.getElementById('cu-resize-panel').style.height = '330px'; });
+  await page.evaluate(() => { document.getElementById('cu-resize-panel').style.height = '340px'; });
   await pass();
   out.resize.scrolled = await read('cu-resize');
   await scroll('cu-resize', 0);
@@ -5065,7 +5078,10 @@ def test_the_scroll_cue_lives_on_the_region_and_its_scrollbar_is_never_hidden():
         assert "::" not in sel, sel
         props = {k.strip(): v.strip() for k, v in re.findall(r"([-a-z]+)\s*:\s*([^;]+)", body)}
         for name, value in props.items():
-            assert not name.startswith("background") and name not in ("content", "outline", "margin", "padding"), (sel, name)
+            # A ground cleared so the cue shows through (a field's box across the edge, question 10)
+            # draws nothing; any other background would be drawn by the cue.
+            cleared = name == "background-color" and value.startswith("transparent")
+            assert (cleared or not name.startswith("background")) and name not in ("content", "outline", "margin", "padding"), (sel, name)
             if name == "box-shadow":
                 assert all(part.strip().startswith("inset") for part in re.split(r",(?![^(]*\))", value.replace("!important", ""))), (sel, value)
     assert not re.search(r"scrollbar-width\s*:\s*none", flat)
@@ -7686,9 +7702,9 @@ def test_the_in_view_and_scroll_cue_rules_find_a_page_cut_at_its_foot(l7_rules_s
     words in one are judged, not taken as hidden for a screen reader or held by a region. Since
     R-CUE (the owner's D4 of 2026-11-24) a fade is a cue only over a line of text (``#cue-boxonly``:
     over a box's lower border and a gap, it was seen), and a region whose last line in view is a
-    field's label with its control under the edge is found (``#cue-lonehead``, ``edge-heading``),
-    and so is one whose last line is a heading over a field that shows only its box's top 12 px
-    (``#cue-headtop``; the L8 close, CK8-2). A fade whose top only grazes the last line's foot,
+    field's label under its fade at its top state is found (``#cue-lonehead``, ``fade-cover``; it
+    replaced ``edge-heading`` with checkpoint A's question 10, (b), 2026-12-09), and so is one
+    whose fade lies over a field's box (``#cue-headtop``), the heading over it no finding. A fade whose top only grazes the last line's foot,
     that line whole in the fade's upper half and the blank under it faded, is no cue
     (``#cue-graze``; LOOK5 of the L8 sweep, L8-2 and L8-4: Settings' Runtime settings and Test's
     Run at 1280 x 720 hid whole controls under such a fade, and E1 passed), while a fade that
@@ -7732,16 +7748,19 @@ def test_the_in_view_and_scroll_cue_rules_find_a_page_cut_at_its_foot(l7_rules_s
     assert _hits(found, "cue", "#cue-inner holds"), found["cue"]
     # R-CUE (the owner's D4 of 2026-11-24): a fade over a box's lower border and the gap under it
     # is no cue (a control's border no longer counts, only a line of text or a field's value
-    # line), and a region whose last line in view is a field's label, its control all under the
-    # edge, seems to end at a title (Training's parameters at 1280 x 720).
+    # line). LR-S2 §3, with checkpoint A's question 10, (b), 2026-12-09: a title may stand alone
+    # under the fade (D4 withdrawn for titles), but at a region's top state the fade covers no
+    # control and no field's label or note (``fade-cover``, which replaced ``edge-heading``): the
+    # fade over the label "Split seed" is found, and so is the one over Options' Top-K box (the
+    # heading over it is no finding); a fade over lines of words alone is none.
     assert _hits(found, "cue", "#cue-boxonly fades its last 28 px over no line of text"), found["cue"]
-    assert _hits(found, "edgeHead", '#cue-lonehead ends in view at the label "Split seed"'), found["edgeHead"]
+    assert _hits(found, "fadeCover", '#cue-lonehead fades its last 28 px at its top over a field\'s words it may '
+                 'not cover: "Split seed"'), found["fadeCover"]
     assert not _hits(found, "cue", "#cue-lonehead"), found["cue"]
-    assert not _hits(found, "edgeHead", "#cue-good") and not _hits(found, "edgeHead", "#cue-boxonly"), found["edgeHead"]
-    # The L8 close (CK8-2): a heading whose one field shows only its box's top 12 px over the
-    # edge (a sliver of its value line, under half of it) ends the region at a title too
-    # (Diagnosis' Options over Top-K at 1280 x 720).
-    assert _hits(found, "edgeHead", '#cue-headtop ends in view at the heading "Options"'), found["edgeHead"]
+    assert _hits(found, "fadeCover", "#cue-headtop fades its last 28 px at its top over a control"), found["fadeCover"]
+    assert not [f for f in found["fadeCover"] if "Options" in f], found["fadeCover"]
+    for words_only in ("#cue-good", "#cue-near", "#cue-half"):
+        assert not _hits(found, "fadeCover", words_only), found["fadeCover"]
     # LOOK5 of the L8 sweep (L8-2, L8-4): a fade whose top only grazes the last line's foot (that
     # line whole, in the fade's upper half) fades blank, its controls under the edge unseen; a
     # fade that draws its last line out (its foot in the fade's lower half) is a cue.
@@ -8771,6 +8790,8 @@ __TAB_WALK__
         <div class="rg fade" id="sl-fade"><p>First line of words</p><p>Second line of words</p><div style="height: 23px"></div><p>Third line, a sliver</p><p>More</p></div>
         <div class="rg edge" id="sl-half"><p>First line of words</p><p>Second line of words</p><div style="height: 19px"></div><p>Third line, half</p><p>More</p></div>
         <div class="rg edge" id="sl-none"><p>First line of words</p><p>Second line of words</p><div style="height: 30px"></div><p>Under the edge whole</p></div>
+        <div class="rg edge" id="sl-scrolled"><div style="height: 20px"></div><p>First line of words</p><p>Second line of words</p><div style="height: 23px"></div><p>Third line, scrolled to</p><p>More</p></div>
+        <script>document.getElementById('sl-scrolled').scrollTop = 20;</script>
       </div>
       <div class="shep-panel" id="pc" style="left: 700px; top: 40px; height: 420px">
         <p id="u-broken-p" style="width: 180px">Run <span class="shep-unit broken" id="u-broken">GATv2 2026-11-29 09:10</span> ended</p>
@@ -9063,7 +9084,9 @@ def test_lr1ds_gate_rules_find_what_is_broken_and_pass_what_is_usable(lr1d_seen)
     - ``sliver`` (BACKLOG 101): a line whose top 5 of its 18 px show over the edge, its ink with
       them, is found under the edge cue (``#sl-edge``: the exemption the cue had is gone) and
       under the fade (``#sl-fade``); a line half above the edge (``#sl-half``) and one under the
-      edge whole (``#sl-none``) pass;
+      edge whole (``#sl-none``) pass, and so does the same sliver in a region scrolled down
+      (``#sl-scrolled``: the rule reads a region's top state only, checkpoint A's question 2, (a),
+      2026-12-09);
     - ``chain-break`` read from the renderer's units (R9): a unit drawn inline, broken though it
       fits a line (``#u-broken``), is found; one kept whole passes (``#u-whole``), and so does a
       sentence's tail after a separator wrapping (``#u-tail``: BACKLOG 100 (a), no longer read as
@@ -9096,6 +9119,7 @@ def test_lr1ds_gate_rules_find_what_is_broken_and_pass_what_is_usable(lr1d_seen)
     assert [s for s in hits(layout["sliver"], "#sl-edge") if "the edge cue" in s], layout["sliver"]
     assert [s for s in hits(layout["sliver"], "#sl-fade") if "the fade" in s], layout["sliver"]
     assert not hits(layout["sliver"], "#sl-half") and not hits(layout["sliver"], "#sl-none"), layout["sliver"]
+    assert not hits(layout["sliver"], "#sl-scrolled"), layout["sliver"]
     assert hits(layout["chain"], "#u-broken"), layout["chain"]
     assert not hits(layout["chain"], "#u-whole") and not hits(layout["chain"], "#u-tail"), layout["chain"]
     lead = hits(layout["leadPunct"], "#lp-unit-p")
@@ -9934,20 +9958,21 @@ _OPTIONS_EDGE_JS = r"""() => {
   };
   const controls = ['#dx_top_k input', '#dx_explanations input'].map((sel) => document.querySelector(sel))
     .filter((c) => c && c.getClientRects().length && c.getBoundingClientRect().width > 0);
-  return { region: g.id || g.className, edge, title: [t.top, t.bottom], titleShown: shown(t),
-           controls: controls.map((c) => ({ id: c.closest('[id]').id, shown: seen(line(c)) })) };
+  const masked = getComputedStyle(g).maskImage !== 'none';
+  const fade = masked ? (parseFloat(g.style.getPropertyValue('--shep-more-fade')) || 28) : 0;
+  return { region: g.id || g.className, edge, fade, top: g.scrollTop, title: [t.top, t.bottom], titleShown: shown(t),
+           controls: controls.map((c) => { const q = c.getBoundingClientRect();
+             return { id: c.closest('[id]').id, shown: seen(line(c)), box: [q.top, q.bottom] }; }) };
 }"""
 
 
-def test_diagnosis_options_title_never_ends_its_column_alone(tmp_path):
-    """**D4 on Diagnosis' Options** (the owner's D4 of 2026-11-24: "never show only a section
-    title with every control under the edge"; the L8 close, CK8-2): at first use at 1366 x 768
-    the Patient phenotypes column ended at its Options title, cut through its middle and faded,
-    Top-K and Explanations under the edge, and neither the walk's ``edge-heading`` rule nor the
-    shell's recut saw it: the title was a bare span, not a heading. Drawn as a heading, the
-    column ends in the gap above it. At first use at 1366 x 768, 1280 x 720 and 1280 x 640 the
-    Options title is never shown above its column's edge while every one of its controls lies
-    under it (a control seen by its value line, half of it above the edge)."""
+def test_diagnosis_options_controls_are_never_cut_or_faded_at_their_columns_edge(tmp_path):
+    """**Diagnosis' Options at its column's edge** (the L8 close, CK8-2: at first use at 1366 x 768
+    the Patient phenotypes column ended at its Options title, Top-K's box cut by the edge under the
+    fade). Since checkpoint A's question 10, (b), 2026-12-09 (D4 withdrawn for titles) the Options
+    title may stand alone at the edge, its controls under it; what stays is LR-S2 §3's: at its top
+    state the column's fade covers none of Options' controls (each box out of the fade's reach, or
+    wholly under the edge). At first use at 1366 x 768, 1280 x 720 and 1280 x 640."""
     from tests.fixtures.browser import layout_stops, node_with_playwright, walk_state
 
     if node_with_playwright() is None:
@@ -9959,7 +9984,11 @@ def test_diagnosis_options_title_never_ends_its_column_alone(tmp_path):
     for size, at in got.items():
         if not at or not at["region"] or not at["controls"]:
             continue
-        assert not (at["titleShown"] and not any(c["shown"] for c in at["controls"])), (size, at)
+        assert at["top"] <= 1, (size, at)
+        for c in at["controls"]:
+            top, bottom = c["box"]
+            # No part of the control lies in the fade (where one is drawn).
+            assert not at["fade"] or bottom <= at["edge"] - at["fade"] + 0.5 or top >= at["edge"] - 0.5, (size, c, at)
 
 
 #: UI-SW-ER2 (the external review of ffb1483): Diagnosis' fields region (``#shep-dx-fields``) as
@@ -10061,7 +10090,7 @@ _DX_FIELDS_SWEEP_JS = r"""async () => {
       const look = window.__shepLook.check().layout, mine = (f) => f.startsWith('#shep-dx-fields ');
       const step = { lines: out.lines[out.lines.length - 1], room, edge, whole: edge + cut, cut,
                      more: region.scrollHeight - region.clientHeight > 1, fade: getComputedStyle(region).maskImage !== 'none',
-                     head: look.edgeHead.filter(mine), cue: look.cue.filter(mine), gap: [],
+                     head: look.fadeCover.filter(mine), cue: look.cue.filter(mine), gap: [],
                      label: box(label), input: box(input) };
       if (region.hasAttribute('data-shep-more-edge')) {
         const floor = floorOf(top, edge);
@@ -10094,35 +10123,27 @@ _DX_FIELDS_SWEEP_JS = r"""async () => {
 }"""
 
 
-def test_diagnosis_fields_never_end_at_a_title_over_its_moved_box_as_their_room_changes(tmp_path):
-    """**UI-SW-ER2** (P3, the external review of ffb1483): at first use at the display floor
-    (1280 x 720), the footer's environment warning on two lines (a CPU-only host: no CUDA device,
-    cuVS without cupy), Diagnosis' fields region ended at its "Patient ID (optional)" label with
-    the label's whole input under the edge, with the Load drawer shut and open (E1's first use:
-    the same at 1280 x 640). The shell's cut (`cutOf`) asked first whether the region ended at a
-    lone title, and only then moved a box that starts in the gap under the last line shown (the
-    input, 25 of its 43 px above the edge) under the edge whole, which left its label alone over
-    it, never asked again. Now one bounded computation gives a cut that holds both rules at once:
-    no title with every control it heads under the edge, and no box's top left over the edge in
-    the gap, a title and the field it labels under the edge together.
+def test_diagnosis_fields_leave_no_box_cut_or_faded_at_their_edge_as_their_room_changes(tmp_path):
+    """**UI-SW-ER2** (P3, the external review of ffb1483), as checkpoint A's question 10, (b),
+    2026-12-09 leaves it: at first use at the display floor (1280 x 720), the footer's environment
+    warning on two lines, Diagnosis' fields region's edge sweeps across its "Patient ID (optional)"
+    field. A box that starts in the gap under the last line shown goes under the edge whole (its
+    ground would hide the edge cue), its label left standing over the edge where it shows (until
+    9106553 the label went under with it, a lone title: D4, withdrawn for titles).
 
     Controlled facts (`_DX_FIELDS_SWEEP_JS`): the footer drawn on every host as the product draws
     a warning since LR2e, one `renderers.marked_line('warn', …)` line closed by its "Details ›"
-    (`_FOOTER_LAST_LINE`, as `app._runtime_footer` closes its last line) in place of the host's own
-    (a host whose runtime has no issue draws its quiet line, which the sweep first needed to find:
-    the review of this test; until the integration of LR1 and LR2, the sweep stood in the lead
-    `status_mark` drew before LR2e and read its ``.shep-st-w``), its lines read through the footer
-    box, the warning stood in at two steps (the second footer taller than the first: its height,
-    never its count of lines, LR-S2's test rule, 2026-12-08), and for each the footer drawn taller in
-    3 px steps, so the edge sweeps across the
-    Patient ID field (the steps must cross it: the edge it would have uncut inside the field at
-    some step). At every step, the Load drawer shut and open: the walk finds no
-    ``edge-heading`` or ``scroll-cue`` finding for the region, no box's top is left over the edge
-    in the gap, and where Patient ID's input lies under the edge, focusing it scrolls the region
-    until it is whole in view, uncovered, the caret drawn. Fails on c78b9fd. Since H01 (the
-    owner's direction of 2026-11-28) the region, scrolled by that focus, gives its cut back:
-    taller by exactly the cut it had at its top, the block under it unmoved (at ``dc94cf2`` it
-    kept its cut height)."""
+    (`_FOOTER_LAST_LINE`, as `app._runtime_footer` closes its last line) in place of the host's own,
+    its lines read through the footer box, the warning stood in at two steps (the second footer
+    taller than the first: its height, never its count of lines, LR-S2's test rule, 2026-12-08), and
+    for each the footer drawn taller in 3 px steps, so the edge sweeps across the Patient ID field
+    (the steps must cross it: the edge it would have uncut inside the field at some step). At every
+    step, the Load drawer shut and open: the walk finds no ``fade-cover`` (a fade over a control or
+    a field's label or note at the region's top) or ``scroll-cue`` finding for the region, no box's
+    top is left over the edge in the gap, and where Patient ID's input lies under the edge,
+    focusing it scrolls the region until it is whole in view, uncovered, the caret drawn. Since H01
+    (the owner's direction of 2026-11-28) the region, scrolled by that focus, gives its cut back:
+    taller by exactly the cut it had at its top, the block under it unmoved."""
     from tests.fixtures.browser import node_with_playwright, walk_state
 
     if node_with_playwright() is None:

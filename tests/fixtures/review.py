@@ -103,8 +103,9 @@ RULES: dict[str, tuple[str, str]] = {
     "row-height": (VISUAL, "shape: a row's height set by a cell out of view (976-978, 1465-1482)"),
     "tab-lines": (VISUAL, "shape: the research tabs on more than one line, a separator at a line's start "
                           "(2295-2301)"),
-    "edge-heading": (VISUAL, "shape: a region ending at a lone heading (951-953, 1138-1169); a gate finding only "
-                             "where it makes content unreachable (LR-S O2)"),
+    "fade-cover": (GATE, "covered: at a region's top state its fade over a control or a field's label or note "
+                         "(LR-S2 §3; checkpoint A's question 10, (b), 2026-12-09: it replaces edge-heading, a region "
+                         "ending at a lone heading, D4 withdrawn for titles)"),
     "notice-repeat": (VISUAL, "shape: a notice drawn twice on a screen (2286-2289); a gate finding only where it "
                               "misleads (LR-S O2)"),
     "reason-repeat": (VISUAL, "shape: a cause's whole reason said twice on a screen (2282-2285); a gate finding "

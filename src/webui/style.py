@@ -1894,6 +1894,13 @@ html, .shep-panel *, #shep-nav > .tabitem, #shep-research-nav > .tabitem {
   box-shadow: inset 0 -1px 0 var(--shep-border-2), inset 0 -16px 12px -12px rgba(20, 24, 40, .16) !important;
 }
 [data-shep-more][data-shep-more-edge]:not([data-shep-more-x]):not([data-shep-more-l]) { -webkit-mask-image: none; mask-image: none; }
+/* **A field's box lets the edge cue through** (checkpoint A's question 10, (b), 2026-12-09: a title
+   may stand alone at the edge, D4 withdrawn for titles). The inset shadow is the region's ground,
+   so a child's ground paints over it: a field whose label stands over the edge, its control under
+   it, has its box (Gradio's ``.block``, white as the panel is) across the edge, and until then the
+   cut sent the label under with the box so that no ground hid the cue. While the region draws the
+   edge cue its blocks draw no ground of their own (the panel's shows through, the same white). */
+[data-shep-more][data-shep-more-edge] .block { background-color: transparent !important; }
 /* **A box folded** (`FOLD`, OPS-FIX-N1): its column has not the room for it whole beside the region
    at its floor (`FOLD_FLOOR`), so its long parts are not drawn; the box's own details hold them. */
 [__FOLDED__] .__FOLD_PART__ { display: none !important; }

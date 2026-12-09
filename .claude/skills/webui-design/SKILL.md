@@ -148,10 +148,11 @@ that still carries a superseded rule is listed in the PLAN's §3.2.
   goes under the edge whole too, as a box does, so no sliver of a line is drawn under either cue (BACKLOG 101; the
   shared cut since LR2d), and so does a control whose tied words (its state or reason line, tied by
   `aria-describedby` or `data-for`, right under it) the edge would leave under it: the two are seen together, or
-  neither. Words kept for a screen reader are no line. Where its last line in view would be a title (a
-  heading or a field's label) with every control it heads under the edge (a heading over words alone, such as a facts
-  group over its rows: every line it heads; LR4d, DR-12), the region ends in the gap above that
-  title, with the edge cue. A group title is drawn as a heading so that rule can see it. That cut is the region's
+  neither. Words kept for a screen reader are no line. **A title may stand alone at the edge** (checkpoint A's
+  question 10, the owner's (b) of 2026-12-09, withdrawing D4 for titles): a region runs to its foot and its cue says
+  more lies below; no room is given up so that a title shows whole with what it heads. A heading may stand under the
+  fade; a field's label, which the fade never covers, stands over the edge cue, its box drawing no ground across the
+  edge so the cue shows through (`style.py`). The cuts above, of what the cue may not cover or cut, are the region's
   top state only (H01, the owner's direction of 2026-11-28): scrolled down by any means, the region takes the room
   back in the same pass (taller by its cut, the block under it unmoved), content passing its edge with the fade or
   the edge cue; back at its top the cut is measured again from what it holds now, read as at its top (a scrollTop
@@ -167,8 +168,7 @@ that still carries a superseded rule is listed in the PLAN's §3.2.
   words the edge cuts going under it whole (`shell.py` `covered`, `cutOf`; LR2j's review); scrolled, content passes
   the edge under the fade, and the room every region keeps under what it brings into view (`--shep-caret-room`, in
   the body size) is more than the fade's reach, so a control the focus brings into view is never under it. The room
-  a cut gives up is blank at the top state and given back on scroll; whether it stays is the owner's (checkpoint A,
-  question 10). Where a clearer cue is needed, the owner judges from real screens: the region's own scrollbar (never hidden by the shared style; systems may hide it at rest, so its being
+  a cut gives up is blank at the top state and given back on scroll. Where a clearer cue is needed, the owner judges from real screens: the region's own scrollbar (never hidden by the shared style; systems may hide it at rest, so its being
   set proves nothing) and, only if asked, an arrow along the existing edge that covers no text, control or focus
   ring (aria-hidden and not focusable, or, if it can be pressed, named and operable by the keyboard). None is
   built yet. Tests check these relations (content reachable by wheel, keys and Tab; the cue present or gone with
@@ -741,8 +741,10 @@ hands-on use), never folding them into "accepted".
 
 - **Gate: blocks delivery.** LR-D4's six kinds and unsafe output, and nothing else (besides them, only the owner's
   own product decisions block, where their records apply, below):
-  - *text or a control covered or clipped*, a sliver of a line at a region's edge included, under a fade or the
-    edge cue alike; a chart's labels, data or controls among them;
+  - *text or a control covered or clipped*, a sliver of a line at a region's edge at its top state included, under a
+    fade or the edge cue alike (a part of a line an ordinary scroll reveals is allowed: checkpoint A's question 2, (a),
+    2026-12-09), and a region's fade at its top state over a control or a field's label or note (`fade-cover`); a
+    chart's labels, data or controls among them;
   - *data that cannot be reached or is not whole*: the page scrolling sideways, a fact neither visible nor one
     activation away, a must-know fact, refusal or state said only in a toast, a unit or token broken against §2's
     text roles, an identifier cut with no full value to see and copy, an identifier or value shown or copied with
@@ -763,13 +765,13 @@ hands-on use), never folding them into "accepted".
 
   A shape finding becomes a gate finding when it makes a fact misread, an operation's reason unreadable or content
   unreachable (LR-S O2): a line led by closing punctuation, or its mirror, a separator ending a line (`sep-end`); a
-  heading left alone at a region's edge (`edge-heading`); a notice's or reason's whole statement drawn twice on one
-  screen.
+  notice's or reason's whole statement drawn twice on one screen. (A title alone at a region's edge is no finding
+  since checkpoint A's question 10, (b), 2026-12-09: `edge-heading` is retired.)
 - **Visual review, copy review included: never fails the suite, never dropped.** Preferences of shape: how many columns,
   exactly how many lines, side by side rather than stacked, edges exactly flush, one row for facts, tabs or the header,
   gaps of a given size, a chart's plot height (`PLOT_MIN_HEIGHT`) and arrangement, a repeated fact with its reason, the
   three text sizes and two weights, a toast's wording and position and how it divides the content with the page. A line
-  led by closing punctuation (BACKLOG 99) and its mirror `sep-end`, `edge-heading`, `notice-repeat` and `reason-repeat`
+  led by closing punctuation (BACKLOG 99) and its mirror `sep-end`, `notice-repeat` and `reason-repeat`
   are reported here unless they mislead (above); their known shared roots are fixed and keep their regression evidence
   (LR-S O2). Copy review (LR-S O1): lead, sentence and option lengths, separator counts, the help budget
   (`budget_problems`), the banned words and semicolons, tokens in prose, tabular figures; reported with the text, never
@@ -831,8 +833,10 @@ frame in another), LR1d's (hint-order: any control's drawn hint next to it in re
 with its exceptions, spacing, an equivalent control, inline, the browser's own, a pair measured where both are drawn
 or where the same region moves both, so two meeting under one region's fold are found and a target its region has
 scrolled out of view is never measured against one drawn over its box; toggle-keeps and reflow-keeps: a fold,
-a Details toggle or a window's change keeps input, selection and focus, by real clicks and resizes; sliver: no line
-shown by less than half above a region's edge with its ink, under the fade or the edge cue alike; unsafe-output: no
+a Details toggle or a window's change keeps input, selection and focus, by real clicks and resizes; sliver: at a
+region's top state, no line shown by less than half above its edge with its ink, under the fade or the edge cue alike
+(checkpoint A's question 2, (a)); fade-cover: at a region's top state, no fade over a control or a field's label or
+note (LR-S2 §3, question 10, (b)); unsafe-output: no
 exception's text or server path in the page's text, folded or not; punct-split: no number parted at its own
 punctuation; focus-sticky: nothing sticky or fixed over any part of a focused control), token-break, chain-break (units
 read from the renderer's markup, `shep-unit`, `shep-fact`, `shep-nowrap` and the chips, never inferred
@@ -855,7 +859,7 @@ row-height, tab-lines (the tabs on one line, a separator at a line's start), rea
 not on its line or under it, or just before it: the old disabled-reason's reading by place), shape-pin (a page test's
 pinned arrangement, LR1c and LR1f), sideways-region (anything but a table or a picture scrolled sideways wider than
 320 CSS px: §2 says forms and prose reflow instead; its cue and its keys are the gate's), cue-contrast (a sideways
-frame's shade under 3:1, measured), edge-heading, notice-repeat,
+frame's shade under 3:1, measured), notice-repeat,
 reason-repeat, sep-end and lead-punct (LR1d: a line led by closing punctuation, named with its shared root where the
 markup shows it), its mirror (each a gate finding where it misleads, above: punct-split), and `repeat_problems`'
 repeats with their reasons; §6's toast checks wait for LR2b's shared entry point (`LOOK_JS`' `toastFacts`, a named
@@ -897,7 +901,8 @@ says "Firefox: not run", and the Firefox stops run where Playwright's Firefox is
   whole reason is said once, with a short phrase beside each control it dims (§9); not set up, not read yet, could
   not be read and lock not usable never share one state or one vague word (§6); a help bubble is judged by covering no
   control, readability and a reachable full reference, its two lines a reminder (§7); a region that must scroll has a
-  recognisable cue, never a lone title at its edge or a fade over blank space (§2); a path's source keeps a line of
+  recognisable cue, never a lone title at its edge (withdrawn for titles on 2026-12-09, checkpoint A's question 10) or
+  a fade over blank space (§2); a path's source keeps a line of
   its own; Firefox and Gradio are not patched for a single word's wrap. A screen that scrolls is judged by three
   questions: can the reader see the next step, find all of the content and see the focus.
 - **Decided (2026-11-21):** Models › By family is a node-link family view drawn as DOM, with no graph library, because
@@ -929,7 +934,7 @@ says "Firefox: not run", and the Firefox stops run where Playwright's Firefox is
   one shared entry point and the existing job state (§9a); no unexpected exception's raw text anywhere, and "Nothing
   changed" only where it is guaranteed (§9b, the fixed "Nothing on this page changed" words removed); counts and
   budgets as copy review, the gate kept for escaping, distinguishable options, complete information and unchanged
-  identifiers (§5, §7, §8, §12); a line led by punctuation, `edge-heading`, a whole statement drawn twice and the
+  identifiers (§5, §7, §8, §12); a line led by punctuation, a whole statement drawn twice and the
   chart's height as visual review unless they mislead (§2, §12); no minimum size forcing the page larger, the 320 CSS px
   reflow on every page (§1.1); text that follows the browser's default font size, the 14 px floor now 0.875rem
   (§2, §10); one Details level for rarely changed drawer fields (§1.5); dense forms by the shared rule only (§2);
