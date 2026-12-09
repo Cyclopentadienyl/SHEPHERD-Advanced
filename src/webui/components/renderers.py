@@ -1853,7 +1853,8 @@ def job_mark(status: Any, *, after_publish: bool = False) -> str:
 
 def job_state_html(status: Any, lead: Any, *, after_publish: bool = False, then: str = "",
                    rows: Sequence[Tuple[str, str]] = (), keep: str = "",
-                   words_html: bool = False, steps: Sequence[str] = ()) -> str:
+                   words_html: bool = False, steps: Sequence[str] = (),
+                   control: Optional[str] = None) -> str:
     """**A data job's state, the one renderer** (the CP0 mockups' open point 6: a named
     renderer, not a setting's notice dressed as one), for both kinds of data job, where
     each is drawn (a download in Datasets › Sources, a build in Workspaces' details' place):
@@ -1868,20 +1869,23 @@ def job_state_html(status: Any, lead: Any, *, after_publish: bool = False, then:
     export's eject step and the other server's, review UX-13). With `words_html`, `lead`,
     `then` and `steps` are HTML these renderers built and escaped (a package's name in its own
     unbreakable pieces, `name_pieces_html`; a GUI place kept whole). No ``data-notice`` key:
-    it is no setting's notice."""
+    it is no setting's notice. `control`: the ids of the controls the running job dims, which
+    this line says the cause of (R-WHY's ``data-for``, as `marked_line`'s), so the shell points
+    their ``aria-describedby`` at it (LR4p3: Sources' Get while its own download runs)."""
     kind = job_mark(status, after_publish=after_publish)
+    tie = f' data-for="{e(control)}" id="{e(control.split()[0])}-why"' if control else ""
     said = str(lead) if words_html else e(lead)
     steps = [str(step) if words_html else e(step) for step in steps if step]
     ol = ('<ol class="shep-nb-steps">' + "".join(f"<li>{step}</li>" for step in steps)
           + "</ol>") if steps else ""
     if not then and not rows and not steps:
-        return (f'<p class="shep-reason shep-ds-job">'
+        return (f'<p class="shep-reason shep-ds-job"{tie}>'
                 f'{status_mark(kind, said, words_html=True)}</p>')
     inner = f'<span class="shep-st-w shep-st-{STATUS_MARKS[kind][1]}">{said}</span>'
     if then:
         inner += f' <span class="shep-nb-then">{str(then) if words_html else e(then)}</span>'
     more = _details((), lead=summary_list(rows), keep=keep) if rows else ""
-    return (f'<div class="shep-nb shep-nb-{kind}">'
+    return (f'<div class="shep-nb shep-nb-{kind}"{tie}>'
             f'{_with_details(kind, inner, "shep-nb-line", more)}{ol}</div>')
 
 

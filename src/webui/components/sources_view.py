@@ -394,11 +394,12 @@ def _verb(choice: Any, stage: Any) -> str:
             "server_file": "Copying"}.get(str(choice), "Reading")
 
 
-def job_line_html(job: Optional[Mapping[str, Any]]) -> str:
+def job_line_html(job: Optional[Mapping[str, Any]], *, control: Optional[str] = None) -> str:
     """**The one job line** in the list's footer (§4.4's data job states), from the job as
     the runner reads it: running ("◌ Downloading 1 of 2: MONDO"), stopping, done, failed,
     cancelled and interrupted, each by the one renderer of a data job's state
-    (`renderers.job_state_html`: its mark, shape and word); "" before any job."""
+    (`renderers.job_state_html`: its mark, shape and word); "" before any job. While the job
+    runs or stops, the line is the cause of the `control` it dims (Get), tied to it."""
     if not job:
         return ""
     items = _items(job)
@@ -418,9 +419,9 @@ def job_line_html(job: Optional[Mapping[str, Any]]) -> str:
             choice = items[roles.index(role)].get("choice")
             words = (f"{_verb(choice, progress.get('stage'))} {roles.index(role) + 1} of {n}: "
                      f"{ROLE_NAMES[role]}")
-        return r.job_state_html(status, words)
+        return r.job_state_html(status, words, control=control)
     if status == "stopping":
-        return r.job_state_html(status, f"Cancelling the {noun}.")
+        return r.job_state_html(status, f"Cancelling the {noun}.", control=control)
     at = f" at {when}" if when else ""
     if status == "completed":
         verb = "Downloaded" if noun == "download" else "Kept"
@@ -753,7 +754,7 @@ def foot_note_html(drawn: Mapping[str, Any], data: Mapping[str, Any],
         first = r.marked_line(said.get("kind") or "error", said["words"])
     elif drawn.get("line"):
         first = drawn["line"]
-    job = job_line_html(data.get("job")) if not data.get("notice") else ""
+    job = job_line_html(data.get("job"), control=GET_ID) if not data.get("notice") else ""
     return "".join(f'<div class="shep-ds-ftline">{part}</div>' for part in (first, job) if part)
 
 
