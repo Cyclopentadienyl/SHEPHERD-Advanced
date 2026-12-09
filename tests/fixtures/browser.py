@@ -2352,6 +2352,11 @@ LOOK_JS = r"""
       c.focus({ preventScroll: true });
       if (document.activeElement === c) { return { how: `${named(c)}` }; }
     }
+    // A region that is a focus stop of its own (its controls all act on keys or open a bubble).
+    if (e.tabIndex >= 0 && e.hasAttribute('tabindex')) {
+      e.focus({ preventScroll: true });
+      if (document.activeElement === e) { return { how: 'the region itself' }; }
+    }
     return { how: null };
   };
   const wheelPoint = (i) => {

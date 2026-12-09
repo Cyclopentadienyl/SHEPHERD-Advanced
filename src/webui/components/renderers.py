@@ -518,11 +518,14 @@ def fingerprint_html(label: str, digest: Any, *, digits: int = SHORT_HEX, copy: 
                      help_key: Optional[str] = None) -> str:
     """"<label> <12 hex>" in a line of text, the label muted before the one
     digest value (`fingerprint_value`: bold monospace, the full value in
-    ``title`` and on Copy, "not recorded" when there is none)."""
+    ``title`` and on Copy, "not recorded" when there is none). The label wraps
+    as words; the value, its Copy and its ⓘ are one unit (``shep-unit``) that
+    moves whole where a line holds it (the skill's §8; LR2G-CUT-1: the whole
+    piece was ``nowrap`` and drew Fine-tune's dataset line past a 320 px page)."""
     help_html = help_button(help_key, label[:1].upper() + label[1:]) if help_key else ""
     value = fingerprint_value(digest, what=label, digits=digits, copy=copy)
     return (f'<span class="shep-fp"><span class="shep-fpk">{e(label)}</span> '
-            f'{value}{help_html}</span>')
+            f'<span class="shep-unit">{value}{help_html}</span></span>')
 
 
 # ---------------------------------------------------------------------------
@@ -1739,21 +1742,28 @@ def mode_head_html(mode: Optional[str], tail: str = "") -> str:
     return f"{head} {e(lead)}{more}"
 
 
-def phrase_line(cause: Any, *, control: Optional[str] = None, lock: bool = False) -> str:
+def phrase_line(cause: Any, *, control: Optional[str] = None, lock: bool = False,
+                words: str = "") -> str:
     """**A dimmed control's phrase as a line of its own** (`reason_phrase` in
     a ``shep-reason`` line, the relation line's form, ``shep-nb-rel``: its
     mark in a column of its own, `_marked`): led by the neutral mark, or,
     with `lock` (a request D8 refuses), by the lock, as a gated control's
-    reason is (the skill's §3); "" for no known cause."""
+    reason is (the skill's §3); "" for no known cause. `words` (plain text,
+    escaped here): the page's own words before the phrase, where what the
+    control would do says why the cause is its ("Not listed: listing the
+    checkpoints opens them."). `control`, several ids space-separated: one
+    reason shared by several controls, said once after the last of them (the
+    owner's answer 1 (b) of 2026-12-09)."""
     phrase = reason_phrase(cause, control=control)
     if not phrase:
         return ""
     reason = REASONS[reason_key(cause)]
     rel = f' data-notice-rel="{e(reason.ref)}"' if reason.source == "notice" else ""
+    inner = f"{e(words)} {phrase}" if words else phrase
     if lock:
         return (f'<p class="shep-reason shep-why-line"{rel}><span aria-hidden="true">{LOCK}</span>'
-                f'<span class="shep-nb-text">{phrase}</span></p>')
-    return _marked("neutral", phrase, "shep-reason shep-nb-rel shep-why-line", rel)
+                f'<span class="shep-nb-text">{inner}</span></p>')
+    return _marked("neutral", inner, "shep-reason shep-nb-rel shep-why-line", rel)
 
 
 # ---------------------------------------------------------------------------

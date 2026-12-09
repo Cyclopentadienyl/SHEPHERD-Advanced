@@ -3521,7 +3521,8 @@ JOB_SUBJECT = "The training job"
 
 def confirm_stop(access: Any, mode: Optional[Mapping[str, Any]], *,
                  reaches: Callable[[Mapping[str, Any]], Optional[str]] = running_job,
-                 what: str = "training job", toast_done: bool = False) -> Tuple[str, Dict[str, Any]]:
+                 what: str = "training job", toast_done: bool = False,
+                 subject: str = "") -> Tuple[str, Dict[str, Any]]:
     """**The confirmed Stop, the one for every page**: for a request D8
     allowed (`access`; refused, nothing is stopped). A confirmation asked for
     another job than the one this page's Stop reaches now (`reaches`, as for
@@ -3534,8 +3535,8 @@ def confirm_stop(access: Any, mode: Optional[Mapping[str, Any]], *,
     runner reaches it is refused there, and a training started since is never
     stopped by this confirmation. **The stop done** is said as a toast only on a page whose job
     state shows the stop (`toast_done`: the Training run bar, its state "Stopped" and its run
-    view's snapshot sentence; PLAN §6's toast only), its line then empty; elsewhere (Fine-tune's
-    card, LR4) the plain line stays.
+    view's snapshot sentence; Fine-tune's card, each child's state and products; PLAN §6's toast
+    only), its line then empty, the toast naming the page's job (`subject`).
 
     Returns the notice and the session's mode (the confirmation closed).
     """
@@ -3566,7 +3567,7 @@ def confirm_stop(access: Any, mode: Optional[Mapping[str, Any]], *,
             return notice_html(f"Nothing was stopped: the job had already ended on its own{how}."
                                + tail, mark=None), mode
         if toast_done and not tail and result.get("status") == "stopped":
-            notify.announce(notify.Event(notify.STOPPED, JOB_SUBJECT))
+            notify.announce(notify.Event(notify.STOPPED, subject or JOB_SUBJECT))
             return "", mode
         return notice_html("Stopped. " + _snapshot_sentence(result.get("outcome")) + tail,
                            mark=None), mode

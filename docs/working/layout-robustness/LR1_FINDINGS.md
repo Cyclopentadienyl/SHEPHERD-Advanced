@@ -1787,3 +1787,18 @@ From `9106553`. Evidence in `evidence/lr4m/` (PROGRESS.md, logs). The gate lines
 | Compare read down: the result heads scroll away with the frame's top | heads out of view at the frame's middle | heads at the region's top (static page, four results) |
 
 EXEMPT-1 is retired. Not rerun on the real page: the walk at T1_results and C1_compare; checkpoint B's run takes them.
+
+## LR4p1: Fine-tune and Test (`wt/lr4p1`, 2026-12-09)
+
+From `9106553`. Evidence in the lane's `evidence/lr4p1/` (PROGRESS.md, logs, tools/probe.py). Each line was reproduced at
+the base first; each regression fails there and passes after.
+
+| Gate line or item | Fix | Regression |
+| --- | --- | --- |
+| T-A: Test's ↻, Register this report and Start test dimmed with nothing tied; read-only, the locked ↻ with a control between it and its phrase; Fine-tune's dimmed controls and their right-aligned reasons | `pair_row` (one reason after Run, Checkpoint and ↻, naming them); `phrase_line`/`marked_line` naming each control | `test_each_dimmed_control_on_fine_tune_and_test_is_tied_to_its_reason_said_after_it`, `test_a_read_only_viewer_reads_why_the_reload_is_locked_beside_it` |
+| S5: Test read-only at 1366 × 768 and under, a body that scrolls with no focus stop | the shell's named region stop | `test_a_read_only_viewers_test_body_that_scrolls_is_reached_by_the_keyboard` |
+| LR2G-CUT-1: Fine-tune's dataset line 8 px past at 320 | the fingerprint's label wraps, its value one unit | `test_the_dataset_line_stays_inside_its_box_at_the_narrowest_page` |
+| §6: a Fine-tune child or a test run that ends elsewhere told nowhere; Test's ok boxes | `notify.away_notices`; done acts as toasts | `test_a_fine_tune_child_that_ends_elsewhere_is_a_toast_and_its_stop_is_one`, `test_a_test_run_that_ends_elsewhere_and_the_acts_done_on_test_are_toasts` |
+| T4: the Start phrases of Fine-tune and Test | none needed: each already one 24 px target (probe at every size) | none |
+
+Not re-walked here: the whole LR1 page walks (the integration runs them once).

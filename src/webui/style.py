@@ -841,7 +841,6 @@ span.shep-note { display: inline-block; }
 .shep-sub { font-size: var(--shep-key-size); color: var(--shep-text-2); }
 .shep-num { text-align: right !important; font-variant-numeric: tabular-nums; }
 .shep-vh { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
-.shep-fp { white-space: nowrap; }
 .shep-fpk { color: var(--shep-text-2); }
 .shep-fpv { font-family: var(--shep-mono) !important; font-weight: 600; color: var(--shep-text); font-size: var(--shep-key-size); }
 .shep-full { font-family: var(--shep-mono) !important; font-size: var(--shep-key-size); overflow-wrap: anywhere; word-break: break-all; }
@@ -978,6 +977,19 @@ span.shep-note { display: inline-block; }
   min-height: var(--shep-field-box-h); display: flex !important; align-items: center;
 }
 .shep-field-row > .shep-field-aside > .html-container { display: flex; align-items: center; }
+/* Words beside a field row's last control (``shep-beside``: why its controls are off, said once after
+   them) end on the boxes' bottom line, a line of words centred on it, as an aside's do; on a line of
+   their own (the shared pass's mark) they start the row's next line. */
+.shep-field-row > .shep-beside {
+  align-self: flex-end !important; margin: 0 0 var(--shep-field-pad-b) !important;
+  min-height: var(--shep-field-box-h); justify-content: center !important;
+}
+/* **Run → Checkpoint, the one arrangement** (`model_list.pair_row`: Fine-tune's parent, Test's model):
+   the two selects side by side while the row holds both at their basis, one under the other where
+   it does not (they wrap: no window size decides it), each never under a select's floor; the
+   listing's reload on the last box's line, then the words that say why. */
+.shep-pair-row > .form { flex: 1 1 14rem !important; min-width: min(14rem, 100%) !important; flex-wrap: wrap !important; }
+.shep-pair-row > .form > .block { flex: 1 1 18rem !important; min-width: min(14rem, 100%) !important; }
 /* A checkbox beside a field keeps its words' width, never wider than the row (``fit-content``), and
    a select's chosen chips set its least width (a chip breaks at its spaces only): the row then
    wraps the checkbox under the select where one line cannot hold both, never cutting either (LR3b
@@ -1497,6 +1509,9 @@ __STACK__ .shep-rec-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 __SIDE__ .shep-tbl-wrap[data-shep-tbl="fit"]:not(.shep-tbl-region) { overflow: clip; }
 __SIDE__ .shep-tbl-wrap.shep-tbl-region { overflow: auto; flex: 1 1 auto; min-height: 0; }
 .shep-tbl-wrap:focus-visible { outline: 2px solid var(--shep-focus-ring); outline-offset: -2px; }
+/* A region that is a focus stop of its own (the shell's ``data-shep-region-stop``: it scrolls and
+   holds no control the keyboard can stand on, LR1's S5) shows the focus as a frame does. */
+[data-shep-region-stop]:focus-visible { outline: 2px solid var(--shep-focus-ring); outline-offset: -2px; }
 .shep-tbl { border-collapse: separate !important; border-spacing: 0; width: 100%; margin: 0 !important; padding: 0 !important; }
 .shep-tbl th { position: sticky; top: 0; z-index: 1; background: var(--shep-panel-2); font-size: var(--shep-key-size); font-weight: 600; color: var(--shep-text-2); text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--shep-border); }
 :where(.shep-tbl-wrap[data-shep-tbl="x"]) > .shep-tbl > thead th { position: static; top: auto; }

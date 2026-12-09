@@ -159,7 +159,8 @@ def test_listing_the_bases_is_an_operator_control(root, monkeypatch):
     from src.webui.operator_access import operator_access
 
     assert refresh == gr.update(value=f"{LOCK} Refresh", interactive=False)
-    assert operator_only(operator_access(READ_ONLY).condition, control="ft_refresh") in note
+    # Said once after Run, Checkpoint and Refresh, naming the three (the owner's answer 1 (b)).
+    assert operator_only(operator_access(READ_ONLY).condition, control=fp.PARENT_IDS) in note
     assert "listing the bases opens them" in note
 
 
@@ -177,7 +178,7 @@ def test_an_empty_list_says_why(root, operator):
 
     notice = notice_view(NOTICES[ENV_WORKSPACES_ROOT])
     why = fp._on_finetune_bases(operator, {**listed, "notice": notice}, None)[3]
-    assert why == r.phrase_line(notice, control="ft_run")
+    assert why == r.phrase_line(notice, control=fp.PARENT_IDS)
     assert "Needs a workspaces folder" in _words_of(why)
     assert 'data-notice-rel="workspaces_root"' in why and "data-notice=" not in why
     assert "train one on Research › Training" in fp.bases_note_html({}, None)
@@ -1048,7 +1049,8 @@ def test_the_card_draws_one_row_per_child_escaped_without_a_path(root):
     assert "gatv2/20261028-1_ft-disease_a" in rows[1] and "not started yet" in rows[3]
     assert "after it ends" in rows[3]
     assert "base · GATv2 2026-10-01 00:00" in html and "bbbbbbbbbbbb" in html
-    assert "not shown: reading the checkpoints is an operator control" in rows[1]
+    # The shared lock line (`renderers.phrase_line`): the lock, "Not shown:" and D8's phrase.
+    assert "Not shown: " in rows[1] and 'data-why="d8"' in rows[1] and r.LOCK in rows[1]
     assert "Validation (Trainer)" in rows[0] and "Best save" in rows[0]
     cancelled = fp.job_card_html(_status(_child("gene", "cancelled")), operator=True)
     assert "never started" in cancelled and "no run" in cancelled
@@ -1092,15 +1094,15 @@ def test_the_cards_run_is_its_name_part_with_the_whole_id_in_its_title():
     run = "20261028-140013_smoke-ft-patients-like-me_0e8106"
     row = fp.child_row_html(_child("patients_like_me", "completed", run), operator=False,
                             products={})
-    assert (f'<td><div class="shep-ft-run"><span class="shep-unit"><code class="shep-tok '
+    # The shared identifier alone in its cell (LR4: no page grid or floor of its own).
+    assert (f'<td><span class="shep-unit"><code class="shep-tok '
             f'shep-ident" title="gatv2/{run}"><span>smoke</span>') in row
-    assert re.sub(r"<[^>]+>", "", row.split('class="shep-ft-run">')[1].split("</div>")[0]) == (
+    assert re.sub(r"<[^>]+>", "", re.findall(r"<td>(.*?)</td>", row)[2]) == (
         "smoke-ft-patients-like-me")
     assert "max-width: 22ch" not in fp.PAGE_CSS and "code.shep-ident" not in fp.PAGE_CSS
     # A directory not named by its start time is its whole id.
     odd = fp.child_row_html(_child("disease", "completed", "odd-run"), operator=False, products={})
-    assert re.sub(r"<[^>]+>", "", odd.split('class="shep-ft-run">')[1].split("</div>")[0]) == (
-        "gatv2/odd-run")
+    assert re.sub(r"<[^>]+>", "", re.findall(r"<td>(.*?)</td>", odd)[2]) == "gatv2/odd-run"
 
 
 def test_the_best_save_is_the_runs_recorded_selection_never_a_file_name(root, monkeypatch):
@@ -1188,7 +1190,9 @@ def test_start_and_stop_follow_the_training_run_bars_states():
     refused = fp.actions_view({"status": "idle"}, access=_Access(False, "deployment_mode"),
                               gpu=None, confirming=False)
     assert (refused["start"], refused["stop"]) == (False, False)
-    assert "Operator controls only" in refused["reason"] and "shep-lock" in refused["reason"]
+    # The shared lock line (`renderers.phrase_line`), tied to Start (its ``data-for``).
+    assert "Operator controls only" in refused["reason"] and r.LOCK in refused["reason"]
+    assert 'data-for="ft_start"' in refused["reason"]
     assert refused["stop_shown"] is False and refused["stop_reason"] == ""
     # Stop is in the job panel, apart from Start: drawn and refused, it has
     # the reason beside it too (the lock is never without it, skill §3).
@@ -1477,7 +1481,9 @@ def test_the_page_polls_on_the_slow_timer_without_the_queue_only_when_shown(monk
     assert tick.inputs[0] is ctx.location and tick.show_progress == "hidden"
     monkeypatch.setattr(fp.training_manager, "get_status",
                         lambda: pytest.fail("a tick on another page read the status"))
-    assert fp._poll("training", {}, {}, gradio_request()) == (gr.update(),) * fp.CARD_OUTPUTS
+    quiet = fp._poll("training", {}, {}, gradio_request())
+    assert quiet[:-1] == (gr.update(),) * fp.CARD_OUTPUTS
+    assert fp.notify.read_marks(quiet[-1]) is not None     # the Fine-tune jobs' marks, every page
     assert not [b for b in demo.blocks.values() if isinstance(b, gr.Timer)
                 and b not in (ctx.timer_fast, ctx.timer_slow)]
 
@@ -2137,3 +2143,97 @@ def test_the_job_cards_table_fits_its_card_with_every_cell_whole(root, monkeypat
         texts = " ".join(cell["text"] for cell in seen["done"][size]["cells"])
         assert "Validation (Trainer)" in texts and "0.8400" in texts, size
         assert "b-ft-full-disease" in texts.replace("- ", "-").replace(" -", "-"), size
+
+
+#: The dataset line in a box of each width, under the shell's style sheet: whether anything in
+#: it is drawn past the box (its content wider than the box), and whether the fingerprint's
+#: value reads on one line with its Copy.
+_DATASET_LINE_JS = r"""
+const { chromium } = require('playwright');
+(async () => {
+  const browser = await chromium.launch();
+  const page = await browser.newPage({ viewport: { width: 1280, height: 720 } });
+  await page.goto(process.argv[2]);
+  const out = await page.evaluate(() => {
+    const box = document.querySelector('#box'), res = [];
+    for (let w = 240; w <= 480; w += 8) {
+      box.style.width = w + 'px';
+      const code = box.querySelector('.shep-fpv'), copy = box.querySelector('.shep-fpv ~ button');
+      const c = code.getClientRects(), b = copy.getBoundingClientRect();
+      res.push({ w, past: box.scrollWidth > box.clientWidth, valueLines: c.length,
+                 copyBeside: Math.abs(b.top + b.height / 2 - (c[0].top + c[0].height / 2)) < c[0].height });
+    }
+    return res;
+  });
+  console.log(JSON.stringify(out));
+  await browser.close();
+})().catch((e) => { console.error(e); process.exit(1); });
+"""
+
+
+def test_the_dataset_line_stays_inside_its_box_at_the_narrowest_page(tmp_path):
+    """LR2G-CUT-1's Fine-tune part (PLAN §7, LR4): at 320 CSS px the page scrolled sideways by
+    8 px, its dataset line kept on one line: the shared fingerprint (`renderers.fingerprint_html`)
+    was ``nowrap`` from its label to its ⓘ, a label among them (the skill's §8: a label wraps at
+    the measure; an identifier is one unit that moves whole). The line as Fine-tune draws it, in a
+    box from 240 to 480 px wide: nothing in it is drawn past the box, and the fingerprint's value
+    reads on one line with its Copy beside it."""
+    from src.webui.style import SHELL_CSS
+    from tests.fixtures.browser import node_with_playwright, run_node
+
+    if node_with_playwright() is None:
+        pytest.skip("Node with Playwright is not installed")
+    row = {"name": "demo", "build": {"state": "recorded", "built_at": "2026-12-01T10:20:00Z"},
+           "dataset_fingerprint": "ab" * 32, "trainable": True}
+    line = r.dataset_identity_html(row, name=False)
+    page = tmp_path / "line.html"
+    page.write_text(f'<!doctype html><html><head><meta charset="utf-8"><style>{SHELL_CSS}'
+                    f'#box {{ overflow: auto; }}</style></head><body><div class="gradio-container">'
+                    f'<div id="box">{line}</div></div></body></html>', encoding="utf-8")
+    seen = run_node(_DATASET_LINE_JS, tmp_path, page.as_uri())
+    assert [s["w"] for s in seen if s["past"]] == [], seen
+    assert all(s["valueLines"] == 1 and s["copyBeside"] for s in seen), seen
+
+
+def test_a_fine_tune_child_that_ends_elsewhere_is_a_toast_and_its_stop_is_one(monkeypatch):
+    """PLAN §6 (LR4), TOAST-FT-1's other half: Training's poll no longer marks a Fine-tune
+    start's children, and Fine-tune's poll read only while Fine-tune was shown, so a child that
+    ended while the reader was elsewhere was told nowhere. Fine-tune's poll now writes its
+    children's marks on every page (`job_marks`): a child read running and then ended, on
+    Diagnosis, is one toast that says so and to open Fine-tune; none for a run Training
+    started (Training's own), none on Fine-tune itself. Its plain Stop done is a toast naming
+    the Fine-tune job, the card's state showing the stop."""
+    from datetime import datetime
+
+    import src.api.services.training_manager as tm
+
+    manager = tm.TrainingManager()
+    monkeypatch.setattr(fp, "training_manager", manager)
+    describe = fp.notify.job_event(lambda _job: fp.JOB_SUBJECT, "Fine-tune")
+    for child, here, said in (
+            (tm._Child("disease"), "clinical",
+             ["The Fine-tune job finished. Open Fine-tune to see the result."]),
+            (tm._Child("disease"), fp.PAGE, []), (None, "clinical", [])):
+        job = tm._Job(kind=tm.JOB_TYPES["training"], job_id="TRAIN-1", started=datetime.now(),
+                      status="running", child=child)
+        manager._last["training"] = job
+        seen, found = None, []
+        for status in ("running", "running", "completed"):
+            job.status = status
+            marks = fp._poll(here, {}, {}, gradio_request())[-1] if here != fp.PAGE \
+                else fp.job_marks()
+            seen, events = fp.notify.changes(marks, seen, here, page=fp.PAGE, describe=describe)
+            found += [fp.notify.words(event) for event in events]
+        assert found == said, (child, here, found)
+
+    announced = []
+    monkeypatch.setattr(tc.notify, "announce", lambda event: announced.append(event))
+    from types import SimpleNamespace
+
+    monkeypatch.setattr(tc, "training_manager", SimpleNamespace(
+        get_status=lambda: {"status": "running", "job_id": "TRAIN-1"},
+        stop_training=lambda job_id=None: {"success": True, "status": "stopped"}))
+    said, _mode = tc.confirm_stop(SimpleNamespace(allowed=True), {"confirm": "TRAIN-1"},
+                                  reaches=lambda _s: "TRAIN-1", what="Fine-tune child",
+                                  toast_done=True, subject=fp.JOB_SUBJECT)
+    assert said == "" and [fp.notify.words(e) for e in announced] == ["The Fine-tune job stopped."]

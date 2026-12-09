@@ -70,6 +70,7 @@ from src.config.model_types import WRITTEN_BEFORE_SPEC  # noqa: E402
 from src.webui.components import model_list as ml  # noqa: E402
 from src.webui.components import renderers  # noqa: E402
 from src.webui.components import test_page as tp  # noqa: E402
+from src.webui.components.chips import LOCK  # noqa: E402
 from src.webui.components.help import help_lines  # noqa: E402
 from tests.fixtures.capabilities import described  # noqa: E402
 from tests.fixtures.operator_access import (  # noqa: E402
@@ -2207,7 +2208,8 @@ def test_the_page_is_read_when_shown_and_polled_only_while_shown(monkeypatch):
     assert not [b for b in poll.outputs if b in selection], "a poll never writes the selection"
     monkeypatch.setattr(tp, "read_job", lambda **k: pytest.fail("polled while not shown"))
     quiet = poll.fn("clinical", {"access": {}}, {"status": "running"}, None)
-    assert all(update == gr.update() for update in quiet)
+    assert all(update == gr.update() for i, update in enumerate(quiet) if i != 1)
+    assert tp.notify.read_marks(quiet[1]) is not None     # the test runs' marks, every page
 
 
 def test_the_poll_reads_and_writes_nothing_drawn_from_the_selection():
@@ -3348,10 +3350,10 @@ def test_the_run_panels_foot_keeps_start_the_jobs_state_and_cancel_out_of_its_on
     assert names(run) == ["shep-test-run-hd", "shep-test-bd", "shep-test-runft"]
     body, foot = run.children[1], run.children[2]
     assert names(body)[-2:] == ["shep-test-fixed", "shep-test-job"]
-    # A refused or empty listing's reason first (V-15), the Run row's note
-    # (L7 SW-LK10), then the choices.
-    assert names(body)[0] == "shep-test-model-row"
-    assert names(body.children[0])[0] == "shep-test-model-why"
+    # The choices first: Run → Checkpoint's row (`model_list.pair_row`), a refused or empty
+    # listing's reason (V-15, L7 SW-LK10) its last item, after the three it explains.
+    assert names(body)[0] == ml.PAIR_ROW
+    assert names(body.children[0])[-1] == "shep-test-model-why"
     # The card's heading names the run once, in the card (none while no run
     # was started, R-81); its state is the foot's alone.
     running = {"status": "running", "inputs": {}, "log": []}
@@ -3408,21 +3410,22 @@ def inside_ids(block, elem_id):
                for c in getattr(block, "children", []))
 
 
-def test_add_note_sits_at_the_result_panels_foot_outside_the_scrolling_report():
-    """While runs disagree, "Add note" is the one action left on the Result
-    panel (Register is off). At wide sizes the reports table and the report
-    scroll inside the panel's one body, under its title (in flow); the note
-    form is a region of its own between that body and Register's footer, so
-    Add note is in view without scrolling the report."""
+def test_the_note_form_is_in_the_result_panels_one_scroll_region():
+    """LR4 (PLAN §7's "the Test note form's second region"): while runs disagree, "Add note" is
+    the one action left on the Result panel (Register is off). The reports table, the chosen
+    report and, after it, the note form scroll in the panel's one body (an action area scrolls
+    with its content, the skill's §2: one vertical region per area); the title and Register's
+    foot are in flow. Before (`9106553`): the note form was a region of its own between the body
+    and the foot, at most half the panel and scrolling inside itself, a second vertical layer in
+    one area (`max-height: 50%; overflow: auto`)."""
     demo, _ctx, _registry = _page_component()
     by_id = {getattr(b, "elem_id", None): b for b in demo.blocks.values()}
     panel = [getattr(c, "elem_id", None) or c.elem_classes[0]
              for c in by_id["shep-test-result"].children]
-    assert panel == ["shep-test-reports-hd", "shep-test-bd", "shep-test-noteform",
-                     "shep-test-note-out", "shep-panel-ft"]
+    assert panel == ["shep-test-reports-hd", "shep-test-bd", "shep-panel-ft"]
     body = by_id["shep-test-result"].children[1]
     assert [getattr(c, "elem_id", None) for c in body.children] == [
-        "shep-test-reports", "shep-test-result-body"]
+        "shep-test-reports", "shep-test-result-body", "shep-test-noteform", "shep-test-note-out"]
     # The Data panel no longer holds the reports (they head the Result panel).
     assert not inside_ids(by_id["shep-test-cohort"], "shep-test-reports")
 
@@ -3433,10 +3436,13 @@ def test_add_note_sits_at_the_result_panels_foot_outside_the_scrolling_report():
     for field in ("shep-test-note-who", "shep-test-note-what", "shep-test-note-add",
                   "shep-test-note-reason"):
         assert inside(by_id["shep-test-noteform"], field), field
-    from tests.unit.test_webui_shell import side
+    from tests.unit.test_webui_shell import side, stack
 
-    wide = side(tp.PAGE_CSS)
-    assert re.search(r"#shep-test-noteform \{[^}]*max-height: 50%[^}]*overflow: auto", wide)
+    # No rule of the page makes the note form, or anything in the body, scroll on its own.
+    for css in (side(tp.PAGE_CSS), stack(tp.PAGE_CSS), tp.PAGE_CSS):
+        for rule in re.findall(r"([^{}]*)\{([^{}]*)\}", css):
+            if "noteform" in rule[0]:
+                assert not re.search(r"overflow|max-height", rule[1]), rule
 
 
 def test_a_long_note_scrolls_inside_what_was_found_and_leaves_add_note_in_view():
@@ -3535,11 +3541,14 @@ def test_every_gated_button_is_locked_only_when_refused_and_then_says_why(site, 
                 assert out[button]["visible"] is False and reason == "", (status, reason)
                 continue
             if operator:
-                assert tp.LOCK not in label and "Operator controls only" not in reason, button
+                assert LOCK not in label and "Operator controls only" not in reason, button
             else:
-                assert label.startswith(f"{tp.LOCK} ") and out[button]["interactive"] is False
-                assert "Operator controls only</button>" in reason and tp.LOCK in reason, button
-                assert f'data-for="{button}"' in reason, button
+                assert label.startswith(f"{LOCK} ") and out[button]["interactive"] is False
+                assert "Operator controls only</button>" in reason and LOCK in reason, button
+                # Tied to the button: by its own id, or with Run and Checkpoint for the ↻,
+                # whose reason is said once after the three (the owner's answer 1 (b)).
+                tied = re.search(r'data-for="([^"]+)"', reason)
+                assert tied and button in tied.group(1).split(), button
         assert out["shep-test-cancel"]["visible"] is (status in ("running", "stopping"))
         if operator:
             assert out["shep-test-cancel"]["interactive"] is (status == "running")
@@ -3642,9 +3651,23 @@ const QUEUE_JS = __QUEUE_JS__;
         const where = vO > 0 ? (q.l >= a.r - 1 ? 'same row, right' : q.r <= a.l + 1 ? 'same row, left' : 'overlapping')
           : hO > 0 ? (q.t >= a.b - 1 ? 'directly below' : 'directly above') : 'apart';
         const gap = Math.round(Math.hypot(dx, dy));
-        if (!best || gap < best.gap) { best = { gap, where, text: T(r.innerText), whole: whole(r), bottom: q.b }; } }
-      // From the reason to the top of the ↻'s row (the Run field's label).
-      if (best) { best.toRow = Math.round(b.closest('.shep-field-row').getBoundingClientRect().top - best.bottom); }
+        if (!best || gap < best.gap) { best = { gap, where, text: T(r.innerText), whole: whole(r), bottom: q.b, el: r }; } }
+      // The reason as the reader meets it: tied to the ↻ (its aria-describedby), after it in
+      // reading order, and no control between them that the reason does not describe too.
+      if (best) {
+        const r = best.el, ids = (b.getAttribute('aria-describedby') || '').split(/\s+/).filter(Boolean);
+        best.tied = ids.some((id) => { const t = document.getElementById(id); return !!t && (t === r || r.contains(t)); });
+        best.follows = !!(b.compareDocumentPosition(r) & Node.DOCUMENT_POSITION_FOLLOWING);
+        const said = new Set([...r.querySelectorAll('[id]')].map((e) => e.id).concat(r.id ? [r.id] : []));
+        const between = [], w = document.createTreeWalker(document.body, NodeFilter.SHOW_ELEMENT);
+        w.currentNode = b;
+        for (let n = w.nextNode(); n && n !== r && !r.contains(n); n = w.nextNode()) {
+          if (!n.matches('button, input, select, textarea, a[href]') || n.matches('.shep-i') || !vis(n)) { continue; }
+          if (!(n.getAttribute('aria-describedby') || '').split(/\s+/).some((id) => said.has(id))) { between.push(n.id || n.tagName); }
+        }
+        best.between = between;
+        delete best.el;
+      }
       const run = document.getElementById('shep-test-run').innerText;
       return { button: T(b.innerText), disabled: b.disabled, whole: whole(b), reason: best,
                listing: run.split('listing the checkpoints opens them').length - 1
@@ -3657,6 +3680,72 @@ const QUEUE_JS = __QUEUE_JS__;
   await browser.close();
 })().catch((e) => { console.error(e); process.exit(1); });
 """
+
+
+#: **The windows the reasons' walk stands at** (LR4p1): the owner's window and the reflow width.
+_REASON_SIZES = ((1850, 960), (320, 568))
+
+
+def test_each_dimmed_control_on_fine_tune_and_test_is_tied_to_its_reason_said_after_it(tmp_path):
+    """LR4p1, LR1's T-A and Fine-tune's `hint-order` line (the owner's answer 1 (b) of
+    2026-12-09: a reason shared by several controls is said once, grouped with them, and the
+    reader sees which control it explains). In a real browser (skipped without Node and
+    Playwright), the service at first use and with empty folders, as an operator and as a
+    read-only viewer, at the owner's window and 320 CSS px: the gate's `adjacency` and
+    `hint-order` rules on Fine-tune and Test hold no line. Before (`9106553`): Test's ↻, Start
+    test and Register this report dimmed with nothing tied (their reasons in the page's words
+    named no control), the read-only ↻ with the Run select between it and its reason (a note
+    above the row), and Fine-tune's Run tied to the workspaces phrase with Checkpoint and
+    Refresh between them (the phrase named Run alone); the Run → Checkpoint pair is now one
+    arrangement (`model_list.pair_row`), its reason said once after the three and naming the
+    three, and every other reason the shared line naming its control."""
+    from tests.fixtures.browser import (READ_ONLY_HEADERS, layout_problems, layout_stops,
+                                        node_with_playwright, state_settings, walk_ui)
+    from tests.fixtures.conditions import BASELINE_FOOTER
+    from tests.fixtures.served_page import served_service
+
+    if node_with_playwright() is None:
+        pytest.skip("Node with Playwright is not installed")
+    found = []
+    for state, headers in (("first_use", None), ("empty", None), ("empty", READ_ONLY_HEADERS)):
+        root = tmp_path / f"{state}-{'read-only' if headers else 'operator'}"
+        settings = state_settings(state, root / "data")
+        with served_service(root / "service", settings, footer=BASELINE_FOOTER) as page:
+            seen = walk_ui(page, root, layout_stops(("finetune", "test"), _REASON_SIZES),
+                           headers=headers, state=state)
+        found += [f"{state}{' read-only' if headers else ''} {line}"
+                  for line in layout_problems(seen, rules=("adjacency", "hint-order"))
+                  if " finetune:" in line or " test:" in line]
+    assert found == [], found
+
+
+def test_a_read_only_viewers_test_body_that_scrolls_is_reached_by_the_keyboard(tmp_path):
+    """LR4p1, LR1's S5 (WCAG 2.1.1): as a read-only viewer, on a workspace the server lists, the
+    Run panel's body scrolls at 1366 x 768 and under and every control in it is locked; its only
+    focus stops were ⓘs and a reason phrase, whose focus opens a bubble, so the keyboard could
+    not scroll it (the walk's `scroll-relation`: "reached by no focus stop"). A region that
+    scrolls and holds no control the keyboard can stand on is now a focus stop of its own, a
+    named region (the shell's ``data-shep-region-stop``, as a sideways table frame is). In a real
+    browser (skipped without Node and Playwright): the walk's real keys scroll it."""
+    from tests.fixtures.browser import (READ_ONLY_HEADERS, layout_problems, layout_stops,
+                                        node_with_playwright, walk_ui)
+    from tests.fixtures.conditions import BASELINE_FOOTER
+    from tests.fixtures.registered_cohort import write_demo_workspace
+    from tests.fixtures.served_page import served_service
+
+    if node_with_playwright() is None:
+        pytest.skip("Node with Playwright is not installed")
+    demo = write_demo_workspace(tmp_path / "workspaces" / "demo")
+    (tmp_path / "registry").mkdir()
+    settings = {"SHEPHERD_WORKSPACES_ROOT": str(tmp_path / "workspaces"),
+                "SHEPHERD_REGISTRY": str(tmp_path / "registry"), "SHEPHERD_DEVICE": "cpu",
+                "SHEPHERD_KG_PATH": str(demo / "kg.json"), "SHEPHERD_DATA_DIR": str(demo)}
+    with served_service(tmp_path / "service", settings, footer=BASELINE_FOOTER) as page:
+        seen = walk_ui(page, tmp_path, layout_stops(("test",), ((1366, 768), (1280, 640))),
+                       headers=READ_ONLY_HEADERS, state="read_only")
+    scrolled = [s for s in seen if any(r.get("axis") == "y" for r in s.get("scroll") or ())]
+    assert scrolled, "no region of the page scrolls down: the condition was not reached"
+    assert layout_problems(seen, rules=("scroll-relation",)) == []
 
 
 def test_a_read_only_viewer_reads_why_the_reload_is_locked_beside_it(site, tmp_path):
@@ -3688,10 +3777,12 @@ def test_a_read_only_viewer_reads_why_the_reload_is_locked_beside_it(site, tmp_p
     (tmp_path / "seen.json").write_text(json.dumps(seen, ensure_ascii=False), encoding="utf-8")
     for size, got in seen.items():
         reason = got["reason"]
-        assert got["button"] == f"{tp.LOCK} ↻" and got["disabled"], (size, got)
+        assert got["button"] == f"{LOCK} ↻" and got["disabled"], (size, got)
         assert got["whole"] and reason and reason["whole"], (size, got)
-        # The line just above the ↻'s row: only the Run field's label between.
-        assert 0 <= reason["toRow"] <= 24, (size, got)
+        # Grouped with the ↻ it explains (the owner's answer 1 (b) of 2026-12-09): tied to it,
+        # after it in reading order, no other control between (was: a note above the row, the
+        # Run select between it and the ↻, the walk's `adjacency` line, T-A).
+        assert reason["tied"] and reason["follows"] and reason["between"] == [], (size, got)
         assert "listing the checkpoints opens them" in reason["text"], (size, got)
         assert got["listing"] == 1, (size, got)
 
@@ -5301,14 +5392,14 @@ def test_the_run_panels_rows_are_bars_of_whole_groups():
             block = block.parent
         return block
 
+    # Run → Checkpoint, the one arrangement (`model_list.pair_row`, LR4): Run, Checkpoint and
+    # the ↻ in one wrapping field row, then why they are off or empty, said once after the
+    # three (the owner's answer 1 (b) of 2026-12-09), never a note before them.
     row = row_of(by_id["shep-test-model-run"])
-    assert {"shep-grp", "shep-grp-grow", "shep-field-row"} <= set(row.elem_classes)
-    assert row_of(by_id["shep-test-model-reload"]) is row
-    # Its note first, why the lists are empty, on the line above the group
-    # (V-15; L7 SW-LK10: a reason of the bar's, the ↻'s for the shared rule).
-    assert "shep-bar" in row.parent.elem_classes
-    assert row.parent.children == [by_id["shep-test-model-why"], row]
-    assert "shep-bar-note" in by_id["shep-test-model-why"].elem_classes
+    assert {ml.PAIR_ROW, "shep-field-row"} <= set(row.elem_classes)
+    assert row_of(by_id["shep-test-model"]) is row and row_of(by_id["shep-test-model-reload"]) is row
+    assert row.children[-1] is by_id["shep-test-model-why"]
+    assert "shep-beside" in by_id["shep-test-model-why"].elem_classes
     top = row_of(by_id["shep-test-job-head"])
     assert {"shep-test-job-top", "shep-bar"} <= set(top.elem_classes)
     assert "shep-grp-grow" in by_id["shep-test-job-head"].elem_classes
@@ -5945,3 +6036,49 @@ def test_the_job_cards_details_stay_as_the_reader_left_them_while_the_run_prints
     assert seen["ended"]["lead"] is True and seen["ended"]["open"] is True, seen
     assert seen["ended"]["shown"] is True and "scored batch 3" in seen["ended"]["log"], seen
     assert seen["nextJob"]["open"] is False and seen["nextJob"]["shown"] is False, seen
+
+
+def test_a_test_run_that_ends_elsewhere_and_the_acts_done_on_test_are_toasts(monkeypatch):
+    """PLAN §6 (LR4): a test run that ended while the reader was on another page was told
+    nowhere (Test's poll read only while Test was shown), and the acts that did what was asked
+    left a green box in the page: "The test run started. It checks…", Register's and Add
+    note's "ok" lines, what the page's own state shows. Now the poll writes the test runs'
+    marks on every page (`job_marks`), so a run read running and then ended, on Diagnosis, is
+    one toast that says so and to open Test, and none on Test itself; Start, Register and Add
+    note done are a toast each, their line empty, and the start's explanation is on the
+    running job's card. A refusal stays in the page."""
+    from datetime import datetime
+
+    import src.api.services.training_manager as tm
+
+    manager = tm.TrainingManager()
+    monkeypatch.setattr(tm, "training_manager", manager)
+    job = tm._Job(kind=tm.JOB_TYPES["test"], job_id="TEST-1", started=datetime.now())
+    manager._last["test"] = job
+    demo, _ctx, _registry = _page_component()
+    poll = _named(demo, "_poll")
+    describe = tp.notify.job_event(lambda _job: tp.JOB_SUBJECT, "Test")
+    for here, said in (("clinical", ["The test run finished. Open Test to see the result."]),
+                       (tp.PAGE, [])):
+        seen, found = None, []
+        for status in ("running", "running", "completed"):
+            job.status = status
+            marks = poll.fn(here, {"access": {}}, {"status": status}, None)[1] \
+                if here != tp.PAGE else tp.job_marks(manager=manager)
+            seen, events = tp.notify.changes(marks, seen, here, page=tp.PAGE, describe=describe)
+            found += [tp.notify.words(event) for event in events]
+        assert found == said, (here, found)
+
+    announced = []
+    monkeypatch.setattr(tp.notify, "announce", lambda event: announced.append(event.kind))
+    monkeypatch.setattr(tp, "register_selected", lambda *a: (True, "Registered."))
+    monkeypatch.setattr(tp, "add_note", lambda *a: (True, "The note was kept."))
+    request = gradio_request()
+    assert _named(demo, "_on_register").fn({}, {}, {}, None, "r", request) == ""
+    assert _named(demo, "_on_note").fn({}, {}, "r", "me", "seen", request)[0] == ""
+    assert announced == [tp.notify.SAVED, tp.notify.SAVED]
+    monkeypatch.setattr(tp, "register_selected", lambda *a: (False, "Not registered: no record."))
+    assert "Not registered: no record." in _named(demo, "_on_register").fn({}, {}, {}, None, "r",
+                                                                            request)
+    assert announced == [tp.notify.SAVED, tp.notify.SAVED]
+    assert tp.RUN_CHECKS in tp.job_body_html({"status": "running"}, [], ("none", ""))

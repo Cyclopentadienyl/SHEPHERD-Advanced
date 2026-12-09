@@ -2119,6 +2119,24 @@ shared rule or a page's item in LR4, never by a page override.
   tolerance. Regressions fail at `9106553` and pass after (`evidence/lr4m/`). **Left, not verified:** the LR1 walk
   at C1_compare and T1_results (DejaVu) on the real page; the stuck heads judged by the gate's focus and fold rules
   on the real page; checkpoint B's shots.)*
+
+  *(2026-12-09, **P1 as built** (`wt/lr4p1`, from `9106553`): Fine-tune and Test. **One Run → Checkpoint
+  arrangement**, `model_list.pair_row`/`pair_ids`: Run, Checkpoint, the list's reload, then one reason line naming the
+  three (question 1 (b)); Fine-tune and Test use it, Training can adopt it. **Replaced:** Fine-tune's right-aligned
+  reasons (`_why`, `.shep-ft-reasons`) and parent-row CSS, its ident's `RUN_FLOOR` grid (`ident_html`); Test's
+  hand-built lock and off lines (`phrase_line`/`marked_line`, each naming its control: T-A); the note form's second
+  scroll region (the form now in the Result body); the shared fingerprint's `nowrap` (LR2G-CUT-1: its label wraps, its
+  value, Copy and ⓘ one `shep-unit`); Test's ok/amber/grey boxes (`marked_line`); Test's literal " · " in the
+  server-fixed values (`SEP`) and in an unreadable checkpoint's reason (a sentence), the report name's `nowrap` date
+  (`bound_html`), a run id cut to 8 characters (its own last part), a digest cut (`short_hex`), the check labels' and
+  Cancel's `nowrap`. **Shell:** a region that scrolls with no plain focus stop is a named region stop (S5); a dimmed
+  control and its reason get scroll margins so the nearest scroll shows both. **Toasts (§6):** Fine-tune's children
+  and Test's runs on `notify.away_notices`; Test's started line, Register and Add note done, and Fine-tune's plain
+  Stop done (`confirm_stop(subject=)`) are toasts, the start's explanation on the running job's card; refusals stay
+  in the page. **T4:** no change (each Start phrase was already one target). **Left:** Fine-tune's task options keep
+  their one " · " (an option's form, skill §8) and its tags' "more" summary its `nowrap`; Training is not moved onto
+  `pair_row` (lane M's page); question 10 (b) is lane S's cut. Not run here: the whole LR1 walks and checkpoint B's
+  screenshots. Evidence: `evidence/lr4p1/`.)*
 - **Pass condition:** for each page, LR1's gate zero under the conditions its change touches, its visual-review report
   delivered, its listed special cases gone, and no page override left for a rule a component holds.
 - **Not verified, at the end of the programme unless done:** whole pages and flows against every AA criterion (so no

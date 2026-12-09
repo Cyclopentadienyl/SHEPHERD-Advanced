@@ -153,9 +153,10 @@ from src.models.bundle.record import listed_spec
 from src.models.bundle.spec import TASKS, hops_problem
 from src.utils.run_plan import new_run_hops, new_run_settings, new_run_values
 from src.webui.components import model_list as ml
+from src.webui.components import notify
 from src.webui.components import renderers as r
 from src.webui.components import training_console as tc
-from src.webui.components.chips import gated, operator_only
+from src.webui.components.chips import gated
 from src.webui.components.help import help_button
 from src.webui.components.workspaces import read_workspaces, redact, workspaces_root
 from src.webui.operator_access import operator_access, refusal_html
@@ -538,6 +539,10 @@ def identity_html(ws: Mapping[str, Any]) -> str:
 
 #: The element ids of Start and Stop, which a dimmed one's reason names (R-WHY's ``data-for``).
 START_ID, STOP_ID = "ft_start", "ft_stop"
+#: Run, Checkpoint and the list's Refresh (`model_list.pair_row`): a reason for the three is said
+#: once after them, naming the three (`model_list.pair_ids`; the owner's answer 1 (b) of
+#: 2026-12-09).
+PARENT_IDS = ml.pair_ids("ft_run", "ft_checkpoint", "ft_refresh")
 
 
 def _said_above(ws_notice: Any, gpu: Optional[Mapping[str, Any]]) -> bool:
@@ -785,7 +790,7 @@ def _products(child: Mapping[str, Any], *, operator: bool,
     if status in ("cancelled", "refused") or not child.get("run_dir"):
         return "no run", None
     if not operator:
-        return f"{tc.LOCK_ICON} not shown: reading the checkpoints is an operator control", None
+        return r.phrase_line(D8, lock=True, words="Not shown:"), None
     found = products.get(f"{child['run_dir']}|{status}") or {}
     if found.get("problem"):
         return f"not read: {r.e(found['problem'])}", None
@@ -825,8 +830,7 @@ def _child_view(child: Mapping[str, Any], *, operator: bool,
     architecture, run = _run_parts(child.get("run_dir"))
     if run:
         whole = f"{architecture}/{run}"
-        run_html = (f'<div class="shep-ft-run">{r.ident_html(r.run_name(run) or whole, title=whole)}'
-                    "</div>")
+        run_html = r.ident_html(r.run_name(run) or whole, title=whole)
     else:
         run_html = ('<span class="shep-muted">not started yet</span>' if status == "queued" else
                     '<span class="shep-muted">never started</span>')
@@ -933,13 +937,15 @@ def refused_html(tasks: Any, values: Mapping[str, Any], touched: Any, *,
             + r.status_mark("error" if tried else "warn", words) + "</span>")
 
 
-def _why(icon: str, text: str = "", *, phrase: str = "") -> str:
-    """A reason in the shared form (`shep-reason`: its mark, hidden from a screen reader, in a
-    column of its own; the sweep's L7 check, C5: a page's own form, so the walk read Start and
-    Refresh as off with no reason for a read-only viewer): the page's words (escaped), then a
-    dimmed control's phrase (R-WHY, `renderers.reason_phrase`), either or both."""
-    words = " ".join(part for part in (r.e(text), phrase) if part)
-    return f'<span class="shep-reason shep-ft-reason">{icon}<span>{words}</span></span>'
+#: D8's cause key (`renderers.REASONS`): a request D8 refuses, said by its phrase after the lock.
+D8 = "d8"
+
+
+def _need(control: str, cause: str) -> str:
+    """**A dimmed control's local cause in the page's words** (R-WHY, SW-C11), the shared line
+    (`renderers.marked_line`, led by the need, `renderers.need_words`) naming `control` (its
+    ``data-for``), so the control's ``aria-describedby`` points at it."""
+    return r.marked_line("neutral", r.need_words(cause), control=control)
 
 
 def running_child(status: Mapping[str, Any]) -> Optional[str]:
@@ -999,22 +1005,21 @@ def actions_view(status: Mapping[str, Any], *, access: Any,
     shown = tc.stop_shown(status, child_job)
     view = {"start": False, "stop": False, "stop_reason": "", "stop_shown": shown}
     if not access.allowed:
-        view["reason"] = _why(tc.LOCK_ICON, phrase=operator_only(control=START_ID))
-        view["stop_reason"] = _why(tc.LOCK_ICON, phrase=operator_only(control=STOP_ID)) if shown else ""
+        view["reason"] = r.phrase_line(D8, control=START_ID, lock=True)
+        view["stop_reason"] = r.phrase_line(D8, control=STOP_ID, lock=True) if shown else ""
     elif s == "stopping":
-        view["reason"] = _why(r.DISABLED_MARK, r.need_words("a training job is stopping"))
+        view["reason"] = _need(START_ID, "a training job is stopping")
         if shown:
-            view["stop_reason"] = _why(r.DISABLED_MARK, r.need_words("this Fine-tune job is stopping"))
+            view["stop_reason"] = _need(STOP_ID, "this Fine-tune job is stopping")
     elif child_running:
         view["stop"] = not confirming
-        view["reason"] = _why(r.DISABLED_MARK, r.need_words("this Fine-tune job is running"))
+        view["reason"] = _need(START_ID, "this Fine-tune job is running")
     elif s == "running":
-        view["reason"] = _why(r.DISABLED_MARK, r.need_words(
-            "a training job is running: Research › Training shows it"))
+        view["reason"] = _need(START_ID, "a training job is running: Research › Training shows it")
     elif gpu and gpu.get("notice"):
         view["reason"] = r.phrase_line(gpu["notice"], control=START_ID)
     elif gpu:
-        view["reason"] = _why(r.DISABLED_MARK, phrase=r.reason_phrase("gpu_busy", control=START_ID))
+        view["reason"] = r.phrase_line("gpu_busy", control=START_ID)
     else:
         view["start"] = True
         view["reason"] = ""
@@ -1050,8 +1055,7 @@ def _card_view(mode: Optional[Mapping[str, Any]], cache: Optional[Mapping[str, A
     return (card, gr.update(**gated(START_LABEL, access.allowed, interactive=view["start"])),
             gr.update(**gated(STOP_LABEL, access.allowed, interactive=view["stop"]),
                       visible=view["stop_shown"]),
-            f'<div class="shep-ft-reasons">{view["reason"]}</div>',
-            f'<div class="shep-ft-reasons">{view["stop_reason"]}</div>',
+            view["reason"], view["stop_reason"],
             gr.update(visible=asking), setup_html(ws_notice, gpu), cache)
 
 
@@ -1065,17 +1069,34 @@ def _refresh_card(mode, cache, request: gr.Request, ws=None):
     return _card_view(mode, cache, request, ws)
 
 
+#: **What a Fine-tune job is called in a toast** (`notify.Event`'s subject): one child run of
+#: a Fine-tune start, each its own training job; the toast says the event and to open
+#: Fine-tune, whose card holds the child, its state and its products (PLAN §6).
+JOB_SUBJECT = "The Fine-tune job"
+
+
+def job_marks() -> str:
+    """**The Fine-tune jobs' marks** (`notify.away_notices`): the training slot's latest job
+    while it is a Fine-tune start's child (`TrainingManager.job_state`'s third value), never a
+    job Training started (Training marks those: TOAST-FT-1), read under the runner's lock, no
+    file."""
+    job, state, child = training_manager.job_state("training")
+    return notify.job_marks({job: state} if job and child else {})
+
+
 def _poll(location, mode, cache, request: gr.Request, ws=None):
-    """The shell's slow timer (``queue=False``), while Fine-tune is shown: the
-    card, the actions and the setup notice; nothing while another page is
-    shown."""
+    """The shell's slow timer (``queue=False``) on every page: the Fine-tune jobs' marks
+    (`job_marks`: a child that ends while the reader is elsewhere is a toast); while Fine-tune
+    is shown, the card, the actions and the setup notice too, nothing else while another page
+    is."""
+    marks = job_marks()
     if location != PAGE:
-        return (gr.update(),) * CARD_OUTPUTS
+        return (gr.update(),) * CARD_OUTPUTS + (marks,)
     try:
-        return _card_view(mode, cache, request, ws)
+        return (*_card_view(mode, cache, request, ws), marks)
     except Exception:  # noqa: BLE001 - a tick that raises would stop the page's updates
         logger.exception("The Fine-tune job could not be read")
-        return (gr.update(),) * CARD_OUTPUTS
+        return (gr.update(),) * CARD_OUTPUTS + (marks,)
 
 
 # =============================================================================
@@ -1134,9 +1155,8 @@ def _on_finetune_bases(request: gr.Request, ws, current):
     empty = gr.update(choices=[], value=None)
     refresh = gr.update(**gated(REFRESH_LABEL, access.allowed))
     if not access.allowed:
-        why = _why(tc.LOCK_ICON, "Not listed: listing the bases opens them.",
-                   phrase=operator_only(control="ft_refresh"))
-        return {}, empty, empty, f'<div class="shep-ft-reasons">{why}</div>', refresh
+        return {}, empty, empty, r.phrase_line(D8, control=PARENT_IDS, lock=True,
+                                               words="Not listed: listing the bases opens them."), refresh
     name = (ws or {}).get("name")
     if not name:
         # With no dataset listed the setup notice says why, once, above
@@ -1146,7 +1166,7 @@ def _on_finetune_bases(request: gr.Request, ws, current):
         # for a choice.
         notice = (ws or {}).get("notice")
         if notice:
-            return {}, empty, empty, r.phrase_line(notice, control="ft_run"), refresh
+            return {}, empty, empty, r.phrase_line(notice, control=PARENT_IDS), refresh
         listed = (ws or {}).get("choices")
         note = bases_note_html({}, "Select a dataset first.") if listed else ""
         return {}, empty, empty, note, refresh
@@ -1299,9 +1319,10 @@ def _on_finetune_stop(request: gr.Request, mode):
     this event's own request; then the Training page's own stop
     (`training_console.confirm_stop`), which reaches a running child only
     (`running_child`): it stops it and so cancels the queued ones, and never
-    stops another page's job."""
+    stops another page's job. A plain stop is a toast alone, the card's state
+    showing it (PLAN §6); one that cancelled queued children says so in the page."""
     return tc.confirm_stop(operator_access(request), mode, reaches=running_child,
-                           what="Fine-tune child")
+                           what="Fine-tune child", toast_done=True, subject=JOB_SUBJECT)
 
 
 def _start(ws, parents, key, tasks, device, run_name, values: Mapping[str, Any],
@@ -1525,16 +1546,14 @@ def create_finetune_page(ctx: Any) -> None:
                                                   elem_id="ft_dataset")
                             identity = plain_html(identity_html({}), elem_id="ft_identity",
                                                   elem_classes=["shep-beside"])
-                        # Run → Checkpoint, two cascading selects side by side (the
-                        # skill's §4), then the list's Refresh; on a narrow form they
-                        # wrap, one under the other.
-                        with gr.Row(elem_classes=["shep-ft-parent-row", "shep-field-row"]):
-                            run_select = gr.Dropdown(label="Run", choices=[], value=None,
-                                                     elem_id="ft_run")
-                            checkpoint = gr.Dropdown(label="Checkpoint", choices=[], value=None,
-                                                     elem_id="ft_checkpoint")
-                            refresh = gr.Button(REFRESH_LABEL, size="sm", scale=0, elem_id="ft_refresh")
-                        bases_note = plain_html("", elem_id="ft_bases_note")
+                        # Run → Checkpoint, the one arrangement (`model_list.pair_row`):
+                        # the two cascading selects side by side where the column holds
+                        # both, one under the other where it does not, the list's Refresh
+                        # on the last box's line, then the list's line (`bases_note_html`,
+                        # or why the three are off, said once after them).
+                        run_select, checkpoint, refresh, bases_note = ml.pair_row(
+                            run_id="ft_run", checkpoint_id="ft_checkpoint", reload_id="ft_refresh",
+                            why_id="ft_bases_note", reload_label=REFRESH_LABEL)
                         base = plain_html("", elem_id="ft_base")
                     with gr.Column(elem_id="ft_children_col", elem_classes=["shep-ft-col"]):
                         tasks = gr.CheckboxGroup(label="Tasks", choices=task_choices({}), value=[],
@@ -1668,9 +1687,15 @@ def create_finetune_page(ctx: Any) -> None:
         "outputs": [ws, dataset, identity, tasks, tasks_note],
         "show_progress": "hidden"}).then(**card_step).then(**bases_step).then(
         **base_step).then(**task_view_step).then(**ctx.chip_refresh)
-    # The shell's slow timer, a read-only poll without the queue.
+    # The shell's slow timer, a read-only poll without the queue, on every page: a Fine-tune
+    # job that ends while the reader is elsewhere is a toast that says so and to open Fine-tune
+    # (`notify.away_notices`, PLAN §6); its card holds the rest.
+    marks = notify.away_notices(page=PAGE, location=ctx.location,
+                                describe=notify.job_event(lambda _job: JOB_SUBJECT, "Fine-tune"),
+                                elem_id="ft_job_marks")
     ctx.timer_slow.tick(_poll, inputs=[ctx.location, mode, cache, ws],
-                        outputs=[card, start, stop, reason, stop_reason, confirm_row, setup, cache],
+                        outputs=[card, start, stop, reason, stop_reason, confirm_row, setup, cache,
+                                 marks],
                         queue=False, show_progress="hidden")
 
     # Every choice is kept ("multiple", `shell.picked`): one made while the
@@ -1746,15 +1771,6 @@ def create_finetune_page(ctx: Any) -> None:
 #: This page's element id (`shell.page_elem_id`), the scope of `PAGE_CSS`.
 _PAGE = "#" + page_elem_id(PAGE)
 
-#: The job card's Run column at its narrowest: nine characters of the code
-#: font (14 px), the widest word every child's run name holds, its task's
-#: ("patients-": the runner names a child's run after its task), so no
-#: child's own task word is cut (it was at seven, "patien…", whatever the
-#: card's width). Past it the column takes its share of the card's room; a
-#: name's token wider than that share is cut, never widening the table (the
-#: review of a6aae90).
-RUN_FLOOR = "76px"
-
 #: This page's style sheet (listed in `src/webui/app.py`'s ``PAGE_CSS``).
 #: Nothing under 14 px; status colours only through the ``--shep-status-*``
 #: tokens.
@@ -1780,14 +1796,6 @@ PAGE_CSS = f"""
 {_PAGE} .shep-ft-cols {{ flex-wrap: wrap !important; align-items: flex-start !important; gap: var(--shep-space-2) var(--shep-space-5) !important; }}
 {_PAGE} .shep-ft-cols > .shep-ft-col {{ flex: 1 1 24rem !important; min-width: 0 !important; gap: var(--shep-space-2) !important; }}
 {_PAGE} .shep-ft-cols > #ft_children_col {{ flex-basis: 37.5rem !important; }}
-/* Run and Checkpoint side by side where the column holds both, else one under the other; their
-   group keeps a select's floor beside Refresh, so Refresh stays on the last box's line. */
-{_PAGE} .shep-ft-parent-row > .form {{ flex: 1 1 14rem !important; min-width: min(14rem, 100%) !important; }}
-/* A read-only viewer's line on the list (it is not listed, Refresh is locked) ends under Refresh,
-   the row's last control, as a refusal's reason stands under what it turns off (the sweep's L7
-   check, C5: from the row's start it ended 330 px left of Refresh at 1366 x 768). */
-{_PAGE} #ft_bases_note .shep-ft-reasons {{ display: flex; justify-content: flex-end; }}
-{_PAGE} #ft_run, {_PAGE} #ft_checkpoint {{ flex: 1 1 18rem !important; min-width: 0 !important; }}
 {_PAGE} .shep-ft-ds {{ font-size: var(--shep-body-size); display: flex; flex-wrap: wrap; gap: 4px 6px; align-items: center; }}
 {_PAGE} .shep-ft-ds-row {{ align-items: flex-end !important; flex-wrap: wrap !important; gap: var(--shep-space-2) var(--shep-space-3) !important; }}
 {_PAGE} .shep-ft-ds-row > .form:has(#ft_dataset) {{ flex: 1 1 17.5rem !important; min-width: 0 !important; }}
@@ -1807,7 +1815,7 @@ PAGE_CSS = f"""
 {_PAGE} .shep-ft-tags > .shep-more[open] > summary + * {{ margin-top: var(--shep-space-item); }}
 {_PAGE} .shep-ft-base .shep-kv {{ font-size: var(--shep-key-size); gap: 2px 14px; }}
 /* Lines that say nothing take no room (and no gap of their column). */
-{_PAGE} #ft_identity:not(:has(.shep-ft-ds, p)), {_PAGE} #ft_bases_note:not(:has(p, .shep-ft-reason)), {_PAGE} #ft_base:not(:has(.shep-ft-base)), {_PAGE} #ft_tasks_note:not(:has(p)), {_PAGE} #ft_freeze_note:not(:has(p)), {_PAGE} #ft_hops_note:not(:has(p)), {_PAGE} #ft_several_note:not(:has(p)) {{ display: none !important; }}
+{_PAGE} #ft_identity:not(:has(.shep-ft-ds, p)), {_PAGE} #ft_base:not(:has(.shep-ft-base)), {_PAGE} #ft_tasks_note:not(:has(p)), {_PAGE} #ft_freeze_note:not(:has(p)), {_PAGE} #ft_hops_note:not(:has(p)), {_PAGE} #ft_several_note:not(:has(p)) {{ display: none !important; }}
 /* The line on what the operator set and Reset to reference: the shared row of words beside a
    control only while they are one line (`shep-beside-row`; its text the shared `.shep-setby`). */
 {_PAGE} .shep-ft-why {{ margin: 0; font-size: var(--shep-key-size); line-height: var(--shep-lh-prose); color: var(--shep-text-2); }}
@@ -1829,12 +1837,10 @@ PAGE_CSS = f"""
 {_PAGE} .shep-ft-start-row > button, {_PAGE} .shep-ft-stop-row > button {{ padding: 0 14px !important; height: 40px; }}
 /* Each reason beside its button only while it is one line (the shared `shep-beside`). */
 {_PAGE} .shep-ft-start-why, {_PAGE} #ft_stop_reason {{ gap: var(--shep-space-1) !important; }}
-{_PAGE} .shep-ft-start-why:not(:has(.shep-ft-reason, .shep-nb-rel, .shep-ft-hops-warn)) {{ display: none !important; }}
-{_PAGE} #ft_hops_warn:not(:has(.shep-ft-hops-warn)), {_PAGE} #ft_reason:not(:has(.shep-ft-reason, .shep-nb-rel)), {_PAGE} #ft_refused:not(:has(.shep-ft-refused)) {{ display: none !important; }}
+{_PAGE} .shep-ft-start-why:not(:has(.shep-reason, .shep-ft-hops-warn)) {{ display: none !important; }}
+{_PAGE} #ft_hops_warn:not(:has(.shep-ft-hops-warn)), {_PAGE} #ft_reason:not(:has(.shep-reason)), {_PAGE} #ft_refused:not(:has(.shep-ft-refused)) {{ display: none !important; }}
 {_PAGE} #ft_hops_warn {{ font-size: var(--shep-key-size); line-height: var(--shep-lh-prose); }}
 {_PAGE} #ft_refused {{ font-size: var(--shep-body-size); line-height: var(--shep-lh-prose); }}
-{_PAGE} .shep-ft-reason > svg {{ flex: none; margin-top: 3px; }}
-{_PAGE} .shep-ft-reason > .shep-nb-mark {{ flex: none; }}
 /* Start's and Stop's notices, each a note under its button: a refusal carries the shared mark of
    a refusal (`training_console.notice_html`); an empty one takes no room. */
 {_PAGE} #ft_notice, {_PAGE} #ft_stop_notice {{ font-size: var(--shep-body-size); overflow-wrap: anywhere; }}
@@ -1846,12 +1852,10 @@ PAGE_CSS = f"""
 /* The card's table fits its card (T08-flow-6: kept on one line, its heads and its run name made
    it wider than the card, its last column cut at the panel's edge): a head of a word or two wraps
    at its spaces, a run name after its own hyphens (never inside a token, as Compare's run ids);
-   a number never breaks. The run's narrowest is a floor (`RUN_FLOOR`), not its longest token:
-   past it the run takes its share of the card, up to its whole name, and a token wider than that
-   share (a name with no hyphen, the whole id of a directory not named by its start time) wraps as
-   the shared identifier does (`renderers.ident_html`: before its own separators, inside a piece
-   as the last resort), never cut and never widening the table (the review of a6aae90; LR2a: it
-   ended in an ellipsis). */
+   a number never breaks. The run is the shared identifier alone (`renderers.ident_html`: its
+   narrowest its widest piece, "-patients", so no task word is cut; before its own separators,
+   inside a piece as the last resort), never cut and never widening the table, with no floor or
+   cap of the page's own (LR4: `RUN_FLOOR`'s grid retired; LR2a: it ended in an ellipsis). */
 {_PAGE} .shep-ft-table {{ width: 100%; border-collapse: collapse; font-size: var(--shep-body-size); }}
 {_PAGE} .shep-ft-table th {{ text-align: left; font-size: var(--shep-key-size); font-weight: 600; color: var(--shep-text-2); padding: 6px; border-bottom: 1px solid var(--shep-border); vertical-align: bottom; }}
 {_PAGE} .shep-ft-table td {{ padding: 8px 6px; border-bottom: 1px solid var(--shep-border); vertical-align: top; min-width: 0; }}
@@ -1871,7 +1875,6 @@ PAGE_CSS = f"""
 {_PAGE} .shep-ft-child {{ padding: 8px 0; border-bottom: 1px solid var(--shep-border); }}
 {_PAGE} .shep-ft-child:first-child {{ border-top: 1px solid var(--shep-border); }}
 {_PAGE} .shep-ft-child-t {{ margin: 0 0 6px; font-size: var(--shep-body-size); font-weight: 600; color: var(--shep-text); }}
-{_PAGE} .shep-ft-run {{ display: grid; grid-template-columns: minmax({RUN_FLOOR}, max-content); }}
 {_PAGE} .shep-ft-links {{ margin: 0; }}
 {_PAGE} .shep-link {{ border: 0; background: none; padding: 0; color: var(--shep-accent-text); font-size: var(--shep-body-size); cursor: pointer; font-weight: 400; }}
 {_PAGE} .shep-link:hover {{ text-decoration: underline; }}
