@@ -294,6 +294,28 @@ def test_a_read_only_request_is_refused_before_anything_is_read(site, monkeypatc
     assert _tree(site.registry) == {}
 
 
+def test_a_refusal_names_no_server_path(site, monkeypatch):
+    """D7 (the recheck of the integration, 2026-12-08; LR4p3): a refusal Evaluation data import
+    shows names no absolute server path. A KG edge set's checkpoint the build cannot read and
+    a case file the intake directory does not list are said under their folder's name
+    (`workspaces.server_words`, the dashboard's one redaction), as its listing problems are.
+    Until then the first named the checkpoint by its whole path and the second the intake
+    directory's."""
+    request = operator_request(monkeypatch)
+    models = _models()
+    target = site.demo / "runs" / "gatv2" / BASE_RUN / "checkpoints" / "last.pt"
+    target.write_bytes(b"<!doctype html><html><body>Sign in</body></html>\n")
+    form = ev.ImportForm(ev.KG_EDGES, "demo", checkpoint=site.base_key, role="test",
+                         label="kg-junk")
+    _preview, kg = ev.preview_version(form, models, request)
+    _preview, intake = ev.preview_version(_supplied(source="missing.json"), None, request)
+    for refusal, folder in ((kg, "<workspaces>"), (intake, "<intake>")):
+        assert refusal.startswith("Refused: ") and folder in refusal, refusal
+        assert str(site.root) not in refusal and "/tmp" not in refusal, refusal
+        assert refusal.endswith("Nothing was written."), refusal
+    assert f"<workspaces>/demo/runs/gatv2/{BASE_RUN}/checkpoints/last.pt" in kg, kg
+
+
 def test_only_a_listed_case_file_and_a_listed_checkpoint_are_read(site, monkeypatch):
     request = operator_request(monkeypatch)
     for name in ("../intake/cases.json", str(site.intake / "cases.json"), "missing.json"):
@@ -594,8 +616,9 @@ def test_a_checkpoint_torch_cannot_read_is_refused_in_our_words_and_logged(site,
     own text (its "Weights only load failed …", the operand it met, a link to its
     documentation), which goes to the service log once. Until then the view said "Refused:
     …/last.pt could not be read as a checkpoint (UnpicklingError: Weights only load failed.
-    In PyTorch 2.6 … https://pytorch.org/…)". (The checkpoint's server path before the words
-    is the registry's naming, a D7 line recorded for Datasets' move, LR4.)"""
+    In PyTorch 2.6 … https://pytorch.org/…)". (The checkpoint's place before the words is
+    the registry's naming, shown under its folder's name since LR4p3: D7,
+    `test_a_refusal_names_no_server_path`.)"""
     import logging
 
     models = _models()  # listed while it still reads, then replaced by a page of markup
@@ -771,6 +794,23 @@ def test_import_version_is_gated_and_dimmed_by_its_causes(site, monkeypatch):
     dimmed, why = ev.open_state(unset, "demo", {"allowed": True})
     assert dimmed["interactive"] is False and "Needs a results registry" in why
     assert 'data-notice="registry"' in ev.workspace_line_html(unset, "demo")
+
+
+def test_a_dimmed_import_or_open_in_test_names_the_line_that_says_why(site, monkeypatch):
+    """**A dimmed Import, Open in Test › or Import version… is tied to the need beside it**
+    (R-WHY; LR4p3, LR1's adjacency at 9106553: "Import" and "Open in Test ›" dimmed with no
+    aria-describedby, nothing tied to it says why, in the Datasets states walk): each need
+    names its control (``data-for``), so the shell points its ``aria-describedby`` at it."""
+    from src.webui.components import datasets_page as dsp
+
+    data = dsp.read_datasets()
+    none, why = ev.test_state(data, "demo", None, None)
+    assert none["interactive"] is False and f'data-for="{ev.TEST_ID}"' in why
+    for preview, changed in ((None, ()), ({"nothing": False}, ("label",)), ({"nothing": True}, ())):
+        update, why = ev.import_state(preview, changed)
+        assert update["interactive"] is False and f'data-for="{ev.IMPORT_ID}"' in why, preview
+    dimmed, why = ev.open_state(data, "nowhere", {"allowed": True})
+    assert dimmed["interactive"] is False and f'data-for="{ev.OPEN_ID}"' in why
 
 
 # --------------------------------------------------------------------------- the hand-offs

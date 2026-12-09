@@ -394,11 +394,13 @@ def _verb(choice: Any, stage: Any) -> str:
             "server_file": "Copying"}.get(str(choice), "Reading")
 
 
-def job_line_html(job: Optional[Mapping[str, Any]]) -> str:
+def job_line_html(job: Optional[Mapping[str, Any]], *, control: Optional[str] = None) -> str:
     """**The one job line** in the list's footer (§4.4's data job states), from the job as
     the runner reads it: running ("◌ Downloading 1 of 2: MONDO"), stopping, done, failed,
     cancelled and interrupted, each by the one renderer of a data job's state
-    (`renderers.job_state_html`: its mark, shape and word); "" before any job."""
+    (`renderers.job_state_html`: its mark, shape and word); "" before any job. While the job
+    runs or stops, the line names the `control`s it is for (why Get is dimmed, what Cancel
+    stops), tied to them."""
     if not job:
         return ""
     items = _items(job)
@@ -418,9 +420,9 @@ def job_line_html(job: Optional[Mapping[str, Any]]) -> str:
             choice = items[roles.index(role)].get("choice")
             words = (f"{_verb(choice, progress.get('stage'))} {roles.index(role) + 1} of {n}: "
                      f"{ROLE_NAMES[role]}")
-        return r.job_state_html(status, words)
+        return r.job_state_html(status, words, control=control)
     if status == "stopping":
-        return r.job_state_html(status, f"Cancelling the {noun}.")
+        return r.job_state_html(status, f"Cancelling the {noun}.", control=control)
     at = f" at {when}" if when else ""
     if status == "completed":
         verb = "Downloaded" if noun == "download" else "Kept"
@@ -559,7 +561,7 @@ def ready_cell(data: Mapping[str, Any], role: str, choices: Mapping[str, Any]) -
         if job and _kept(_reached(job, role)) and (_running(job) or r.ended_today(job)):
             when = _new_time(data, job, role)
             new = "new" if len(ready) == 1 else "1 new"
-            first += (f' <span class="shep-muted shep-nowrap">{new}{", " + when if when else ""}'
+            first += (f' <span class="shep-muted">{r.bound_html(new + (", " + when if when else ""))}'
                       "</span>")
     else:
         first = ""
@@ -711,7 +713,8 @@ def plan(data: Mapping[str, Any], override: Mapping[str, bool], choices: Mapping
     if slot:
         out["line"] = r.marked_line("neutral", BUILD_RUNNING if slot.get("kind") == "build"
                                     else SLOTS_CLOSED if slot.get("status") == "closed"
-                                    else r.need_words(f"{slot.get('noun') or 'a data job'} is running"))
+                                    else r.need_words(f"{slot.get('noun') or 'a data job'} is running"),
+                                    control=GET_ID)
         return out
     retry = _retryable(job)
     if retry and not override and not choices:
@@ -728,14 +731,14 @@ def plan(data: Mapping[str, Any], override: Mapping[str, bool], choices: Mapping
             items.append({"role": role, **choice})
         out["ticks_on"] = True
         if not items:
-            out["line"] = r.marked_line("neutral", TICK_A_FILE)
+            out["line"] = r.marked_line("neutral", TICK_A_FILE, control=GET_ID)
         else:
             refused = [i["role"] for i in items if i["method"] == "configured"
                        and ((data.get("sources") or {}).get(i["role"]) or {}).get("problem")]
             out.update(act="get", label=f"Get {_files_word(len(items))}", items=items,
                        interactive=not refused)
             out["line"] = (r.marked_line("neutral", r.need_words(
-                f"change the source of {ROLE_NAMES[refused[0]]} first")) if refused
+                f"change the source of {ROLE_NAMES[refused[0]]} first"), control=GET_ID) if refused
                 else f'<span class="shep-note">{r.e(_where_from(items))}</span>')
     if not allowed:
         out.update(interactive=False, ticks_on=False,
@@ -752,7 +755,10 @@ def foot_note_html(drawn: Mapping[str, Any], data: Mapping[str, Any],
         first = r.marked_line(said.get("kind") or "error", said["words"])
     elif drawn.get("line"):
         first = drawn["line"]
-    job = job_line_html(data.get("job")) if not data.get("notice") else ""
+    # While the job runs, its line is said once for both: why Get is dimmed and what Cancel
+    # stops (both named, so neither control stands between the other and the words).
+    job = (job_line_html(data.get("job"), control=f"{GET_ID} {CANCEL_ID}")
+           if not data.get("notice") else "")
     return "".join(f'<div class="shep-ds-ftline">{part}</div>' for part in (first, job) if part)
 
 
@@ -824,8 +830,7 @@ def _acquired_cell(item: Mapping[str, Any]) -> str:
         newest = receipts[-1]
         day = str(newest.get("acquired_at") or "")[:10]
         words = r.acquired_words(receipts)
-        said = (f'{r.e(words)} <span class="shep-nowrap">{r.e(day)}</span>' if day
-                else r.e(words))
+        said = (f'{r.e(words)} {r.bound_html(day)}' if day else r.e(words))
         if newest.get("method") == "adopted":
             said = r.status_mark("neutral", "Origin unknown") + f'<div class="shep-ds-sub2">{said}</div>'
     else:
@@ -1021,13 +1026,15 @@ def add_state(data: Mapping[str, Any], role: Optional[str], pick: Any,
     elif listing.get("notice"):
         why = r.phrase_line(listing["notice"], control=ADD_ID)
     elif listing.get("problem"):
-        why = r.marked_line("error", _said(listing["problem"], data.get("roots") or []))
+        why = r.marked_line("error", _said(listing["problem"], data.get("roots") or []),
+                            control=ADD_ID)
     elif not choices:
         # The line under it says the folder is on the server (`add_note`): each fact once.
         why = r.marked_line("neutral", r.need_words(
-            f"place a {ROLE_NAMES.get(role, 'source')} file in the import folder first"))
+            f"place a {ROLE_NAMES.get(role, 'source')} file in the import folder first"),
+            control=ADD_ID)
     elif value is None:
-        why = r.marked_line("neutral", CHOOSE_A_FILE)
+        why = r.marked_line("neutral", CHOOSE_A_FILE, control=ADD_ID)
     pick_update = {"choices": choices, "value": value, "interactive": bool(choices)}
     add_update = gated(ADD, allowed, interactive=value is not None)
     # The reason first, right under the control it dims (R-WHY), then where the files come

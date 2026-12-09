@@ -1122,6 +1122,7 @@ class PackageHost(NamedTuple):
     export_button: Any
     export_note: Any
     new_note: Any
+    both_note: Any
     table: Any
     table_html: Callable[..., str]
     run_bar: Any
@@ -1449,7 +1450,7 @@ def create_package_panel(ctx: Any, host: PackageHost) -> PackageView:
             return bf.JOB
         return gr.update()
 
-    for note in (host.new_note, host.export_note):
+    for note in (host.new_note, host.both_note, host.export_note):
         note.click(_on_pkg_show, inputs=[host.place], outputs=[host.place], show_progress="hidden",
                    **host.selection).then(**redraw)
     handoff.change(**redraw)

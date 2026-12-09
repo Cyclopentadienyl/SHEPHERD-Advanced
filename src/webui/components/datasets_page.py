@@ -108,9 +108,11 @@ from typing import Any, Dict, List, Mapping, NamedTuple, Optional, Tuple
 
 import gradio as gr
 
+from src.api.services.training_manager import training_manager
 from src.webui.components import build_form as bf
 from src.webui.components import datasets_packages as dp
 from src.webui.components import evaluation_import as ev
+from src.webui.components import notify
 from src.webui.components import package_panel as pp
 from src.webui.components import renderers as r
 from src.webui.components import sources_view as sv
@@ -366,23 +368,25 @@ class Column(NamedTuple):
 #: (`renderers.name_pieces_html`); sources are prose that wraps; a fact is short words, each
 #: fact read as one while the table has the room and wrapping only where keeping it whole
 #: would cost the table a column (`style.CELL_ROOMY`, the layout pass's second measure); a
-#: number (figures, a time, a fingerprint and its Copy) is whole always (``shep-nowrap``). A
-#: fact's or a number's header is words held whole while the table has the room.
-ROLES = ("name", "sources", "fact", "number")
+#: number (figures, a fingerprint and its Copy) is whole always (``shep-nowrap``); a date and
+#: its time are one unit that parts only between them (`renderers.bound_html`, the skill's
+#: text roles; LR4p3: the Built cell was a ``nowrap`` bar). A fact's, a number's or a date's
+#: header is words held whole while the table has the room.
+ROLES = ("name", "sources", "fact", "number", "date")
 #: **The workspaces table's columns, each by its role** (the header and the cells read them
-#: alike; no list of headers decides a mark). Built, the fingerprint and Train / val are
-#: numbers: whole always, as their cells were (read as facts, at 1366 x 768 configured the
-#: wide form wrapped "20 /" over "5" and the fingerprint's Copy under it).
+#: alike; no list of headers decides a mark). The fingerprint and Train / val are numbers:
+#: whole always, as their cells were (read as facts, at 1366 x 768 configured the wide form
+#: wrapped "20 /" over "5" and the fingerprint's Copy under it); Built is a date.
 COLUMNS = (
     Column("Name", "name", classes="shep-ds-name shep-w600"),
-    Column("Built (UTC)", "number", optional=True, classes="shep-ds-date"),
+    Column("Built (UTC)", "date", optional=True, classes="shep-ds-date"),
     Column("Dataset fingerprint", "number", help=("dataset-fingerprint", "Dataset fingerprint")),
     Column("Sources", "sources", optional=True, classes="shep-ds-src"),
     Column("Train / val", "number", num=True),
     Column("In use", "fact", help=("datasets-in-use", "In use"), classes="shep-ds-use"),
 )
 #: The roles whose header is words held whole while the table has the room.
-_HELD_HEADS = ("fact", "number")
+_HELD_HEADS = ("fact", "number", "date")
 
 
 def _classes(column: Column, *, head: bool) -> str:
@@ -437,7 +441,7 @@ def table_html(data: Mapping[str, Any], run_bar: Optional[str], selected: Option
                                        digits=digits)
                    if r.is_digest(fingerprint) else _fingerprint_missing(row))
         on = name == selected
-        cells = (r.name_pieces_html(name), r.e(built) if built else r.NOT_RECORDED.lower(),
+        cells = (r.name_pieces_html(name), r.bound_html(built) if built else r.NOT_RECORDED.lower(),
                  fp_cell, r.sources_html(row),
                  r.e(r.pair_text(row.get("train_samples"), row.get("val_samples"))),
                  _marks(row, data, run_bar))
@@ -558,7 +562,7 @@ def imported_html(row: Mapping[str, Any], *, said: bool) -> str:
         return ""
     when = str(imported["imported_at"])
     when = when[:16].replace("T", " ") if len(when) >= 16 else when
-    value = f'<span class="shep-nowrap">{r.e(when)}</span>'
+    value = r.bound_html(when)
     if not said and imported.get("package"):
         value += r.e(", from ") + r.name_pieces_html(imported["package"])
     return r.summary_list([(IMPORTED_TITLE, value)])
@@ -683,7 +687,7 @@ def optional_html(row: Mapping[str, Any], *, grouped: bool = False) -> str:
     row said the releases a second time just above the group (the fix stage's
     D2, 2026-11-29)."""
     built = r.built_date(row.get("build"))
-    rows = [("Built (UTC)", r.e(built) if built else r.NOT_RECORDED.lower())]
+    rows = [("Built (UTC)", r.bound_html(built) if built else r.NOT_RECORDED.lower())]
     if not grouped:
         rows.append(("Sources", r.sources_html(row)))
     return '<div class="shep-ds-optkv">' + r.summary_list(rows) + "</div>"
@@ -775,6 +779,40 @@ def sources_updates(view: Any) -> List[Any]:
     return [gr.update(visible=shown), gr.update(visible=shown), gr.update(visible=False), False]
 
 
+#: **The page's data jobs, as a toast names them** (PLAN §6, the skill's §9a): a source download
+#: (Sources' Get), a workspace build (it publishes the workspace), a package's import and export.
+JOB_SUBJECTS = {sv.JOB_KIND: "The source download", bf.JOB_KIND: "The workspace build",
+                pp.IMPORT_KIND: "The package import", pp.EXPORT_KIND: "The package export"}
+#: The page's job marks (`notify.away_notices`), the hidden box its tick writes on every page.
+JOB_MARKS_ID = "shep-ds-job-marks"
+#: What a data job's change of state says while the reader is on another page: the job by its
+#: kind (the mark's key is ``kind:job id``), and Datasets to see it, where its view shows its
+#: state, cause and actions.
+JOB_EVENT = notify.job_event(lambda key: JOB_SUBJECTS.get(key.split(":", 1)[0], "A data job"),
+                             "Datasets")
+
+
+def data_job_marks() -> str:
+    """**The page's data jobs' marks** (`notify.job_marks`): each kind's latest job and its
+    record's state, read under the runner's lock alone (`job_state`, no file), so the shell's
+    fast tick reads them whichever page is shown and a job that ends while the reader is
+    elsewhere is a toast; its view's job state holds the rest (LR4p3)."""
+    states = {}
+    for kind in JOB_SUBJECTS:
+        job, state, _child = training_manager.job_state(kind)
+        if job:
+            states[f"{kind}:{job}"] = state
+    return notify.job_marks(states)
+
+
+def with_job_marks(poll: Any) -> Any:
+    """The page's one tick (`poll`, its views' hand-offs) with the data jobs' marks after its
+    outputs, written on every page (`data_job_marks`)."""
+    def _page_tick(*args: Any) -> List[Any]:
+        return [*poll(*args), data_job_marks()]
+    return _page_tick
+
+
 def handed_view(handed: Any, view: Any, name: Any) -> Tuple[Any, Any, Any]:
     """**The view another page asked for** (`PageContext.datasets_view`), taken as
     the page opens: its view, its workspace while it is a name, its return; with
@@ -813,18 +851,24 @@ def create_datasets_page(ctx: Any) -> None:
                     table = plain_html('<p class="shep-ds-empty shep-empty">Reading the server’s '
                                        'workspace list…</p>', elem_id="shep-ds-table",
                                        js_on_load=_ROWS_JS)
-                with gr.Row(elem_classes=["shep-panel-ft"]):
-                    # New workspace… (`build_form`) and Import package… (`datasets_packages`):
-                    # each form opens in the details' place; one line for a cause both share,
-                    # their words after them (the shared ``shep-beside``).
-                    new_button = gr.Button(bf.NEW, variant="secondary", interactive=False,
-                                           elem_id=bf.NEW_ID, scale=0)
-                    import_button = gr.Button(pp.IMPORT, variant="secondary", interactive=False,
-                                              elem_id=dp.IMPORT_ID, scale=0)
-                    new_note = plain_html("", elem_id="shep-ds-new-note",
-                                          elem_classes=["shep-beside"], js_on_load=bf.SHOW_JS)
-                    import_note = plain_html("", elem_id=dp.IMPORT_NOTE_ID,
-                                             elem_classes=["shep-beside"])
+                with gr.Row(elem_classes=["shep-panel-ft", "shep-bar"]):
+                    # New workspace… (`build_form`) and Import package… (`datasets_packages`),
+                    # each form opening in the details' place: two groups of the shared bar,
+                    # each opener's own line right after it (``shep-beside``), and a cause both
+                    # share said once, the bar's note under both (`build_form.BOTH_NOTE_ID`;
+                    # the owner's answer 1 (b), 2026-12-09; LR1's A7).
+                    with gr.Row(elem_classes=["shep-grp"]):
+                        new_button = gr.Button(bf.NEW, variant="secondary", interactive=False,
+                                               elem_id=bf.NEW_ID, scale=0)
+                        new_note = plain_html("", elem_id="shep-ds-new-note",
+                                              elem_classes=["shep-beside"], js_on_load=bf.SHOW_JS)
+                    with gr.Row(elem_classes=["shep-grp"]):
+                        import_button = gr.Button(pp.IMPORT, variant="secondary",
+                                                  interactive=False, elem_id=dp.IMPORT_ID, scale=0)
+                        import_note = plain_html("", elem_id=dp.IMPORT_NOTE_ID,
+                                                 elem_classes=["shep-beside"])
+                    both_note = plain_html("", elem_id=bf.BOTH_NOTE_ID,
+                                           elem_classes=["shep-bar-note"], js_on_load=bf.SHOW_JS)
             with gr.Column(elem_classes=["shep-panel", "shep-sized", "shep-ds-details"],
                            elem_id="shep-ds-ws-side") as ws_side:
                 details = plain_html(details_html({}, None), elem_id="shep-ds-details",
@@ -845,12 +889,12 @@ def create_datasets_page(ctx: Any) -> None:
                                                  elem_classes=["shep-beside"], js_on_load=bf.SHOW_JS)
             build = bf.create_build_view(ctx, bf.BuildHost(
                 access=access, view=view, data=data_state, selection=SELECTION, details=ws_side,
-                new_button=new_button, new_note=new_note))
+                new_button=new_button, new_note=new_note, both_note=both_note))
             packages_view = dp.create_package_panel(ctx, dp.PackageHost(
                 access=access, view=view, data=data_state, selection=SELECTION, details=ws_side,
                 place=build.place, selected=selected, import_button=import_button,
                 import_note=import_note, export_button=export_button, export_note=export_note,
-                new_note=new_note, table=table, table_html=table_html,
+                new_note=new_note, both_note=both_note, table=table, table_html=table_html,
                 run_bar=ctx.training_workspace))
             sources = sv.create_sources_view(ctx, sv.SourcesHost(
                 access=access, view=view, selection=SELECTION))
@@ -859,12 +903,16 @@ def create_datasets_page(ctx: Any) -> None:
                 selection=SELECTION, read=read_datasets, view=view))
     # One tick for the page's data jobs (Sources' downloads, Workspaces' builds and package
     # jobs): the shell's fast timer, off the queue, the runner's memory only, a change handed
-    # to the view shown (`datasets_packages.watch_poll` adds the package jobs' watch).
-    ctx.timer_fast.tick(dp.watch_poll(sv.data_job_poll({sv.VIEW: sv.JOB_KIND,
-                                                        bf.VIEW: bf.JOB_KIND})),
+    # to the view shown (`datasets_packages.watch_poll` adds the package jobs' watch), and on
+    # every page the jobs' marks: a job that ends while the reader is elsewhere is a toast
+    # (`notify.away_notices`; PLAN §6), its view's state the rest.
+    marks = notify.away_notices(page=sv.PAGE, location=ctx.location, describe=JOB_EVENT,
+                                elem_id=JOB_MARKS_ID)
+    ctx.timer_fast.tick(with_job_marks(dp.watch_poll(sv.data_job_poll({sv.VIEW: sv.JOB_KIND,
+                                                                       bf.VIEW: bf.JOB_KIND}))),
                         inputs=[ctx.location, view, sources.seen, build.seen, packages_view.seen],
                         outputs=[sources.seen, sources.handoff, build.seen, build.handoff,
-                                 packages_view.seen, packages_view.handoff],
+                                 packages_view.seen, packages_view.handoff, marks],
                         queue=False, show_progress="hidden")
     panels = [ws_main, ws_side, build.panel, evaluation.main, evaluation.side, evaluation.form,
               packages_view.panel]
@@ -1072,7 +1120,6 @@ PAGE_CSS = f"""
    into the cell's padding. */
 {_PAGE} .shep-dstbl td {{ padding-top: 7px; padding-bottom: 7px; }}
 {_PAGE} .shep-dstbl button.shep-copy {{ margin: -2px 0; }}
-{_PAGE} .shep-dstbl .shep-tag {{ height: auto; min-height: 24px; white-space: normal; border-radius: 12px; }}
 {_PAGE} .shep-dstbl th .shep-i {{ margin-left: 4px; }}
 {_PAGE} .shep-compare {{ margin: 0; font-size: var(--shep-body-size); color: var(--shep-text-2); overflow-wrap: anywhere; }}
 {_PAGE} .shep-ds-versions {{ display: flex; flex-direction: column; gap: 6px; }}
@@ -1085,7 +1132,6 @@ PAGE_CSS = f"""
 }}
 {_PAGE} .shep-dsvtbl td {{ overflow-wrap: break-word; }}
 {_PAGE} .shep-dsvtbl .shep-more p {{ margin: 4px 0 0; font-size: var(--shep-key-size); color: var(--shep-text-2); }}
-{_PAGE} #shep-ds-details .shep-v, {_PAGE} #shep-ds-details .shep-panel-hd h2 {{ overflow-wrap: anywhere; min-width: 0; }}
 /* The selected row's Built and Sources, said by its details only while the table drops those
    columns (the shell's fit marks the table's box, `{NARROW_ATTR}`): each fact once on the screen. */
 {_PAGE}:not(:has(#shep-ds-table [{NARROW_ATTR}])) .shep-ds-optkv {{ display: none !important; }}
@@ -1199,6 +1245,9 @@ __all__ = [
     "DATASETS_SELECTION",
     "DETAILS_TITLE",
     "INTRO",
+    "JOB_EVENT",
+    "JOB_MARKS_ID",
+    "JOB_SUBJECTS",
     "NO_VERSION_YET",
     "NO_WORKSPACE_YET",
     "OUTSIDE_PATH",
@@ -1211,6 +1260,7 @@ __all__ = [
     "VIEWS",
     "comparison_html",
     "create_datasets_page",
+    "data_job_marks",
     "details_html",
     "empty_html",
     "fresh_line",
@@ -1223,5 +1273,6 @@ __all__ = [
     "table_html",
     "use_note_html",
     "view_updates",
+    "with_job_marks",
     "versions_html",
 ]

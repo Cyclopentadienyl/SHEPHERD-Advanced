@@ -2161,6 +2161,55 @@ shared rule or a page's item in LR4, never by a page override.
   (which also names Apply and the two fields) are not seen together when the phrase is brought into view; one phrase
   for three buttons stacked on three lines cannot be in reach of each (pre-existing; a decision, not a patch). Question
   10 (b) comes from lane S's shared cut.)*
+
+  *(2026-12-09, **the inventory of the WCAG 2.2 AA criteria this round did not verify** (LR-D6; LR4p3, docs only).
+  Verified by this round's layout work, at the conditions §5.1 names and on the pages each step walked: 1.4.1, 1.4.3,
+  1.4.4, 1.4.10, 1.4.11, 1.4.12, 2.4.7, 2.4.11, 2.5.8, and 4.1.3 for the notices and toasts it touched (the skill's
+  §10). **Not verified** (no claim either way): 1.1.1 non-text content (the ⓘ, Copy and status shapes have names; the
+  charts and the family graph have no verified text alternative); 1.3.1 info and relationships and 1.3.2 meaningful
+  sequence (tables, lists, tabs and the tied words are unit-tested, no whole-page audit); 1.3.3 sensory
+  characteristics; 1.3.4 orientation (portrait windows are walked, a locked orientation is not checked); 1.3.5
+  identify input purpose; 1.4.5 images of text; 1.4.13 content on hover or focus (the help bubble is not checked
+  against it); 2.1.1 keyboard and 2.1.2 no keyboard trap (focus walks and
+  the compact navigation's keys, no whole flow by keyboard alone); 2.1.4 character key shortcuts; 2.2.1 timing
+  adjustable (the 10 s toasts rest on the exception that their facts are in the page, §6, not audited) and 2.2.2
+  pause, stop, hide (the polled job lines and the chips update by themselves); 2.3.1 three flashes; 2.4.1 bypass
+  blocks; 2.4.2 page titled; 2.4.3 focus order (walked at the stops, not whole flows); 2.4.4 link purpose; 2.4.5
+  multiple ways; 2.4.6 headings and labels; 2.5.1 pointer gestures, 2.5.2 pointer cancellation, 2.5.4 motion
+  actuation and 2.5.7 dragging movements; 2.5.3 label in name; 3.1.1 language
+  of page and 3.1.2 language of parts; 3.2.1 on focus and 3.2.2 on input (a pick that opens or redraws a panel);
+  3.2.3 consistent navigation, 3.2.4 consistent identification and 3.2.6 consistent help; 3.3.1 error
+  identification, 3.3.2 labels or instructions, 3.3.3 error suggestion and 3.3.4 error prevention (a build, an
+  import or a registry write: previews and Cancel exist, not audited); 3.3.7 redundant entry; 3.3.8 accessible
+  authentication (the WebUI has no sign-in of its own: D8 reads the request); 4.1.2 name, role, value (roles
+  unit-tested, no assistive-technology run); 4.1.3 for messages no step touched. **Judged not to apply, to confirm
+  with the pages:** 1.2.1 to 1.2.5 (no audio or video) and 1.4.2 audio control. Firefox and real screen readers are
+  not run (§7, "Not verified").)*
+  *(2026-12-09, P3 as built (`wt/lr4p3`): the Datasets page's other views. **A7** (the owner's answer 1 (b)): the
+  Workspaces list foot is two groups of the shared bar, New workspace… and Import package…, each with its own line
+  after it (`shep-beside`); a cause both share (D8, the workspaces folder, the data slot) is said once, the bar's note
+  under both (`build_form.BOTH_NOTE_ID`), its phrase tied to both by `data-for` and `aria-describedby`; it replaced
+  New workspace…'s line standing between the two buttons. **DR-8** was already built by LR3c's finish (`632cd8c`):
+  checked, unchanged. **D7**: every Evaluation data import refusal goes through `evaluation_import.refused`, each
+  absolute server path under its folder's name (`workspaces.redact_server`, the listing problems' rule), so a KG edge
+  set's checkpoint and the intake directory are named by `<workspaces>/…` and `<intake>`; `server_lists._echo` keeps
+  a cut value's closing quote (shared, needed so the redaction does not swallow the sentence). **Jobs**: a source
+  download, a build (with its publish), a package import and export are on LR2b's notices for jobs that change
+  elsewhere (`datasets_page.data_job_marks` into `notify.away_notices` from the page's one fast tick); on Datasets
+  each view's job state shows the job as before. **Text units**: the Built cell and row, Imported (UTC), Sources'
+  times and a file's acquired day are on `renderers.bound_html` (the Built column's role is now date); the page's
+  own `nowrap` on dates, its rule wrapping the shared tag and its `anywhere` on the details' heading are deleted.
+  No literal " · ", hand-built lock line or character cut was in these files (the six " · " are in Models, the
+  model list, Diagnosis and Fine-tune). **R-WHY ties** (found by LR1's adjacency gate on these views, the same at
+  `9106553`): Sources' Get and Add, the build form's Build, and Evaluation data's Import, Open in Test › and Import
+  version… said their need beside them tied to nothing; each need line now names its control through
+  `marked_line(control=)` (LR3c's mechanism), and while Get's own download runs the job line, said once after Get
+  and Cancel, names both (`renderers.job_state_html` takes the same optional `control`: shared, generic, default
+  unchanged). **Left:** Build, Get and Go (the package form's) and their Cancels write
+  States only, so they declare no `progress_on` line and an unexpected error stays in Gradio's Error toast (§6
+  "Unexpected errors, as built"; it needs each act to output its line, a flow change past this lane's budget);
+  the A17 states walk was run at `partial` only (both accesses, zero lines), the other states and the every-page
+  walks at the integration; no screenshots (checkpoint B takes them).)*
 - **Pass condition:** for each page, LR1's gate zero under the conditions its change touches, its visual-review report
   delivered, its listed special cases gone, and no page override left for a rule a component holds.
 - **Not verified, at the end of the programme unless done:** whole pages and flows against every AA criterion (so no

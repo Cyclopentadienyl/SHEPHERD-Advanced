@@ -343,7 +343,8 @@ def test_a_row_is_one_line_and_in_use_is_no_input_box(root, monkeypatch):
     built = r.built_date(row["build"])
     assert re.fullmatch(r"\d{4}-\d\d-\d\d \d\d:\d\d", built)
     cells = _row(html, "resampled")
-    assert dsp.cell_html(dsp.COLUMNS[1], built) in cells and "UTC" not in cells
+    # A date and its time: one unit that parts only between them (LR4p3, LR-D1).
+    assert dsp.cell_html(dsp.COLUMNS[1], r.bound_html(built)) in cells and "UTC" not in cells
     assert dsp.cell_html(dsp.COLUMNS[4], "20 / 5") in cells
     assert r.status_mark("ok", "in your Training run bar") in cells
     for retired in ("shep-mark-outline", "shep-mark-grey", "shep-mark-serve-same", "shep-ds-wide",
@@ -1383,9 +1384,10 @@ def test_the_panels_are_sized_by_what_they_hold_and_the_table_drops_optional_col
     # the layout pass's second measure), and wrap only where it would cost the table a column.
     from src.webui.style import CELL_ROOMY
 
-    # Since K6 (2026-11-24) by each column's declared role: a fact's or a number's header.
+    # Since K6 (2026-11-24) by each column's declared role: a fact's, a number's or a date's
+    # header (LR4p3: Built is a date).
     roomy = [re.sub(r"<[^>]+>", "", text).strip() for attrs, text in heads if CELL_ROOMY in text]
-    held = [c.head for c in dsp.COLUMNS if c.role in ("fact", "number")]
+    held = [c.head for c in dsp.COLUMNS if c.role in ("fact", "number", "date")]
     assert [x[:len(name)] for x, name in zip(roomy, held)] == held and len(roomy) == len(held), roomy
     marked = dsp.table_html(dsp.read_datasets(), "demo", "demo")
     assert f'<span class="{CELL_ROOMY}"><span class="shep-st shep-st-ok">' in marked
@@ -1406,7 +1408,7 @@ def test_roomy_cells_follow_the_columns_declared_role(root, monkeypatch):
 
     from src.webui.style import CELL_ROOMY
 
-    roles = {"Name": "name", "Built (UTC)": "number", "Dataset fingerprint": "number",
+    roles = {"Name": "name", "Built (UTC)": "date", "Dataset fingerprint": "number",
              "Sources": "sources", "Train / val": "number", "In use": "fact"}
 
     class Cells(HTMLParser):
@@ -1451,7 +1453,7 @@ def test_roomy_cells_follow_the_columns_declared_role(root, monkeypatch):
     assert len(heads) == len(names) and len(rows) % len(names) == 0 and len(rows) >= 2 * len(names)
     marked = lambda cell: CELL_ROOMY in cell["html"]     # noqa: E731
     for name, head in zip(names, heads):
-        held = roles[name] in ("fact", "number")
+        held = roles[name] in ("fact", "number", "date")
         assert (head["kids"] == [CELL_ROOMY]) is held and marked(head) is held, (name, head)
     for index, cell in enumerate(rows):
         name = names[index % len(names)]
@@ -1461,6 +1463,8 @@ def test_roomy_cells_follow_the_columns_declared_role(root, monkeypatch):
             assert cell["kids"] and set(cell["kids"]) == {CELL_ROOMY}, (name, cell)
         else:
             assert not marked(cell), (name, cell)
+        # A number whole always; a date a unit that parts only between it and its time
+        # (`renderers.bound_html`, LR4p3), no cell held whole by the page.
         assert ("shep-nowrap" in cell["class"].split()) is (role == "number"), (name, cell)
     in_use = [cell for index, cell in enumerate(rows) if names[index % len(names)] == "In use"]
     assert max(len(cell["kids"]) for cell in in_use) >= 2, in_use     # several facts, each held
@@ -1839,7 +1843,8 @@ def _text(markup) -> str:
 #: `build_form.draw`'s components by name, in its order.
 _DRAWN = ("details", "panel", "head", "lead", "fields", *bf.FIELDS, "name_note",
           *[f"note_{role}" for role in ("mondo", "hpo", "phenotype_hpoa", "genes_to_phenotype")],
-          "samples_note", "build", "cancel", "close", "foot", "new", "new_note", "drawn")
+          "samples_note", "build", "cancel", "close", "foot", "new", "new_note", "both_note",
+          "drawn")
 assert len(_DRAWN) == bf.DRAWN
 
 OPERATOR_ACCESS = {"allowed": True, "reason": None}
@@ -1901,6 +1906,20 @@ def test_new_workspace_opens_a_form_with_each_roles_one_ready_file_chosen(built)
     assert "shep-st-error" not in "".join(str(drawn[k]) for k in _DRAWN if "note" in k)
     assert bf.SAMPLES_NOTE in drawn["samples_note"] and bf.NAME_NOTE in drawn["name_note"]
     assert drawn["mondo"]["value"] is None and drawn["hpo"]["value"] == digests["hpo"]
+
+
+def test_a_dimmed_build_names_the_line_that_says_why(built):
+    """**A dimmed Build is tied to the need beside it** (R-WHY; LR4p3, LR1's adjacency at
+    9106553: "Build workspace dimmed with no aria-describedby: nothing tied to it says why"):
+    a field's need and the data slot's each name Build (``data-for``), so the shell points
+    its ``aria-describedby`` at the words."""
+    data = dsp.read_datasets()
+    fresh = _draw(data)
+    assert fresh["build"]["interactive"] is False
+    assert f'data-for="{bf.BUILD_ID}"' in fresh["foot"]
+    busy = _draw(data, slot={"kind": bf.JOB_KIND, "status": "running"})
+    assert busy["build"]["interactive"] is False
+    assert f'data-for="{bf.BUILD_ID}"' in busy["foot"]
 
 
 def test_a_fields_problem_is_the_services_and_stands_under_it_once_touched(built, monkeypatch):
@@ -2007,7 +2026,9 @@ def test_every_build_handler_that_acts_refuses_a_request_d8_refuses(built, monke
     locked = _draw(data, access=READ_ONLY_ACCESS)
     assert locked["build"]["interactive"] is False and "🔒" in locked["build"]["value"]
     assert "Operator controls only" in _text(locked["foot"])
-    assert locked["new"]["interactive"] is False and "Operator controls only" in _text(locked["new_note"])
+    # D8 dims both list openers: said once, under both (the owner's answer 1 (b), LR1's A7).
+    assert locked["new"]["interactive"] is False and locked["new_note"] == ""
+    assert "Operator controls only" in _text(locked["both_note"])
     assert all(locked[key]["interactive"] is False for key in bf.FIELDS)
     running = _draw(data, _build_job("running", built["digests"], progress={"stage": "building"}),
                     _slot()[0], bf.JOB, access=READ_ONLY_ACCESS)
@@ -2331,11 +2352,13 @@ def test_the_build_view_is_wired_in_the_selection_group_and_polls_off_the_queue(
     # three sights and hand-offs out).
     from src.webui.components import datasets_packages as dp
 
-    polls = [fn for fn in demo.fns.values() if fn.name == "_poll"
-             and fn.fn.__module__ in (sv.__name__, dp.__name__)]
-    assert len(polls) == 1 and polls[0].queue is False and polls[0].fn.__module__ == dp.__name__
+    # Since LR4p3 the page adds the data jobs' marks after them (`datasets_page.with_job_marks`).
+    polls = [fn for fn in demo.fns.values() if fn.name in ("_poll", "_page_tick")
+             and fn.fn.__module__ in (sv.__name__, dp.__name__, dsp.__name__)]
+    assert len(polls) == 1 and polls[0].queue is False and polls[0].fn.__module__ == dsp.__name__
     assert polls[0].targets == [(ctx.timer_fast._id, "tick")]
-    assert len(polls[0].inputs) == 5 and len(polls[0].outputs) == 6
+    assert len(polls[0].inputs) == 5 and len(polls[0].outputs) == 7
+    assert polls[0].outputs[-1].elem_id == dsp.JOB_MARKS_ID
     # Workspaces shown: the build's latest job is read and handed to the build view only.
     from src.api.services.training_manager import training_manager
 
@@ -2754,13 +2777,16 @@ const QUEUE_JS = __QUEUE_JS__;
   await page.click('#shep-page-datasets-button', { force: true });
   await page.waitForSelector('#shep-ds-new', { state: 'visible' });
   const words = (sel) => page.$eval(sel, (e) => e.textContent.replace(/\s+/g, ' ').trim()).catch(() => '');
+  // New workspace…'s line: its own, or the one under both list openers (LR1's A7).
+  const lines = () => page.$$eval('#shep-ds-new-note, #shep-ds-both-note', (es) => es.map((e) =>
+    e.textContent.replace(/\s+/g, ' ').trim()).filter(Boolean).join(' '));
   await quiet();
-  const out = { build: [await words('#shep-ds-new-note')] };
+  const out = { build: [await lines()] };
   fs.writeFileSync(flag, 'build');
   await page.waitForFunction(() => /build is running/.test(
-    (document.querySelector('#shep-ds-new-note') || {}).textContent || ''), null, { timeout: 20000 })
+    [...document.querySelectorAll('#shep-ds-new-note, #shep-ds-both-note')].map((e) => e.textContent).join(' ')), null, { timeout: 20000 })
     .catch(() => {});
-  out.build.push(await words('#shep-ds-new-note'));
+  out.build.push(await lines());
   await page.click('#shep-ds-view label:has-text("Sources")');
   await page.waitForSelector('#shep-ds-src-main', { state: 'visible' });
   await quiet();
@@ -3269,3 +3295,69 @@ def test_in_a_browser_the_datasets_controls_keep_their_edges_and_spacing(tmp_pat
     assert found == [], "\n".join(found)
     assert ui_problems(seen, rules=UI_RULES_UNFOCUSED) == []     # no stop walks its focus (R2-PROBE-1)
     assert layout_problems(seen, pages=("datasets",)) == []
+
+
+def test_a_data_job_that_ends_while_the_reader_is_elsewhere_is_a_toast_once(monkeypatch):
+    """PLAN §6 and the skill's §9a (LR4p3): every Datasets job (a source download, a workspace
+    build, which publishes it, a package's import and export) is on LR2b's mechanism for jobs
+    that change elsewhere. The page's one tick, off the queue on every page, writes each kind's
+    latest job and its state as the job marks (`notify.away_notices`' hidden box, whose one
+    queued listener runs on its change only); a job read running that ends while the reader is
+    on another page is announced once, by its kind, with Datasets to look at; on Datasets, at a
+    first reading or with nothing changed, nothing is. Fails at `9106553`: no marks, no toast."""
+    from src.api.services import training_manager as tm
+    from src.webui.app import create_gradio_app
+    from src.webui.components import notify
+
+    demo = create_gradio_app()
+    marks = [b for b in demo.blocks.values() if getattr(b, "elem_id", None) == dsp.JOB_MARKS_ID]
+    assert len(marks) == 1 and not isinstance(marks[0], gr.State)
+    writers = [fn for fn in demo.fns.values() if marks[0] in fn.outputs]
+    assert len(writers) == 1 and writers[0].queue is False
+    heard = [fn for fn in demo.fns.values() if (marks[0]._id, "change") in fn.targets]
+    assert len(heard) == 1 and heard[0].queue is not False
+
+    states = {bf.JOB_KIND: ("build-1", "running", False), "sources": ("sources-1", "running", False)}
+    monkeypatch.setattr(tm.training_manager, "job_state",
+                        lambda kind: states.get(kind, (None, "idle", False)))
+    first = dsp.data_job_marks()
+    assert notify.read_marks(first) == {"build:build-1": "running", "sources:sources-1": "running"}
+    seen, events = notify.changes(first, None, "training", page="datasets", describe=dsp.JOB_EVENT)
+    assert events == []                                    # the first reading: no event
+    states.update({bf.JOB_KIND: ("build-1", "completed", False),
+                   "sources": ("sources-1", "failed", False),
+                   "package_import": ("package_import-1", "completed", False)})
+    now = dsp.data_job_marks()
+    _, here = notify.changes(now, seen, "datasets", page="datasets", describe=dsp.JOB_EVENT)
+    assert here == []                                      # on Datasets its views show it
+    seen, events = notify.changes(now, seen, "training", page="datasets", describe=dsp.JOB_EVENT)
+    said = {notify.words(e): e.kind.level for e in events}
+    assert said == {"The workspace build finished. Open Datasets to see the result.": notify.SUCCESS,
+                    "The source download did not finish. Open Datasets to see why.": notify.ERROR}
+    assert notify.changes(now, seen, "models", page="datasets", describe=dsp.JOB_EVENT)[1] == []
+
+
+def test_a_date_and_its_time_part_only_between_them_and_no_page_rule_holds_a_tag_or_heading(
+        root, monkeypatch):
+    """LR-D1 and the skill's text roles (LR4p3): a date and its time are one unit that parts
+    only between them (`renderers.bound_html`), never a ``nowrap`` bar the page sets: the
+    workspaces table's Built cell, the narrow form's Built row and Imported (UTC). And the
+    page keeps no rule of its own for what a shared component holds: no ``anywhere`` break of
+    its headings and values (the shared ``.shep-kv > .shep-v`` breaks a value; a heading wraps
+    at its spaces) and no wrapping of the shared tag, whose short fixed cause stays whole."""
+    data = dsp.read_datasets()
+    row = next(x for x in data["rows"] if r.built_date(x.get("build")))
+    built = r.built_date(row["build"])
+    table = dsp.table_html(data, None, row["name"])
+    assert r.bound_html(built) in table and " " in built
+    assert not re.search(r'<td class="[^"]*shep-nowrap[^"]*">' + re.escape(r.bound_html(built)),
+                         table)
+    assert r.bound_html(built) in dsp.optional_html(row)
+    when = "2026-12-02T08:10:00Z"
+    imported = dsp.imported_html({**row, "imported": {"imported_at": when, "package": "p"}},
+                                 said=False)
+    assert r.bound_html("2026-12-02 08:10") in imported
+    own = dsp.PAGE_CSS.split("Evaluation data's own rules")[0]
+    assert not re.search(r"\.shep-panel-hd h2[^{]*\{[^}]*anywhere", own)
+    assert not re.search(r"#shep-ds-details \.shep-v[^{]*\{", own)
+    assert ".shep-tag" not in dsp.PAGE_CSS

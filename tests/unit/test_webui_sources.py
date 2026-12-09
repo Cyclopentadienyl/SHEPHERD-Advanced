@@ -357,7 +357,9 @@ def test_a_file_the_latest_job_kept_today_is_marked_new_in_its_row(store, monkey
     _no_job(monkeypatch, job)
     data = sv.read_sources(operator=True)
     hpo = _row(sv.roles_table_html(data, None, {}, {}, ticks_on=True), "hpo")
-    assert r.status_mark("ok", "2 files") in hpo and "1 new, 07:44 UTC" in hpo
+    assert r.status_mark("ok", "2 files") in hpo and "1 new, 07:44 UTC" in _text(hpo)
+    # Its count and its time each a unit of the shared text roles (LR4p3: no ``nowrap`` bar).
+    assert r.bound_html("1 new, 07:44 UTC") in hpo
     # A job of another day marks nothing new.
     job["ended"] = "2020-01-01T07:44:00Z"
     hpo = _row(sv.roles_table_html(sv.read_sources(operator=True), None, {}, {}, ticks_on=True),
@@ -865,6 +867,33 @@ def test_add_offers_the_import_folders_files_and_only_those(store):
     assert _text(note).count("on the server") == 1, _text(note)
 
 
+def test_a_dimmed_get_or_add_names_the_line_that_says_why(store):
+    """**A dimmed Get or Add is tied to the line that says why** (R-WHY; LR4p3, LR1's
+    adjacency: "Get dimmed with no aria-describedby: nothing tied to it says why", on
+    Sources' view and the controls' edges walk at 9106553): each need or cause beside it
+    names it (``data-for``), so the shell points its ``aria-describedby`` at the words."""
+    data = sv.read_sources(operator=True)
+    nothing = sv.plan(data, {"genes_to_phenotype": False}, {}, OPERATOR)
+    assert nothing["interactive"] is False
+    assert f'data-for="{sv.GET_ID}"' in nothing["line"]
+    busy = sv.plan({**data, "slot": {"kind": "build"}}, {}, {}, OPERATOR)
+    assert busy["interactive"] is False and f'data-for="{sv.GET_ID}"' in busy["line"]
+    for role, pick in (("mondo", None), ("phenotype_hpoa", None)):
+        _pick, add, note = sv.add_state(data, role, pick, OPERATOR)
+        assert add["interactive"] is False and f'data-for="{sv.ADD_ID}"' in note, role
+    _pick, add, note = sv.add_state({"intake": {"mondo": {"problem": "unreadable"}}}, "mondo",
+                                    None, OPERATOR)
+    assert add["interactive"] is False and f'data-for="{sv.ADD_ID}"' in note
+    # While its own download runs, Get is dimmed and the job line after Get and Cancel is the
+    # cause, said once for both (what Cancel stops), so no control stands between Get and it.
+    running = {**data, "job": _job(progress={"stage": "receiving", "role": "mondo"})}
+    drawn = sv.plan(running, {}, {}, OPERATOR)
+    assert drawn["interactive"] is False
+    assert f'data-for="{sv.GET_ID} {sv.CANCEL_ID}"' in sv.foot_note_html(drawn, running, None)
+    ended = _job("completed", ended="2026-11-29T07:47:00Z")
+    assert "data-for" not in sv.job_line_html(ended, control=sv.GET_ID)   # an ended job dims nothing
+
+
 # --------------------------------------------------------------------------- the handlers
 class _Event:
     def __init__(self, data):
@@ -1326,8 +1355,9 @@ def test_sources_is_the_second_view_and_its_writers_run_in_the_selection_group()
     # The poll: the shell's fast timer, off the queue, writing only what it saw and a hand-off
     # (the page's one tick for its data views since G2: Sources', the build's and, since lane
     # P5-D, the package jobs', `datasets_packages.watch_poll`).
-    poll = fns["_poll"]
-    assert poll.queue is False and len(poll.outputs) == 6
+    poll = fns["_page_tick"]
+    # (Its seventh output, since LR4p3: the page's data jobs' marks, `notify.away_notices`.)
+    assert poll.queue is False and len(poll.outputs) == 7
     assert any(t[0] is ctx.timer_fast for t in poll.targets) or poll.targets
     # The page's opening and a view chosen are followed by the view's read.
     redraws = [fn for fn in demo.fns.values() if fn.name == "_redraw"]

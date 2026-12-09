@@ -1817,3 +1817,22 @@ and the bar's one phrase "Operator controls only" (it names Apply and the two fi
 phrase is brought into view; three buttons on three lines and one phrase cannot all be in reach (a decision for the
 owner, not patched per page). The 1850 × 960 first-use `scroll-relation` timing line at `#shep-dl-bd` (above, LR1's
 list) stays as it was.
+
+## LR4p3: the Datasets page's other views (`wt/lr4p3`, 2026-12-09)
+
+From `9106553`. Evidence in the lane's `evidence/lr4p3/` (PROGRESS.md, logs). Each "before" ran on `9106553` (a
+`git archive` snapshot, or the base file copied in by `git show`); no screenshots (checkpoint B takes them).
+
+| Item | Gate or test at `9106553` | After |
+| --- | --- | --- |
+| A7, the Workspaces list foot (answer 1 (b)) | `test_no_control_stands_between_a_foots_act_and_its_words`: Import package… between New workspace… and its line | passes: two groups, each opener's line after it, a cause both share said once under both (`data-for` both) |
+| D7, Evaluation data import's refusals | `test_a_refusal_names_no_server_path`: the checkpoint's whole server path | passes: `<workspaces>/…`, `<intake>` |
+| Datasets jobs on the notices for jobs that change elsewhere | `test_a_data_job_that_ends_while_the_reader_is_elsewhere_is_a_toast_once`: no marks | passes |
+| Dates on the text unit; the page's tag and heading rules | `test_a_date_and_its_time_part_only_between_them_and_no_page_rule_holds_a_tag_or_heading` | passes |
+| R-WHY ties (adjacency: "dimmed with no aria-describedby: nothing tied to it says why") | the build fits: 2 lines (Build); the controls' edges: 4 (Add, Build); Sources' view: 6 (Get, Add); the A17 states walk at `partial`: operator 53, read-only 14 (Add, Build, Evaluation data's Import and Open in Test ›), the same lines after the steps above | the build fits and the controls' edges pass; the states walk at `partial` passes both accesses (0 and 0); Sources' view passes once the running job's line is said once for Get and Cancel (an intermediate run tied it to Get alone: Cancel stood between them in reading order). Regressions: `test_a_dimmed_get_or_add_names_the_line_that_says_why`, `test_a_dimmed_build_names_the_line_that_says_why`, `test_a_dimmed_import_or_open_in_test_names_the_line_that_says_why` (each fails with the old file) |
+
+Run once each on the lane's code: the Datasets page's browser tests (13: 11 passed, the two above failing at base
+too, then passing on the tie fix), the package view's (4 passed), Sources' five (four passed, the view's test after
+the last fix), the A17 states walk at `partial` (after and base, then after the fix). Not run: the other A17 states, the every-page walks and the whole browser layer (the
+integration runs them); Fine-tune, Test and the other pages. Still open on these views: Build, Get and the package
+form's Go declare no `progress_on` line (PLAN §7, P3 as built).

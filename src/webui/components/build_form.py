@@ -188,6 +188,9 @@ NEW_ID = "shep-ds-new"
 #: The list footer's other opener, **Import package…** (`datasets_packages`, SPEC E.1): a cause
 #: dimming both is one line naming both (`new_state`).
 IMPORT_ID = "shep-ds-import"
+#: **The line a cause both openers share** (the owner's answer 1 (b), 2026-12-09): said once,
+#: under both, in the list's footer; each opener's own line stands right after it (LR1's A7).
+BOTH_NOTE_ID = "shep-ds-both-note"
 BUILD_ID = "shep-ds-build"
 CANCEL_ID = "shep-ds-build-cancel"
 #: The hidden component the page's tick hands a change of the latest build over through, whose
@@ -433,12 +436,12 @@ def build_state(values: Mapping[str, Any], problems: Mapping[str, str],
         if key in problems and notice:
             return False, r.phrase_line(notice, control=BUILD_ID)
     if slot:
-        return False, r.marked_line("neutral", _slot_need(slot))
+        return False, r.marked_line("neutral", _slot_need(slot), control=BUILD_ID)
     first = next((key for key in FIELDS if key in problems), None)
     if first is None:
         first = next((key for key in problems), None)
     if first is not None:
-        return False, r.marked_line("neutral", _need(first, values, data))
+        return False, r.marked_line("neutral", _need(first, values, data), control=BUILD_ID)
     return True, ""
 
 
@@ -637,6 +640,14 @@ def head_html(title: str, side: str) -> str:
 def new_state(data: Mapping[str, Any], job: Optional[Mapping[str, Any]],
               slot: Optional[Mapping[str, Any]], place: str,
               access: Mapping[str, Any]) -> Tuple[Dict[str, Any], str]:
+    """New workspace… and its line (`new_lines` says where the line stands)."""
+    update, line, _shared = new_lines(data, job, slot, place, access)
+    return update, line
+
+
+def new_lines(data: Mapping[str, Any], job: Optional[Mapping[str, Any]],
+              slot: Optional[Mapping[str, Any]], place: str,
+              access: Mapping[str, Any]) -> Tuple[Dict[str, Any], str, bool]:
     """**New workspace…** in the list's footer (the gated-button rule) and the line beside
     it: D8's lock and phrase; a folder's phrase (a build needs both, §2.10); the data
     slot's need (A09), with "Show it ›" while a build or a package job runs and its place
@@ -644,20 +655,23 @@ def new_state(data: Mapping[str, Any], job: Optional[Mapping[str, Any]],
     is one line naming both** (SPEC E.1, `IMPORT_ID`): D8 and the workspaces folder always,
     the data slot while no transfer folder's notice (`data["transfer_notice"]`) dims Import
     package… first; that line is this one, and Import package…'s own says nothing then
-    (`datasets_packages.import_state`)."""
+    (`datasets_packages.import_state`). The third value: whether the line names both, so it
+    stands under both (`BOTH_NOTE_ID`), not right after New workspace…."""
     allowed = bool(access.get("allowed"))
     both = f"{NEW_ID} {IMPORT_ID}"
     if not allowed:
-        return gated(NEW, False), r.phrase_line("d8", control=both, lock=True)
+        return gated(NEW, False), r.phrase_line("d8", control=both, lock=True), True
     if data.get("notice"):
-        return gated(NEW, True, interactive=False), r.phrase_line(data["notice"], control=both)
+        return (gated(NEW, True, interactive=False), r.phrase_line(data["notice"], control=both),
+                True)
     if data.get("sources_notice"):
         return (gated(NEW, True, interactive=False),
-                r.phrase_line(data["sources_notice"], control=NEW_ID))
+                r.phrase_line(data["sources_notice"], control=NEW_ID), False)
     if slot:
+        own = bool(data.get("transfer_notice"))
         return gated(NEW, True, interactive=False), slot_line(
-            slot, job, place, control=NEW_ID if data.get("transfer_notice") else both)
-    return gated(NEW, True), ""
+            slot, job, place, control=NEW_ID if own else both), not own
+    return gated(NEW, True), "", False
 
 
 def slot_line(slot: Mapping[str, Any], job: Optional[Mapping[str, Any]], place: Any, *,
@@ -696,8 +710,8 @@ def draw(view: Any, data: Mapping[str, Any], job: Optional[Mapping[str, Any]],
     details panel and this place's panel (shown only on the Workspaces view), its header
     and lead, the form (its fields written only when `fill`: a fresh form or a record's;
     otherwise only their choices and whether they can change), each field's note, Build,
-    Cancel build, Close and the footer's line, New workspace… and its line, and what was
-    drawn (`Drawn`)."""
+    Cancel build, Close and the footer's line, New workspace… with its own line and the line
+    of a cause it shares with Import package… (`new_lines`), and what was drawn (`Drawn`)."""
     data = data or {}
     access = access or {}
     allowed = bool(access.get("allowed"))
@@ -734,7 +748,7 @@ def draw(view: Any, data: Mapping[str, Any], job: Optional[Mapping[str, Any]],
     else:
         foot = line if form_shown else ""
         cancel = {"visible": False}
-    new_update, new_line = new_state(data, job, slot, place, access)
+    new_update, new_line, shared = new_lines(data, job, slot, place, access)
     build_update = {"visible": form_shown,
                     **gated(BUILD_AGAIN if ended else BUILD, allowed, interactive=usable)}
     drawn = Drawn(job_id=(job or {}).get("job_id") if place == JOB else None,
@@ -755,13 +769,14 @@ def draw(view: Any, data: Mapping[str, Any], job: Optional[Mapping[str, Any]],
         gr.update(visible=form_shown),
         foot,
         gr.update(**new_update),
-        new_line,
+        "" if shared else new_line,
+        new_line if shared else "",
         drawn._asdict(),
     ]
 
 
 #: How many components `draw` writes.
-DRAWN = 5 + len(FIELDS) + 1 + len(SOURCE_ROLES) + 1 + 4 + 2 + 1
+DRAWN = 5 + len(FIELDS) + 1 + len(SOURCE_ROLES) + 1 + 4 + 3 + 1
 
 
 # ---------------------------------------------------------------------------
@@ -875,8 +890,8 @@ def _on_show(evt: gr.EventData) -> Any:
 class BuildHost(NamedTuple):
     """What the Datasets page gives the build: D8's answer for the session, the view switch,
     the page's data (`datasets_page.read_datasets`), the keyword arguments of the page's
-    one selection group, the details panel it takes the place of, and New workspace… and
-    its line in the list's footer."""
+    one selection group, the details panel it takes the place of, and New workspace…, its
+    own line and the line of a cause it shares with Import package… in the list's footer."""
 
     access: Any
     view: Any
@@ -885,6 +900,7 @@ class BuildHost(NamedTuple):
     details: Any
     new_button: Any
     new_note: Any
+    both_note: Any
 
 
 class BuildView(NamedTuple):
@@ -958,7 +974,7 @@ def create_build_view(ctx: Any, host: BuildHost) -> BuildView:
     fields = [name, *picks, *numbers]
     drawn_outputs = [host.details, panel, head, lead, box, *fields, name_note, *pick_notes,
                      samples_note, build, cancel, close, foot, host.new_button, host.new_note,
-                     drawn]
+                     host.both_note, drawn]
     assert len(drawn_outputs) == DRAWN
 
     def _redraw(view, data, place_, mine_, closed_, touched_, access, said_, drawn_, *values,
@@ -1019,8 +1035,9 @@ def create_build_view(ctx: Any, host: BuildHost) -> BuildView:
         .then(**redraw).then(**ctx.chip_refresh)
     close.click(_on_close, inputs=[drawn, closed], outputs=[place, closed, said],
                 show_progress="hidden", **host.selection).then(**redraw)
-    host.new_note.click(_on_show, outputs=[place], show_progress="hidden",
-                        **host.selection).then(**redraw)
+    for note in (host.new_note, host.both_note):
+        note.click(_on_show, outputs=[place], show_progress="hidden",
+                   **host.selection).then(**redraw)
     # The tick is the page's one for its data views (`sources_view.data_job_poll`): it
     # writes `seen` and `handoff`.
     handoff.change(**redraw)
@@ -1086,6 +1103,7 @@ PAGE_CSS = f"""
 
 
 __all__ = [
+    "BOTH_NOTE_ID",
     "BuildHost",
     "BuildView",
     "DETAILS",
@@ -1106,6 +1124,7 @@ __all__ = [
     "VIEW",
     "create_build_view",
     "fresh_files",
+    "new_lines",
     "read_source_files",
     "slot_line",
 ]
