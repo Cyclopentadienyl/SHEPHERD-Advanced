@@ -399,7 +399,8 @@ def job_line_html(job: Optional[Mapping[str, Any]], *, control: Optional[str] = 
     the runner reads it: running ("◌ Downloading 1 of 2: MONDO"), stopping, done, failed,
     cancelled and interrupted, each by the one renderer of a data job's state
     (`renderers.job_state_html`: its mark, shape and word); "" before any job. While the job
-    runs or stops, the line is the cause of the `control` it dims (Get), tied to it."""
+    runs or stops, the line names the `control`s it is for (why Get is dimmed, what Cancel
+    stops), tied to them."""
     if not job:
         return ""
     items = _items(job)
@@ -754,7 +755,10 @@ def foot_note_html(drawn: Mapping[str, Any], data: Mapping[str, Any],
         first = r.marked_line(said.get("kind") or "error", said["words"])
     elif drawn.get("line"):
         first = drawn["line"]
-    job = job_line_html(data.get("job"), control=GET_ID) if not data.get("notice") else ""
+    # While the job runs, its line is said once for both: why Get is dimmed and what Cancel
+    # stops (both named, so neither control stands between the other and the words).
+    job = (job_line_html(data.get("job"), control=f"{GET_ID} {CANCEL_ID}")
+           if not data.get("notice") else "")
     return "".join(f'<div class="shep-ds-ftline">{part}</div>' for part in (first, job) if part)
 
 

@@ -884,11 +884,12 @@ def test_a_dimmed_get_or_add_names_the_line_that_says_why(store):
     _pick, add, note = sv.add_state({"intake": {"mondo": {"problem": "unreadable"}}}, "mondo",
                                     None, OPERATOR)
     assert add["interactive"] is False and f'data-for="{sv.ADD_ID}"' in note
-    # While its own download runs, Get is dimmed and the job line beside it is the cause.
+    # While its own download runs, Get is dimmed and the job line after Get and Cancel is the
+    # cause, said once for both (what Cancel stops), so no control stands between Get and it.
     running = {**data, "job": _job(progress={"stage": "receiving", "role": "mondo"})}
     drawn = sv.plan(running, {}, {}, OPERATOR)
     assert drawn["interactive"] is False
-    assert f'data-for="{sv.GET_ID}"' in sv.foot_note_html(drawn, running, None)
+    assert f'data-for="{sv.GET_ID} {sv.CANCEL_ID}"' in sv.foot_note_html(drawn, running, None)
     ended = _job("completed", ended="2026-11-29T07:47:00Z")
     assert "data-for" not in sv.job_line_html(ended, control=sv.GET_ID)   # an ended job dims nothing
 
