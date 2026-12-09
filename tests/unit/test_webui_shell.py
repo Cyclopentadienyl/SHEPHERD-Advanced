@@ -3980,7 +3980,10 @@ def test_each_fingerprint_is_said_once_with_twenty_results_and_for_a_read_only_v
 
 #: The four field rows' boxes and actions as drawn (D03): Fine-tune's base
 #: picker and Test's Run, at 1850 x 960 and at 1440 x 900 (where Fine-tune's
-#: two selects wrap, Checkpoint under Run).
+#: two selects wrap, Checkpoint under Run). Both are the one Run → Checkpoint row
+#: since LR4 (P1, `model_list.pair_row`): Test's Checkpoint select is read too, its
+#: ↻ on the last box's line (checkpoint B's run read Run alone, and found ↻ 91 px
+#: under it, beside Checkpoint).
 _ROWS_JS = r"""
 const ENGINE = require('playwright')[process.env.SHEP_WALK_BROWSER || 'chromium'];
 const QUEUE_JS = __QUEUE_JS__;
@@ -3999,7 +4002,7 @@ const QUEUE_JS = __QUEUE_JS__;
   for (const [w, h] of [[1850, 960], [1440, 900]]) {
     await page.setViewportSize({ width: w, height: h });
     for (const [name, fields, button] of [['finetune', ['ft_run', 'ft_checkpoint'], 'ft_refresh'],
-                                          ['test', ['shep-test-model-run'], 'shep-test-model-reload']]) {
+                                          ['test', ['shep-test-model-run', 'shep-test-model'], 'shep-test-model-reload']]) {
       await page.click(`#shep-page-${name}-button`); await idle();
       await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
       out[`${name}@${w}`] = await page.evaluate(([fields, button]) => {
@@ -8170,14 +8173,16 @@ def test_the_dimmed_words_rule_finds_disabled_said_beside_or_describing_a_dimmed
     words say what it needs. ``dimmed-words`` extends ``disabled-reason``: a disabled button whose
     reason beside it (``#dim-line``) or whose describing words (``aria-describedby``,
     ``#dim-desc``) say "disabled" is found; one beside its R-WHY phrase (``#dim-phrase``) passes,
-    and the phrase is a reason beside it for ``disabled-reason`` too. R-WHY's same-bar rule is
-    read from data: the cause's own notice in the same bar that names the button (``data-for``)
-    is its reason (``#dim-same``); a notice in the bar that names another control is not
-    (``#dim-other``)."""
+    and the phrase is a reason beside it for ``disabled-reason`` too. R-WHY's same-bar rule (the
+    cause's own notice in the same bar, before the button, naming it by ``data-for``, its
+    reason) is retired: checkpoint A's question 1, the owner's (b) of 2026-12-09, words before a
+    control are not next to it (lane M took the walk's reading out). So ``#dim-same`` is found by
+    ``disabled-reason``, as ``#dim-other`` (a notice in the bar naming another control) is; its
+    describing notice says no "disabled", so ``dimmed-words`` passes it."""
     found = reason_rules_seen
     assert _hits(found, "dimmed", "#dim-line") and _hits(found, "dimmed", "#dim-desc"), found["dimmed"]
     assert not _hits(found, "dimmed", "#dim-phrase") and not _hits(found, "dimmed", "#dim-same"), found["dimmed"]
-    assert not _hits(found, "disabled", "#dim-phrase") and not _hits(found, "disabled", "#dim-same"), found["disabled"]
+    assert not _hits(found, "disabled", "#dim-phrase") and _hits(found, "disabled", "#dim-same"), found["disabled"]
     assert _hits(found, "disabled", "#dim-other"), found["disabled"]
 
 
