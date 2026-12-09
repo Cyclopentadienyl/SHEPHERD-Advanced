@@ -2498,12 +2498,14 @@ _SHELL_JS = r"""
   // **Closing it gives the page back as it was** (checkpoint A's question 13, the owner's (a) of
   // 2026-12-09: the list stays in the flow, a page change while open, and closing it restores the
   // page's scroll position and its inputs). Opening it notes where the document and every region
-  // the reader had scrolled stood (`kept`); closing it without going to another page (Esc, the
+  // the reader had scrolled stood (`cnavKept`); closing it without going to another page (Esc, the
   // control again, a click elsewhere, the page shown picked) puts each back once the list is gone,
   // so neither the list's own room nor the scroll that brought it into view moves the reader. The
   // list touches no input: what was entered stays as it was. A pick of another page drops the
   // note (that page opens as a tab's click opens it).
-  var kept = null;
+  // Its own name: the script's `kept` is the page this tab showed, which `ShepShell.kept` hands to
+  // the page load (a second `var kept` in this one scope set it to null: a reload lost its page).
+  var cnavKept = null;
   function scrolled() {
     var out = [], all = document.body ? document.body.getElementsByTagName('*') : [];
     var se = document.scrollingElement || document.documentElement;
@@ -2517,9 +2519,9 @@ _SHELL_JS = r"""
   function cnavSet(open, focusButton, leaving) {
     var btn = document.getElementById('shep-cnav-btn'), list = document.getElementById('shep-cnav-list');
     if (!btn || !list) { return; }
-    if (open && !cnavOpen) { kept = scrolled(); }
-    var back = !open && cnavOpen && !leaving ? kept : null;
-    if (!open) { kept = null; }
+    if (open && !cnavOpen) { cnavKept = scrolled(); }
+    var back = !open && cnavOpen && !leaving ? cnavKept : null;
+    if (!open) { cnavKept = null; }
     cnavOpen = open;
     setAttr(btn, 'aria-expanded', open ? 'true' : 'false');
     setHidden(list, !open);

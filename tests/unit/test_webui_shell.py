@@ -1730,6 +1730,34 @@ def test_a_reload_comes_back_on_the_page_shown(tmp_path):
     assert seen["settings"]["hint"] is None and seen["clinical"]["hint"] is None
 
 
+def _script_names(js: str) -> list[str]:
+    """The names a script declares at its one scope's top level (`var` and `function` at two
+    spaces' indent), each `var` line's names read past its strings and brackets."""
+    names = []
+    for line in js.splitlines():
+        if (m := re.match(r"^  var (.*)$", line)):
+            decl = re.sub(r"'(?:\\.|[^'\\])*'|\"(?:\\.|[^\"\\])*\"", "''", m.group(1))
+            while (bare := re.sub(r"\([^()]*\)|\[[^\[\]]*\]|\{[^{}]*\}", "", decl)) != decl:
+                decl = bare
+            names += [n.group(1) for part in decl.split(",")
+                      if (n := re.match(r"\s*([A-Za-z_$][\w$]*)", part))]
+        elif (m := re.match(r"^  function ([A-Za-z_$][\w$]*)", line)):
+            names.append(m.group(1))
+    return names
+
+
+def test_the_shell_script_declares_each_of_its_names_once():
+    """The shell's head script is one function scope, so a name declared twice is one variable:
+    the compact list's scroll note (LR4, lane S, question 13) was a second ``var kept``, which
+    set the page this tab showed (`KEPT_PAGE`, handed to the page load by ``ShepShell.kept``) to
+    null, and a reload came back on Diagnosis (`test_a_reload_comes_back_on_the_page_shown`,
+    checkpoint B's run). Each top-level name is declared once."""
+    names = _script_names(shell._SHELL_JS)
+    assert "kept" in names and "goTo" in names and len(names) > 150     # the parser reads them
+    twice = sorted({n for n in names if names.count(n) > 1})
+    assert twice == [], twice
+
+
 # --------------------------------------------------------------------------- the stage hint
 def _stage_page():
     """The shell with stand-in pages and two cross-links, each a page's own
