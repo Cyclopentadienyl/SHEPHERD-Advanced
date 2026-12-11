@@ -1161,6 +1161,11 @@ PAGE_CSS = f"""
    elsewhere the box takes that rest, as an operator's does (the rows share their columns), and the
    phrase goes under Check and Save from their start (the shell's `besides`). */
 {_PAGE} .shep-dl-acts > [id^="dl_lock_"] {{ contain: inline-size; }}
+/* Under Check and Save, a line of its own, it adds nothing to their line either: the group's gap
+   before it, which the group's width still counted, is given back (`max-width` keeps its box in
+   the group). Where Create is offered the phrase follows Create (82fcfe0b), so a row's Check and
+   Save group held it or not, and the rows' boxes and buttons stood 8 px apart (C3, 1366 x 768). */
+{_PAGE} .shep-dl-acts > [id^="dl_lock_"][data-shep-own-line] {{ margin-inline-end: calc(-1 * var(--shep-gap-in)); max-width: 100%; }}
 {_PAGE} .shep-dl-field:has(:is([id^="dl_lock_"], [id^="dl_create_lock_"]) .shep-reason) > .shep-dl-create {{ flex: 1 1 100% !important; }}
 {_PAGE} .shep-dl-kv {{ gap: 4px 12px; grid-template-columns: max-content minmax(min-content, 1fr); }}
 {_PAGE} .shep-dl-kv > dt {{ width: 8em; }}

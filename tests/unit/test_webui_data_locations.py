@@ -1315,7 +1315,7 @@ const QUEUE_JS = __QUEUE_JS__;
         const bar = a.closest('.shep-bar'), grp = a.closest('.shep-grp') || bar, s = getComputedStyle(grp);
         const start = box(grp).left + grp.clientLeft + parseFloat(s.paddingLeft);
         return { column: q.left < p.right && q.right > p.left, nextLine: dy <= p.height,
-                 line: q.top < p.bottom && q.bottom > p.top, after: q.left >= p.right - 1,
+                 line: q.top < p.bottom && q.bottom > p.top, after: q.left >= p.right - 1, below: q.top >= p.bottom - 1,
                  bar: bar.contains(b), edge: Math.abs(q.left - start) <= 1 || Math.abs(box(b).left - start) <= 1,
                  dy: Math.round(dy) }; };
       // Whether a row's box and its Check and Save share a line, and whether the bar holds the
@@ -1374,8 +1374,9 @@ def test_each_rows_locked_buttons_say_why_beside_them(dl, tmp_path, monkeypatch,
     Create offered here, 38-556 and 190-1,371). In a real browser, nothing
     set (Create offered), a request D8 refuses: each row's visible locked
     button has the short phrase (`ROW_LOCKED`, the lock and "Operator
-    controls only") in its own row, on the line next to it (no more than
-    the button's own height above or below it), both wholly on screen when the
+    controls only") in its own row, after it, on the line next to the last
+    control it names (no more than that button's own height above or below
+    it), both wholly on screen when the
     button is brought to the middle of the view (the UI sweep of 2026-11-22
     laid each row out top to bottom, so the panel scrolls at 1850 x 960 and
     a button brought only as far as the view's edge left its phrase under
@@ -1387,7 +1388,10 @@ def test_each_rows_locked_buttons_say_why_beside_them(dl, tmp_path, monkeypatch,
     last line fell under its body's edge at 1850 x 960; the UI sweep's
     shared reason grid had once put it under the label column, 500 px from
     them), from their group's start since the owner's answer 1 (b) of
-    2026-12-09 (S-A: grouped with the controls it is for); Check and Save on the box's line wherever the bar holds the box
+    2026-12-09 (S-A: grouped with the controls it is for), and after Create,
+    the last control it names, where Create is offered (82fcfe0b; this test
+    still read it beside Save there until checkpoint B's fix lane, 2026-12-11);
+    Check and Save on the box's line wherever the bar holds the box
     at its least width and both beside it (K4: bound into their group, the
     phrase took them off it from 1550 x 830 down). An operator sees
     no lock and no phrase. Fails on d7ebfc3. The
@@ -1425,14 +1429,22 @@ def test_each_rows_locked_buttons_say_why_beside_them(dl, tmp_path, monkeypatch,
             for part, button in buttons.items():
                 assert button["text"].startswith("🔒 ") and button["disabled"], (size, key, part)
                 assert button["reason"] == f"🔒 {phrase}", (size, key, part, button)
-                assert button["sameRow"] and button["nextLine"], (size, key, part, button)
-                if part in ("check", "save"):
-                    # Beside Check and Save (the owner's word, 2026-11-19): a group of their
-                    # bar, on their line after them where it holds it (the sweep's L7 check, D6:
-                    # a line of its own under them made each read-only row a line taller, and
-                    # "Where these are kept ›" fell under the body's edge at 1850 x 960), else
-                    # the line under them, from their group's start (answer 1 (b), 2026-12-09).
-                    assert button["bar"], (size, key, part, button)
+                assert button["sameRow"] and button["bar"], (size, key, part, button)
+                last = ("create",) if "create" in buttons else ("check", "save")
+                if part not in last:
+                    # A control before the last it names: the phrase after it in the reading
+                    # order, on its line after it or under it (said once, grouped with the
+                    # controls it is for; the walk's `adjacency` reads them seen together).
+                    assert (button["line"] and button["after"]) or button["below"], (size, key, part, button)
+                else:
+                    assert button["nextLine"], (size, key, part, button)
+                    # After the last control it names (the owner's word, 2026-11-19; answer 1
+                    # (b), 2026-12-09): Check and Save's, or Create's where Create is offered
+                    # (82fcfe0b; beside Save it came before Create). On their line after them
+                    # where it holds it (the sweep's L7 check, D6: a line of its own under them
+                    # made each read-only row a line taller, and "Where these are kept ›" fell
+                    # under the body's edge at 1850 x 960), else the line under them, from
+                    # their group's start.
                     assert (button["line"] and (part == "check" or button["after"])) or (
                         button["edge"] and button["nextLine"]), (size, key, part, button)
                 if part == "check":
