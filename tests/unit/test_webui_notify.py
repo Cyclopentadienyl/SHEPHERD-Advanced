@@ -905,6 +905,19 @@ def test_the_marks_change_only_when_a_state_does():
     assert notify.read_marks(notify.job_marks({1: "failed"})) == {"1": "failed"}
 
 
+def test_a_reading_that_is_not_marks_is_none_and_says_nothing():
+    """KI-PROVENANCE-PIN (Codex's review of 4f634d2): `read_marks` parses only the marks string
+    a poll wrote, in memory. A string that is not marks, however deeply nested (at 4f634d2 a
+    RecursionError left it), or another type, reads as no marks: no notice, no error."""
+    for text in ("[" * 100_000, "{", '{"a": ', "null", "[1, 2]", '"failed"', "NaN", 5,
+                 {"a": "failed"}, ["a"], None):
+        assert notify.read_marks(text) is None, repr(text)[:40]
+    seen = {"a": "running"}
+    for text in ("[" * 100_000, '{"a": ', 7):
+        assert notify.changes(text, seen, "models", page="training",
+                              describe=DESCRIBE) == (seen, [])
+
+
 def test_the_away_notices_add_one_queued_listener_on_the_marks_change_only():
     """One hidden component the poll writes, one ``gr.State`` of what this session saw, one
     queued listener on the marks' change (no timer, no poll of its own, no poll made queued),

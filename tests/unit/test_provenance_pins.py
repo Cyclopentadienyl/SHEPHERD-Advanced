@@ -341,6 +341,12 @@ ALLOWED = {
         (1, _IN_MEMORY.format(what="the repr of a set row's values (value, configured, "
                                    "saved, source, pending, overridden), the token its "
                                    "Change… is drawn for; owner: Settings' data locations")),
+    # Away notices (LR2b): the job marks a poll wrote in a hidden component (`job_marks`),
+    # read back as a string in memory (KI-PROVENANCE-PIN, Codex's review of 4f634d2).
+    ("src/webui/components/notify.py", "read_marks", "json.loads"):
+        (1, _NOT_INPUT.format(what="the job marks string a poll wrote beside what it draws "
+                                   "(each job's key and state, `job_marks`), parsed in memory; "
+                                   "it opens no file; owner: the shared notices")),
     # The PyG install identity (BACKLOG 70, 71; research-comparison Stage 2):
     # the environment's description, never a run's input. Deploy time only;
     # deliberately not file_sha256, which carries the path-form poison.

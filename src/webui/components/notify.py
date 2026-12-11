@@ -364,10 +364,12 @@ def job_marks(states: Mapping[Any, Any]) -> str:
 
 
 def read_marks(text: Any) -> Optional[Dict[str, str]]:
-    """The marks back (`job_marks`), or None when there are none to read."""
+    """The marks back (`job_marks`), or None when there are none to read: the string a poll
+    wrote in the hidden component, parsed in memory (no file is read). A string that is not
+    marks, however nested, or another type, is None, never an error (KI-PROVENANCE-PIN)."""
     try:
         found = json.loads(text) if text else None
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, RecursionError):
         return None
     return {str(k): str(v) for k, v in found.items()} if isinstance(found, dict) else None
 
