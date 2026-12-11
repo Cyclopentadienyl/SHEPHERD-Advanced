@@ -219,7 +219,13 @@ const MEASURE = () => {
         + 'three of them</summary></details><button class="shep-copy"><span class="shep-copy-label">Copy'
         + '</span></button></div><div class="shep-field-row"><button>Start</button></div>'
         + '<span class="dr14-label" style="font-size: var(--shep-label-size)">Epochs<button class="shep-i">__I_ICON__</button></span>'
-        + '<button class="shep-copy shep-copy-icon">__COPY_ICON__<span class="shep-copy-label">Copy</span></button>';
+        + '<button class="shep-copy shep-copy-icon">__COPY_ICON__<span class="shep-copy-label">Copy</span></button>'
+        // A field as Gradio draws Training's Run name: its block hides its overflow, its label a
+        // centred row of the words, the field's ⓘ and the 40 px input.
+        + '<div class="dr14-field" style="overflow: hidden; width: 600px"><label style="display: flex; '
+        + 'align-items: center; gap: 8px"><span style="font-size: var(--shep-label-size)">Run name</span>'
+        + '<button class="shep-i shep-i-field">__I_ICON__</button><input style="height: 40px; '
+        + 'box-sizing: border-box; flex: 1"></label></div>';
       document.querySelector('.gradio-container').appendChild(host);
       const read = (sel) => {
         const e = host.querySelector(sel), cs = getComputedStyle(e), range = document.createRange();
@@ -239,6 +245,14 @@ const MEASURE = () => {
       };
       out.info = mark('.dr14-label > button.shep-i', '.dr14-label');
       out.copy_mark = mark('button.shep-copy-icon', 'button.shep-copy-icon');
+      // The field's ⓘ, its hit box and its ring (``::before``), each by how far it passes the
+      // field's box that hides its overflow (0: drawn whole).
+      const field = host.querySelector('.dr14-field'), fi = field.querySelector('button.shep-i');
+      const fr = field.getBoundingClientRect(), br = fi.getBoundingClientRect(), ring = getComputedStyle(fi, '::before');
+      const past = (r) => Math.max(0, fr.top - r.top, r.bottom - fr.bottom);
+      out.field_info = { box: past(br), ring: past({ top: br.top + parseFloat(ring.top),
+                                                     bottom: br.bottom - parseFloat(ring.bottom) }),
+                         height: br.height, row: fr.height };
       host.remove();
       return out;
     });
@@ -258,7 +272,7 @@ def test_the_text_follows_the_browsers_default_font_size_in_a_browser(tmp_path):
     32 px, none under the 14 px floor read as 0.875rem of the setting. On 0d4d1a0 (px tokens
     and theme) every size stayed put at 32 px. The shared boxes of a line of text (a Details ›
     summary, a record fold, Copy, a field row's button) grow with it, and so do the ⓘ's mark and
-    Copy's beside their words (DR-14)."""
+    Copy's beside their words (DR-14), a field's ⓘ drawn whole in its field's box."""
     from src.webui.app import create_gradio_app, mount_options
     from tests.fixtures.browser import node_with_playwright, run_node
     from tests.fixtures.models_states import build_world, use_state
@@ -313,4 +327,12 @@ def test_the_text_follows_the_browsers_default_font_size_in_a_browser(tmp_path):
         assert abs(large["mark"] - 2 * small["mark"]) <= 1, (name, small, large)
         assert small["box"] >= 24 and large["box"] >= 24, (name, small, large)
     assert (round(at16["boxes"]["info"]["mark"]), round(at16["boxes"]["copy_mark"]["mark"])) == (12, 14), at16["boxes"]
+    # A field's ⓘ is drawn whole in its field's box as the text grows (checkpoint B, 2026-12-11):
+    # under 200 % text the ⓘ's ring is taller than the field's words and its input and sets its
+    # row, and its hit box (the ring and a 2 px rim, lifted 1 px) passed that row by 3 px, cut by
+    # Gradio's block (Training's Run name at 1280 x 720). Fails on 366ed90 (3 px at 32 px, the
+    # ring 1 px); its hit box stays at least 24 px.
+    for size, boxes in (("16", at16["boxes"]), ("32", at32["boxes"])):
+        info = boxes["field_info"]
+        assert info["box"] == 0 and info["ring"] == 0 and info["height"] >= 24, (size, info)
 

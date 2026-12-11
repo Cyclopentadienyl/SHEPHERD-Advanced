@@ -153,9 +153,12 @@ def test_the_bubble_is_a_tooltip_previewing_and_a_dialog_when_pinned():
     assert "openSoon(btn)" in head and "__" not in head.replace("__pwned", "")
     assert h.BUBBLE_MAX_WIDTH == 320 and "max-width: 320px" in h.HELP_CSS
     assert f"MAX_W = {h.BUBBLE_MAX_WIDTH}" in head
-    # The hit box: at least HIT_TARGET, growing with its words (DR-14; read in a browser by
-    # test_webui_type_scale at 16 and 32 px).
-    assert h.HIT_TARGET >= 24 and f"width: max({h.HIT_TARGET}px, 1.5em); height: max({h.HIT_TARGET}px, 1.5em)" in h.HELP_CSS
+    # The hit box: at least HIT_TARGET, its ring growing with its words (DR-14), the rim between
+    # them only while the ring is smaller (read in a browser by test_webui_type_scale at 16 and
+    # 32 px, a field's ⓘ whole in its field's box).
+    assert h.HIT_TARGET >= 24 and f"--shep-i-ring: calc(max({h.HIT_TARGET}px, 1.5em) - 4px)" in h.HELP_CSS
+    assert f"width: max({h.HIT_TARGET}px, var(--shep-i-ring)); height: max({h.HIT_TARGET}px, var(--shep-i-ring))" in h.HELP_CSS
+    assert f"--shep-i-rim: max(0px, ({h.HIT_TARGET}px - var(--shep-i-ring)) / 2)" in h.HELP_CSS
     # One close control in the head (the owner, 2026-11-25): no row under the text says "Esc".
     assert "x.setAttribute('aria-keyshortcuts', 'Escape')" in head and "shep-bubble-ft" not in head + h.HELP_CSS
     assert ".shep-bubble-x:focus-visible { outline: 2px solid" in h.HELP_CSS

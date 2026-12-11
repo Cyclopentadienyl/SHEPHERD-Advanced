@@ -1128,17 +1128,24 @@ HELP_HEAD = "<script>" + (_HELP_JS.replace("__I_ICON__", _I_ICON.replace("'", "\
 
 
 #: The look of the ⓘ and its bubble (part of the dashboard's CSS). The ⓘ's
-#: button is the hit target, `HIT_TARGET` square; the 20 px ring it draws
-#: inside (``::before``) keeps the look, and its negative margins keep the
-#: line's height.
+#: button is the hit target, at least `HIT_TARGET` square; the ring it draws
+#: inside (``::before``: 20 px at the default, in em of its words past it, DR-14)
+#: keeps the look, and the rim between them, which only brings a smaller ring's
+#: target up to `HIT_TARGET`, takes no room in the line (its negative margins).
+#: A ring at the target or past it is its own target: no rim, so nothing of the
+#: ⓘ passes the room it takes (under 200 % text the 4 px rim passed a field's
+#: row and Gradio's block cut it: Training's Run name, checkpoint B).
 HELP_CSS = """
 button.shep-i {
+  --shep-i-ring: calc(max(__HIT__px, 1.5em) - 4px);
+  --shep-i-rim: max(0px, (__HIT__px - var(--shep-i-ring)) / 2);
   position: relative; display: inline-flex; align-items: center; justify-content: center; flex: none;
-  width: max(__HIT__px, 1.5em); height: max(__HIT__px, 1.5em); padding: 0; margin: -2px 0 -2px 4px; border: 0; border-radius: 50%;
+  width: max(__HIT__px, var(--shep-i-ring)); height: max(__HIT__px, var(--shep-i-ring)); padding: 0;
+  margin: calc(-1 * var(--shep-i-rim)) 0 calc(-1 * var(--shep-i-rim)) 4px; border: 0; border-radius: 50%;
   background: transparent; color: #4b5260; cursor: pointer; vertical-align: middle; line-height: 1; font-size: inherit;
 }
 button.shep-i::before {
-  content: ""; position: absolute; inset: 2px; border-radius: 50%;
+  content: ""; position: absolute; inset: var(--shep-i-rim); border-radius: 50%;
   border: 1.5px solid #8d94a1; background: #fff;
 }
 /* The marks in em of the text they stand beside (DR-14): 12 px beside 14 px words, 14 px in Copy's
@@ -1148,7 +1155,8 @@ button.shep-copy > svg { flex: none; width: 1em; height: 1em; }
 button.shep-i:hover, button.shep-i[aria-expanded="true"] { color: var(--shep-accent-text); }
 button.shep-i:hover::before, button.shep-i[aria-expanded="true"]::before { border-color: var(--shep-accent); background: var(--shep-accent-50); }
 button.shep-i:focus-visible { outline: 2px solid var(--shep-accent); outline-offset: 0; }
-.shep-i-field { top: -1px; }
+/* A field's ⓘ lifted 1 px to its words, inside its rim: a ring that is its own target stays where its line puts it. */
+.shep-i-field { top: max(-1px, -1 * var(--shep-i-rim)); }
 .shep-help-texts { display: none !important; }
 .shep-bubble {
   position: fixed; z-index: 1000; width: max-content; max-width: __MAX_W__px; box-sizing: border-box;
