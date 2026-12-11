@@ -878,9 +878,13 @@ LOOK_JS = r"""
     if (['right', '-webkit-right', 'end'].includes(s.textAlign)) { return 'end'; }
     if (['center', '-webkit-center'].includes(s.textAlign)) { return 'centre'; }
     if (s.display.includes('flex') && s.flexDirection.startsWith('row')) {
+      // A flex row's own start and end by either serialization of its computed value: Chromium 158
+      // reads ``flex-end`` back as ``flow-end`` (and ``flex-start`` as ``flow-start``), and a text
+      // packed at its row's end read as placed at its start (checkpoint B, 2026-12-11).
       const j = s.justifyContent, reversed = s.flexDirection === 'row-reverse';
+      const flexEnd = ['flex-end', 'flow-end'], flexStart = ['normal', 'flex-start', 'flow-start'];
       if (j === 'center') { return 'centre'; }
-      if (['end', 'right'].includes(j) || j === (reversed ? 'normal' : 'flex-end') || (reversed && j === 'flex-start')) { return 'end'; }
+      if (['end', 'right'].includes(j) || (reversed ? flexStart : flexEnd).includes(j)) { return 'end'; }
     }
     const own = auto(e);
     if (own) { return own; }
