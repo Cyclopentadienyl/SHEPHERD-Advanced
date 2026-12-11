@@ -49,6 +49,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -682,3 +683,109 @@ def test_a_missing_annotation_file_is_refused_pointing_at_the_sources_folder_and
     assert "data/external" not in said and not (tmp_path / "ws").exists()
     assert "### One set of data locations for every entry point" in \
         (REPO / "deployment-guide.en.md").read_text(encoding="utf-8")
+
+
+# The setup texts' step 1 (round 2 acceptance A6-zh, 2026-12-11): a folder a
+# step names by its variable is created by that step, since nothing creates one.
+def _setup_text(name: str) -> str:
+    """The part of one setup text that names the data folders: the en guide's
+    "After setup" step 1, the zh guide's Windows or DGX "下一步" step 1, or the
+    next steps deploy.sh and deploy.cmd echo."""
+    if name in ("deploy.sh", "deploy.cmd"):
+        return "\n".join(line for line in (REPO / name).read_text(encoding="utf-8").splitlines()
+                         if line.lstrip().startswith("echo"))
+    text = (REPO / GUIDE_FILES[name != "en"]).read_text(encoding="utf-8")
+    start, end = {"en": ("**After setup**", "\n2. Get the four"),
+                  "zh-windows": ('Write-Host "下一步', 'Write-Host "  2.'),
+                  "zh-dgx": ('echo -e "下一步', 'echo -e "  2.')}[name]
+    i = text.index(start)
+    return text[i:text.index(end, i)]
+
+
+SETUP_TEXTS = ("en", "zh-windows", "zh-dgx", "deploy.sh", "deploy.cmd")
+
+
+def _set_and_made(text: str) -> tuple:
+    """The folders `text` sets by variable ({variable: folder}) and the
+    folders it creates, as written (bash, cmd and PowerShell forms)."""
+    import re
+
+    text = re.sub(r"\$\{\w+\}", "", text)
+    assigned = {}
+    for match in re.finditer(r"export ((?:SHEPHERD_\w+=[^\s`\"]+\s*)+)", text):
+        assigned.update(pair.split("=", 1) for pair in match.group(1).split())
+    assigned.update(re.findall(r'set "(SHEPHERD_\w+)=([^"]+)"', text))
+    assigned.update(re.findall(r'\$env:(SHEPHERD_\w+) = "([^"]+)"', text))
+    made = set()
+    for match in re.finditer(r"mkdir -p ((?:[^\s&`\"]+\s*)+)", text):
+        made.update(match.group(1).split())
+    made.update(re.findall(r'mkdir "([^"]+)"', text))
+    for match in re.finditer(r"New-Item -ItemType Directory -Force -Path ([^;]+);", text):
+        made.update(re.findall(r'"([^"]+)"', match.group(1)))
+    return assigned, made
+
+
+@pytest.mark.parametrize("name", SETUP_TEXTS)
+def test_every_setup_text_creates_each_folder_it_sets_by_its_variable(name):
+    """At 9bfdc8d the zh guide's two "下一步" blocks set SHEPHERD_WORKSPACES_ROOT
+    and SHEPHERD_SOURCES_DIR without creating the folders (the Windows block had
+    no command at all), so on a new account steps 2 and 3 were refused: the
+    product never creates a data folder. Each setup text now creates every
+    folder it sets, and the guides name both folders."""
+    assigned, made = _set_and_made(_setup_text(name))
+    assert assigned, name
+    assert set(assigned.values()) <= made, (name, assigned, made)
+    if not name.startswith("deploy"):
+        assert set(assigned) == {"SHEPHERD_WORKSPACES_ROOT", "SHEPHERD_SOURCES_DIR"}, name
+
+
+def _step_one_commands(name: str) -> list:
+    """The bash commands of a setup text's step 1, exactly as written."""
+    import re
+
+    text = _setup_text(name)
+    if name == "en":
+        return re.findall(r"`((?:mkdir|export) [^`]+)`", text)
+    if name == "zh-dgx":
+        return re.findall(r"(mkdir -p .+? && export .+?)\s{2}\(", text)
+    return re.findall(r"\$\{YELLOW\}((?:mkdir|export) [^$]+)\$\{NC\}", text)
+
+
+@pytest.mark.parametrize("name", ("en", "zh-dgx", "deploy.sh"))
+def test_a_setup_texts_folder_step_run_as_written_lets_the_next_steps_run(name, tmp_path):
+    """Step 1 run as written in bash on a new account (a fresh HOME, nothing
+    saved) leaves each folder it sets in place; the source files folder then
+    keeps the four fixture files (step 2 by path), and ``--workspace main``
+    is a workspace in the workspaces folder (step 3's target). At 9bfdc8d the
+    zh DGX step left no folder, and both were refused."""
+    commands = _step_one_commands(name)
+    assert commands, name
+    home = tmp_path / "home"
+    home.mkdir()
+    env = {"HOME": str(home), "PATH": "/usr/bin:/bin"}
+    shown = subprocess.run(["bash", "-c", " && ".join(commands) + " && env"], env=env,
+                           capture_output=True, text=True, timeout=60)
+    assert shown.returncode == 0, shown.stderr
+    folders = dict(line.split("=", 1) for line in shown.stdout.splitlines()
+                   if line.startswith("SHEPHERD_"))
+    assert folders and all(Path(folder).is_dir() for folder in folders.values()), folders
+    child = {**os.environ, "HOME": str(home), **folders}
+    for variable in LOCATION_VARIABLES:
+        if variable not in folders:
+            child.pop(variable, None)
+    if "SHEPHERD_SOURCES_DIR" in folders:
+        done = subprocess.run([sys.executable, str(ACQUIRE),
+                               *(f"{role}={FIXTURE / file}" for role, file in FILES.items())],
+                              cwd=tmp_path, env=child, capture_output=True, text=True,
+                              timeout=600)
+        assert done.returncode == 0, (done.stdout + done.stderr)[-3000:]
+        from src.kg import source_store
+
+        kept = source_store.list_store(Path(folders["SHEPHERD_SOURCES_DIR"]))
+        assert sorted(entry.role for entry in kept) == sorted(FILES)
+    target = subprocess.run(
+        [sys.executable, "-c", "from src.api.services.workspace_builds import "
+         "new_workspace_target; print(new_workspace_target('main'))"],
+        cwd=REPO, env=child, capture_output=True, text=True, timeout=120)
+    assert target.returncode == 0, target.stderr[-2000:]
+    assert Path(target.stdout.strip()) == Path(folders["SHEPHERD_WORKSPACES_ROOT"]) / "main"

@@ -537,12 +537,15 @@ Write-Host "  ✅ Windows 環境設置完成！" -ForegroundColor Green
 Write-Host "========================================" -ForegroundColor Green
 Write-Host ""
 Write-Host "下一步（與 deploy.cmd 印出的步驟相同；2026-12-09）："
-Write-Host "  1. 指定資料夾: 在此視窗設定 SHEPHERD_WORKSPACES_ROOT 與 SHEPHERD_SOURCES_DIR（建議 SHEPHERD-data\workspaces 與 SHEPHERD-data\sources），系統啟動後在 Settings › Data locations 選同樣的資料夾（§4.12）"
+Write-Host '  1. 指定資料夾: New-Item -ItemType Directory -Force -Path "$env:USERPROFILE\SHEPHERD-data\workspaces", "$env:USERPROFILE\SHEPHERD-data\sources"; $env:SHEPHERD_WORKSPACES_ROOT = "$env:USERPROFILE\SHEPHERD-data\workspaces"; $env:SHEPHERD_SOURCES_DIR = "$env:USERPROFILE\SHEPHERD-data\sources"'
+Write-Host "     （系統啟動後在 Settings › Data locations 選同樣的資料夾，§4.12）"
 Write-Host "  2. 取得來源檔: python scripts\acquire_sources.py mondo=default hpo=default phenotype_hpoa=default genes_to_phenotype=default"
 Write-Host "  3. 構建知識圖譜: python scripts\build_knowledge_graph.py --workspace main --source mondo=SHA256 --source hpo=SHA256 --source phenotype_hpoa=SHA256 --source genes_to_phenotype=SHA256 --generate-samples --num-train 200000 --num-val 40000"
 Write-Host "  4. 訓練 base: python scripts\train_model.py --workspace main --stage base（須在已設定 GPU 鎖的視窗中執行，§4.11）"
 Write-Host "  5. 訓練任務模型: 儀表板的 Research › Prepare › Fine-tune，或 --stage finetune --task <task> --finetune-from <base run>\checkpoints\last.pt"
 ```
+
+第 1 步先建立兩個資料夾，再設定它們：系統從不替你建立資料夾（§4.12），新帳號上它們還不存在，否則第 2、3 步會被拒絕。*2026-12-11 以前第 1 步只設定變數、沒有建立資料夾。*
 
 ### 手動安裝步驟（如果腳本失敗）
 
@@ -763,7 +766,7 @@ echo -e "  ✅ DGX Spark 環境設置完成！"
 echo -e "========================================${NC}"
 echo ""
 echo -e "下一步（與 deploy.sh 印出的步驟相同；2026-12-09）："
-echo -e "  1. 指定資料夾:   export SHEPHERD_WORKSPACES_ROOT=~/SHEPHERD-data/workspaces SHEPHERD_SOURCES_DIR=~/SHEPHERD-data/sources  (系統啟動後在 Settings › Data locations 選同樣的資料夾，§4.12)"
+echo -e "  1. 指定資料夾:   mkdir -p ~/SHEPHERD-data/workspaces ~/SHEPHERD-data/sources && export SHEPHERD_WORKSPACES_ROOT=~/SHEPHERD-data/workspaces SHEPHERD_SOURCES_DIR=~/SHEPHERD-data/sources  (系統啟動後在 Settings › Data locations 選同樣的資料夾，§4.12)"
 echo -e "  2. 取得來源檔:   python scripts/acquire_sources.py mondo=default hpo=default phenotype_hpoa=default genes_to_phenotype=default"
 echo -e "  3. 構建知識圖譜: python scripts/build_knowledge_graph.py --workspace main --source mondo=<sha256> --source hpo=<sha256> --source phenotype_hpoa=<sha256> --source genes_to_phenotype=<sha256> --generate-samples --num-train 200000 --num-val 40000"
 echo -e "  4. 訓練 base:     python scripts/train_model.py --workspace main --stage base  (可選 --config <settings.yaml>；須在已設定 GPU 鎖的 shell 中執行，§4.11)"
@@ -775,6 +778,8 @@ echo -e "  - FlashAttention-2 在 ARM 上不可用，已自動降級"
 echo -e "  - Vector Index 已自診斷管線剝離，不影響診斷；保留供未來向量映射使用"
 echo -e "  - 已針對128GB記憶體優化配置"
 ```
+
+第 1 步先建立兩個資料夾，再設定它們：系統從不替你建立資料夾（§4.12），新帳號上它們還不存在，否則第 2、3 步會被拒絕。*2026-12-11 以前第 1 步只設定變數、沒有建立資料夾。*
 
 沒有最短路徑步驟：任務模型從不讀 `shortest_paths.pt`，GB10 驗收 probe 也不讀。
 
