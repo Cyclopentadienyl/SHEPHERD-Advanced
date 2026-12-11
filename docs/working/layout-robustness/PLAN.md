@@ -2210,6 +2210,12 @@ shared rule or a page's item in LR4, never by a page override.
   "Unexpected errors, as built"; it needs each act to output its line, a flow change past this lane's budget);
   the A17 states walk was run at `partial` only (both accesses, zero lines), the other states and the every-page
   walks at the integration; no screenshots (checkpoint B takes them).)*
+  *(2026-12-11, checkpoint B's fix lane on `wt/lr` from `366ed90`: the ⓘ's rim only brings a ring under 24 px to
+  its target, so under 200 % text a field's ⓘ is its 41 px ring, whole in Gradio's block (Training's Run name; LR4s'
+  DR-14, `help.py`); Data locations' In effect gap before its source only where the source follows on its line (a path
+  that fits its cell broke at 2560 × 1440 and 1440 × 2560), and a read-only row's phrase under Check and Save gives
+  back the group's gap (rows 8 px apart since `82fcfe0b`); the walk reads Chromium 158's `flow-end`; a browser test
+  moved to `82fcfe0b`'s phrase after Create; Datasets' building-read_only empty details, intermittent, root open.)*
 - **Pass condition:** for each page, LR1's gate zero under the conditions its change touches, its visual-review report
   delivered, its listed special cases gone, and no page override left for a rule a component holds.
 - **Not verified, at the end of the programme unless done:** whole pages and flows against every AA criterion (so no
