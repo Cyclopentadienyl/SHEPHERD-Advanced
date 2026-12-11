@@ -375,17 +375,29 @@ def check_request(request: WorkspaceBuildRequest) -> Dict[str, str]:
     return problems
 
 
+#: Where the deployment guide says how a source file is kept and named (DLU
+#: round 2, 2026-12-09: the refusal pointed at data/external/README.md, which
+#: only a checkout has and which describes a folder nothing reads unless named).
+SOURCES_GUIDE = ('deployment guide §4.12, "One set of data locations for every entry '
+                 'point"')
+
+
 def _where_to_get(role: str) -> str:
-    """Where a missing source file can be had: the one list of sources
-    (`DEFAULT_ONTOLOGY_SOURCES`), which Datasets › Sources gets from too, by its
-    one lookup (`src.ontology.settings.built_in_address`, which the loader's
-    own refusal uses too)."""
+    """Where a missing source file can be had, and how a build names it: the
+    one list of sources (`DEFAULT_ONTOLOGY_SOURCES`), which Datasets › Sources
+    gets from too, by its one lookup (`src.ontology.settings.built_in_address`,
+    which the loader's own refusal uses too); the source files folder it is
+    kept in, which a build names it in by ``--source ROLE=SHA256``; or its
+    path flag, and for an annotation file the folder holding it
+    (``--external-dir``); then where the guide says so (`SOURCES_GUIDE`)."""
     from src.ontology.settings import built_in_address
 
     url = built_in_address(role)
     where = f" from {url}" if url else ""
-    return (f"Get it in Datasets › Sources, or download it{where} and name it "
-            "(see data/external/README.md).")
+    folder = " or the folder holding it (--external-dir)" if role in ANNOTATION_ROLES else ""
+    return (f"Get it in Datasets › Sources, which keeps it in the source files folder, where a "
+            f"build names it by --source {role}=<sha256>; or download it{where} and name it by "
+            f"--{role.replace('_', '-')}-path{folder}. See the {SOURCES_GUIDE}.")
 
 
 def _phase_one_refusal(problems: Mapping[str, str], request: WorkspaceBuildRequest

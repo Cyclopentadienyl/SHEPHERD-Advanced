@@ -64,10 +64,12 @@ def manager(tmp_dirs):
 
 
 @pytest.fixture
-def sample_config():
+def sample_config(tmp_path):
     """Minimal training config for testing: a base start (TM12: a new run is
-    a base), on the reference spec, with a few of the recipe's settings."""
+    a base), on the reference spec, with a few of the recipe's settings, in a
+    workspace it names (DLU, 2026-12-09: none is assumed)."""
     return {
+        "data_dir": str(tmp_path / "ws"),
         "learning_stage": "base",
         "num_epochs": 10,
         "learning_rate": 1e-4,
@@ -217,7 +219,7 @@ class TestTrainingManagerStartStop:
         manager = TrainingManager()
         with patch("subprocess.Popen") as popen:
             result = manager.start_training({"learning_stage": "base", "run_dir": str(used),
-                                             "device": "cpu"})
+                                             "data_dir": str(tmp_path / "ws"), "device": "cpu"})
         assert result["success"] is False and "already holds files" in result["error"]
         popen.assert_not_called()
 
@@ -282,7 +284,8 @@ class TestTrainingManagerStartStop:
         import torch
         torch.save({"state_dict": {}}, parent)   # no record at all
         with patch("subprocess.Popen") as popen:
-            result = manager.start_training({"resume_from": str(parent), "device": "cpu"})
+            result = manager.start_training({"resume_from": str(parent), "device": "cpu",
+                                             "data_dir": str(tmp_path / "ws")})
         assert result["success"] is False
         assert f"The parent old.pt: {WRITTEN_BEFORE_SPEC}" in result["error"]
         popen.assert_not_called()

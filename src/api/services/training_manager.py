@@ -972,6 +972,18 @@ class _Finetune:
                 "children": [child.describe() for child in self.children]}
 
 
+#: Why a start that names no workspace is refused (DLU, 2026-12-09): until then
+#: an empty ``data_dir`` was read as the repository's data/workspaces/default.
+NO_WORKSPACE = "The request names no workspace (data_dir), and none is assumed."
+
+
+def workspace_problem(data_dir: Any) -> Optional[str]:
+    """`NO_WORKSPACE` when `data_dir` names no workspace (absent, not text, or
+    blank), else None: the one check of every start's workspace
+    (`TrainingManager.workspace_path` raises it)."""
+    return NO_WORKSPACE if not isinstance(data_dir, str) or not data_dir.strip() else None
+
+
 #: What a new model bundle run's configuration may name besides the settings
 #: it reads (`run_plan.new_run_settings`, the model spec among them; README
 #: §1, BACKLOG 54): where and how it runs, and its stage.
@@ -1509,8 +1521,13 @@ class TrainingManager:
     @staticmethod
     def workspace_path(data_dir: str) -> Path:
         """A workspace path as the training process resolves it: relative to
-        the project root, where the process runs."""
-        path = Path(data_dir or "data/workspaces/default")
+        the project root, where the process runs. **A request names its
+        workspace** (DLU, 2026-12-09): an empty one is refused
+        (`NO_WORKSPACE`, a ValueError), never read as the repository's
+        data/workspaces/default, which it was until then."""
+        if not isinstance(data_dir, str) or not data_dir.strip():
+            raise ValueError(NO_WORKSPACE)
+        path = Path(data_dir)
         return path if path.is_absolute() else PROJECT_ROOT / path
 
     # =========================================================================
@@ -1998,7 +2015,7 @@ class TrainingManager:
         """
         from src.utils.run_plan import parents_problem
 
-        refusal = parents_problem(config)
+        refusal = workspace_problem(config.get("data_dir")) or parents_problem(config)
         if refusal:
             return {"success": False, "invalid_settings": True,
                     "error": f"{refusal} Nothing was started.",
@@ -2213,6 +2230,8 @@ class TrainingManager:
             return {"success": False, "error": f"{why} Nothing was started.",
                     "status": self.get_job_status_word("training")}
 
+        if workspace_problem(inputs.data_dir):
+            return refused(NO_WORKSPACE)
         tasks = tuple(inputs.tasks)
         if not 1 <= len(tasks) <= 3:
             return refused("A Fine-tune start names one to three tasks.")
@@ -4063,6 +4082,8 @@ class TrainingManager:
             if not self._config:
                 return []
             data_dir = self._config.get("data_dir", "")
+        if workspace_problem(data_dir):  # nothing named: nothing listed, none assumed
+            return []
         workspace = self.workspace_path(data_dir)
 
         checkpoints = []

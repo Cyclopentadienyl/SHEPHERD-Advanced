@@ -19,9 +19,12 @@ measurement itself:
 - `--split`, which has no default, and the missing-split error;
 - which arguments go with which kind of cohort (contract M4, decision 8):
   exactly one of `--split` and `--cohort`; `--output` with `--split` only;
-  `--registry` required with `--cohort`; `--registry`, `--training-evidence`
-  and `--record` refused with `--split`. Each refusal exits 2 with one message
-  before the device is resolved or anything is read.
+  `--registry`, `--training-evidence` and `--record` refused with `--split`.
+  Each refusal exits 2 with one message before the device is resolved or
+  anything is read. (`--cohort` without `--registry` is no longer one of them:
+  since DLU round 2, 2026-12-09, it measures in the results registry in
+  effect, and is refused, exit 1, only when none is set;
+  `test_data_locations_explicit.py`.)
 
 Which files a measurement records, and that each is the digest of the bytes
 read, is pinned at the entry point in `test_measurement_reads_once.py`.
@@ -353,14 +356,13 @@ _BASE = ["--mode", "disease", "--checkpoint", "c.pt", "--data-dir", "d", "--devi
     (["--cohort", "demo-test-1", "--registry", "/r", "--expect-version-sha256", "a" * 63],
      "is not a SHA-256"),
     (["--split", "val"], "--split needs --output"),
-    (["--cohort", "demo-test-1"], "--cohort needs --registry"),
     (["--cohort", "demo-test-1", "--registry", "/r", "--output", "o.json"],
      "--output does not apply to --cohort"),
     (["--split", "val", "--cohort", "demo-test-1", "--output", "o.json"], "not allowed with"),
     ([], "one of the arguments --split --cohort is required"),
 ], ids=["split+registry", "split+evidence", "split+record", "split+two",
         "split+expect-version", "split+outcome", "checkpoint-digest-not-hex",
-        "version-digest-short", "split-no-output", "cohort-no-registry", "cohort+output",
+        "version-digest-short", "split-no-output", "cohort+output",
         "both", "neither"])
 def test_an_argument_of_the_other_kind_of_cohort_is_refused_before_anything_runs(
     extra, fragment, capsys, monkeypatch, tmp_path

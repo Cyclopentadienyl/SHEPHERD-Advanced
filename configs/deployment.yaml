@@ -152,8 +152,10 @@ indexing:
 # Directory Paths
 # =============================================================================
 paths:
-  workspaces_root: data/workspaces/
-  default_workspace: data/workspaces/default
+  # No workspaces folder or default workspace here (DLU, 2026-12-09): nothing
+  # read the two keys that named the repository's data/workspaces/ and
+  # data/workspaces/default. The workspaces folder is SHEPHERD_WORKSPACES_ROOT
+  # or Settings › Data locations, and every run names its workspace.
   pretrained_root: models/pretrained/
   logs_root: logs/
   cache_root: .cache/

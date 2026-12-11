@@ -128,6 +128,7 @@ __all__ = [
     "SourceItem",
     "WorkspaceItem",
     "cohort_version_item",
+    "command_workspace",
     "family_rows",
     "kept_contents_item",
     "list_checkpoints",
@@ -725,6 +726,46 @@ def resolve_workspace(name: Any, *, environ: Optional[Mapping[str, str]] = None)
         ServerListRefused: no workspace root, or `name` is not a listed workspace.
     """
     return _find_workspace(name, environ)[1]
+
+
+def command_workspace(name: Optional[str], directory: Any = None, *, what: str = "A command",
+                      path_flag: str = "--data-dir",
+                      environ: Optional[Mapping[str, str]] = None) -> Any:
+    """**The workspace a command line names** (DLU, 2026-12-09; one rule for
+    `scripts/train_model.py`, `measure_scorer.py` and `import_cohort.py`):
+
+    - ``--workspace NAME``: the workspace the server lists as `name` in the
+      workspaces folder in effect (`resolve_workspace`: the folder
+      SHEPHERD_WORKSPACES_ROOT names for this command, else the one saved in
+      Settings › Data locations), resolved;
+    - or `directory` (``--data-dir PATH``, the `path_flag`): a workspace
+      directory by its path, returned as given, an old one under the
+      repository's data/workspaces/ included; the command applies its own
+      checks to it, as before.
+
+    Naming neither, or both, is refused: no workspace is assumed. `what`
+    starts the refusal of neither ("A run", "A measurement").
+
+    Raises:
+        ServerListRefused: neither or both are named, or `name` is not a
+            workspace the server lists (no workspaces folder in effect
+            included), in words that name the flags.
+    """
+    if name is None:
+        if directory is None:
+            raise ServerListRefused(
+                f"{what} names its workspace: --workspace NAME, one in the workspaces folder "
+                "in effect (Settings › Data locations, or SHEPHERD_WORKSPACES_ROOT set for this "
+                f"command), or {path_flag} PATH, a workspace directory. None is assumed.")
+        return directory
+    if directory is not None:
+        raise ServerListRefused(
+            f"--workspace {str(name)[:80]!r} and a workspace directory ({str(directory)[:120]}) "
+            "name the workspace twice; give one.")
+    try:
+        return resolve_workspace(name, environ=environ)
+    except ServerListRefused as exc:
+        raise ServerListRefused(f"--workspace: {exc}.") from None
 
 
 def resolve_workspaces(*, environ: Optional[Mapping[str, str]] = None,

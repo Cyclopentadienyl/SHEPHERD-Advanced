@@ -104,14 +104,16 @@ digest, the load is refused before any model is built (contract M2.4; the
 
 ```
 data/
-├── external/                # Large external datasets (git-ignored)
-│   ├── README.md            # Download instructions
+├── external/                # Not read unless named (--external-dir); contents git-ignored
+│   ├── README.md            # The four source files and how a build takes them
 │   └── .gitignore
-└── workspaces/              # Workspace directories
-    ├── .gitkeep
-    ├── demo/                # Development/testing workspace
-    └── (future workspaces)
+└── workspaces/              # Not read unless named as the Workspaces folder; contents git-ignored
+    └── .gitkeep
 ```
+
+*2026-12-09 (DLU):* nothing reads the repository's `data/` unless it is named. Workspaces, source
+files, the results registry and the other data locations are the folders chosen in Settings › Data
+locations (suggested under `~/SHEPHERD-data/`); see the deployment guides §4.12.
 
 ### `models/` — KG-Independent Models Only
 

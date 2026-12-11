@@ -636,6 +636,14 @@ def _reload(request: PipelineReloadRequest, load: Any) -> PipelineReloadResponse
     checkpoint_path = request.checkpoint_path
     device = request.device
 
+    # **A reload names its workspace** (DLU, 2026-12-09): an empty data_dir is
+    # refused, never read as the server's current directory (the repository).
+    from src.api.services.training_manager import workspace_problem
+
+    problem = workspace_problem(data_dir)
+    if problem:
+        return _refused(f"{problem} Nothing was loaded.", {})
+
     # Check files first
     files = _check_files(data_dir, checkpoint_path)
 

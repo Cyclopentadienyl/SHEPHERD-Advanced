@@ -383,9 +383,11 @@ class FieldSpec:
 # =============================================================================================
 FIELDS: Tuple[FieldSpec, ...] = (
     # ---- paths (effective -> they DO project into TrainConfig) ------------------------------
-    FieldSpec("data_dir", "str", "data/workspaces/default", "path", projects_to="TrainConfig.data_dir",
+    # No default (DLU, 2026-12-09): every run names its workspace; until then an unnamed one
+    # was data/workspaces/default under the current directory.
+    FieldSpec("data_dir", "str", "", "path", projects_to="TrainConfig.data_dir",
               current_api={},
-              description="Workspace directory."),
+              description="Workspace directory; every run names it, none is assumed."),
     # Contract M3a-2: every run writes into a directory of its own under the workspace. The
     # free output, checkpoint and log locations gave way to an optional run name; an explicit
     # directory (absent or empty) stays a CLI option.

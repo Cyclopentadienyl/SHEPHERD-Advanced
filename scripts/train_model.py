@@ -16,8 +16,9 @@ Purpose:
     preparation, the model spec and the bundle, and the training loop.
 
 Usage:
-    python scripts/train_model.py --stage base --data-dir data/workspaces/demo --epochs 100
-    python scripts/train_model.py --stage base --config configs/base.yaml --run-name pilot
+    python scripts/train_model.py --stage base --workspace demo --epochs 100
+    python scripts/train_model.py --stage base --data-dir /srv/shepherd/workspaces/demo \
+        --config configs/base.yaml --run-name pilot
     python scripts/train_model.py --stage finetune --task disease --data-dir <ws> \
         --finetune-from <ws>/runs/gatv2/<run>/checkpoints/last.pt
     python scripts/train_model.py --stage base --data-dir <ws> \
@@ -26,6 +27,20 @@ Usage:
     Every run writes into a new directory of its own,
     {data_dir}/runs/{encoder kind}/{date}_{run_name}_{run_id}/, under its
     model spec's encoder (contract M3a-2).
+
+    **Every run names its workspace** (DLU, 2026-12-09): ``--workspace NAME``,
+    a workspace the server lists in the workspaces folder in effect (found by
+    the server's own lookup, `server_lists.resolve_workspace`: the folder
+    SHEPHERD_WORKSPACES_ROOT names for this command, else the one saved in
+    Settings › Data locations), or ``--data-dir PATH`` (or ``data_dir`` in
+    ``--config``), a workspace directory named by its path, an old one inside
+    the repository's data/workspaces/ included, with the same checks as
+    before. With neither the run is refused before anything is read: no
+    workspace is assumed. *Until then the default was
+    data/workspaces/default relative to the current directory: a run given
+    only ``--stage`` read that directory if it held a workspace and wrote its
+    run there, whatever folder Settings named, and was refused for its
+    missing split_manifest.json otherwise; it never created a workspace.*
 
     One managed GPU job at a time (M5): `main` takes the deployment's GPU lock
     (src/utils/gpu_lock.py) before anything is read; a busy lock is refused,
@@ -163,7 +178,9 @@ logger = logging.getLogger(__name__)
 class TrainConfig:
     """Complete training configuration"""
     # Paths
-    data_dir: str = "data/workspaces/default"
+    # The workspace: named by every run (`--workspace` or `--data-dir`, or
+    # `data_dir` in `--config`); none is assumed (DLU, 2026-12-09).
+    data_dir: str = ""
     config_file: Optional[str] = None
     # Where the run writes (contract M3a-2): a directory of its own, allocated
     # as {data_dir}/runs/{encoder kind}/{date}_{run_name}_{run_id}/ (its model
@@ -315,7 +332,18 @@ def parse_args() -> argparse.Namespace:
         "--data-dir",
         type=str,
         default=None,
-        help="Directory containing processed data",
+        help="The workspace directory, by its path (an existing workspace anywhere, an "
+             "old one under the repository's data/workspaces/ included). A run names its "
+             "workspace by this or --workspace; none is assumed",
+    )
+    parser.add_argument(
+        "--workspace",
+        type=str,
+        default=None,
+        metavar="NAME",
+        help="The workspace, by its name in the workspaces folder in effect (Settings › "
+             "Data locations, or SHEPHERD_WORKSPACES_ROOT set for this command), as the "
+             "dashboard lists it. A run names its workspace by this or --data-dir",
     )
     parser.add_argument(
         "--run-name",
@@ -505,7 +533,23 @@ def load_config(args: argparse.Namespace) -> TrainConfig:
 #: CLI flags whose value lands in a `TrainConfig` field of another name.
 _FLAG_FIELDS = {"epochs": "num_epochs", "lr": "learning_rate",
                 "grad_accum": "gradient_accumulation_steps", "resume": "resume_from",
-                "no_amp": "use_amp", "stage": "learning_stage"}
+                "no_amp": "use_amp", "stage": "learning_stage", "workspace": "data_dir"}
+
+def named_workspace(args: argparse.Namespace, config: TrainConfig) -> str:
+    """**The workspace this run names**, or a ValueError saying why there is
+    none to use (DLU, 2026-12-09), by the one rule of every command line that
+    names a workspace (`server_lists.command_workspace`; since round 2 of
+    2026-12-09 measure_scorer.py and import_cohort.py apply it too):
+    ``--workspace`` is looked up as the server lists it, in the workspaces
+    folder in effect (`server_lists.resolve_workspace`, the lookup the
+    dashboard's starts use: only a listed name resolves, inside that folder);
+    ``--data-dir`` or the configuration file's ``data_dir`` is a path, taken
+    as given. Naming it twice is refused, and so is naming none: no directory
+    is assumed."""
+    from src.api.services.server_lists import command_workspace
+
+    return str(command_workspace(getattr(args, "workspace", None), config.data_dir or None,
+                                 what="A run"))
 
 
 def load_config_with_explicit(args: argparse.Namespace) -> Tuple[TrainConfig, Set[str]]:
@@ -546,6 +590,7 @@ def load_config_with_explicit(args: argparse.Namespace) -> Tuple[TrainConfig, Se
     # Override with command-line arguments (only if explicitly provided)
     if args.data_dir is not None:
         config.data_dir = args.data_dir
+    config.data_dir = named_workspace(args, config)
     if args.run_name is not None:
         config.run_name = args.run_name
     if args.run_dir is not None:

@@ -329,15 +329,38 @@ detection (GPU / arch / CUDA) happens automatically at startup in `deploy.sh`
 and `scripts/launch/shep_launch.py` — there is no platform config file to write
 by hand.
 
-**After setup**:
-1. Build the knowledge graph: `python scripts/build_knowledge_graph.py`
-2. Train a base: `python scripts/train_model.py --data-dir <workspace> --stage base` (optionally
-   `--config <settings.yaml>`), in a shell where the GPU lock is configured: it refuses without
-   one (§4.11). Then its task models on the dashboard's Research › Prepare › Fine-tune, or
+**After setup** (the steps `deploy.sh` and `deploy.cmd` print; 2026-12-09):
+1. Name the Workspaces and Source files folders for this shell (a variable set here wins), and
+   choose the same folders in ⚙ Settings › Data locations once the system runs (step 5), so the
+   service and every shell of this account read them (§4.12, "One set of data locations for
+   every entry point"):
+   `mkdir -p ~/SHEPHERD-data/workspaces ~/SHEPHERD-data/sources`, then
+   `export SHEPHERD_WORKSPACES_ROOT=~/SHEPHERD-data/workspaces SHEPHERD_SOURCES_DIR=~/SHEPHERD-data/sources`
+2. Get the four source files into the Source files folder:
+   `python scripts/acquire_sources.py mondo=default hpo=default phenotype_hpoa=default genes_to_phenotype=default`
+   (the configured URLs; or Datasets › Sources once the system runs). Each is kept by its role
+   and SHA-256, the digest Datasets › Sources lists and the folder name under
+   `<Source files folder>/<role>/`.
+3. Build the knowledge graph from each by its role and digest, into a new workspace `main` in
+   the Workspaces folder (`--generate-samples` is not optional: without it training and serving
+   refuse the workspace):
+   ```bash
+   python scripts/build_knowledge_graph.py --workspace main \
+       --source mondo=<sha256> --source hpo=<sha256> \
+       --source phenotype_hpoa=<sha256> --source genes_to_phenotype=<sha256> \
+       --generate-samples --num-train 200000 --num-val 40000
+   ```
+4. Train a base: `python scripts/train_model.py --workspace main --stage base` (optionally
+   `--config <settings.yaml>`), in a shell where the GPU lock is configured, which step 1's
+   Workspaces folder does: it refuses without one (§4.11). Then its task models on the
+   dashboard's Research › Prepare › Fine-tune, or
    `--stage finetune --task <task> --finetune-from <base run>/checkpoints/last.pt`
-3. Launch: `./launch_shepherd.sh` (from any directory; `--install-desktop-entry` adds a desktop
+5. Launch: `./launch_shepherd.sh` (from any directory; `--install-desktop-entry` adds a desktop
    entry that starts it by double click), then choose the data folders in ⚙ Settings › Data
    locations (§4.12)
+
+*Until 2026-12-09 step 1 here gave the build command with no argument at all, which is refused
+(`--workspace` is required, and no source file is assumed).*
 
 There is no shortest-path step: a task model never reads `shortest_paths.pt`, and neither does
 the GB10 acceptance probe.
@@ -757,7 +780,7 @@ python scripts/probe_deployment.py --work-dir /tmp/shepherd_probe \
 ```
 
 A relative path given to the probe (`probe_report.json` here, or an acceptance's
-`--real-workspace data/workspaces/<workspace>`) is taken from the directory you start it in and
+`--real-workspace <Workspaces folder>/<workspace>`) is taken from the directory you start it in and
 made absolute once, before anything runs; one that does not exist from there is refused at once,
 not after the training (since Batch 1, BACKLOG 49).
 
@@ -888,6 +911,15 @@ needs nothing done (BACKLOG 75).
   the target (`.build-<pid>-<8 hex>`, never listed as a workspace), checks the
   workspace whole, and renames it to its name in one step that replaces nothing;
   a failure, a refusal or a cancel removes the staging folder.
+- **`--workspace NAME` or `--workspace PATH`** (2026-12-09, round 2), one meaning
+  with `train_model.py --workspace`: a bare name (no path separator, not
+  absolute) is a new workspace of that name in the Workspaces folder in effect
+  (§4.12), where Datasets › Workspaces' Build workspace puts one and by the same
+  name rule; with no Workspaces folder in effect it is refused. A value with a
+  path separator, or an absolute one, is a path as before; `./NAME` builds under
+  the current directory. *Until then a bare name was a path under the current
+  directory: run in the checkout, it published the workspace in the checkout's
+  root.*
 - **New flags.** `--phenotype-hpoa-path` and `--genes-to-phenotype-path` name the
   annotation files (each falls back to its fixed name in `--external-dir`).
   `--expect-sha256 ROLE=HEX` (repeatable) gives the SHA-256 a role's file must
@@ -1575,9 +1607,13 @@ the same way (a real source gets an adapter that writes this format):
 
 ```bash
 python scripts/import_cohort.py --registry /srv/shepherd/cohorts \
-    --data-dir data/workspaces/<ws> --source /srv/intake/cases.json \
+    --workspace <ws> --source /srv/intake/cases.json \
     --label mygene2-2026-10 --role mygene2 [--partial-phenotypes keep|exclude]
 ```
+
+`--workspace <ws>` is the workspace listed under that name in the Workspaces folder in effect
+(`--data-dir PATH` names one by its path instead), and `--registry` left out is the Results
+registry in effect (2026-12-09; §4.12, "One set of data locations for every entry point").
 
 Labels and roles are lowercase identifiers (letters, digits, `_`, `-`, `.`; at most 64
 characters); a supplied cohort's role may not be `train` or `val` (a KG edge set's role is its
@@ -1618,8 +1654,8 @@ The same preview and commit import it:
 
 ```bash
 python scripts/import_cohort.py --kind kg_edges --registry /srv/shepherd/cohorts \
-    --data-dir data/workspaces/<ws> \
-    --from-checkpoint data/workspaces/<ws>/runs/gatv2/<run>/checkpoints/best.pt \
+    --workspace <ws> \
+    --from-checkpoint "<Workspaces folder>/<ws>/runs/gatv2/<run>/checkpoints/best.pt" \
     --label kg-test-2026-11 --role test
 ```
 
@@ -1692,7 +1728,7 @@ as a registry version with a limited data identity of its own:
 
 ```bash
 python scripts/import_cohort.py --kind generated --registry /srv/shepherd/cohorts \
-    --data-dir data/workspaces/<ws> --label gen-val-2026-11 --role val
+    --workspace <ws> --label gen-val-2026-11 --role val
 ```
 
 - **The role is the split, recorded as given:** `train`, `val` or `test`; none is refused for
@@ -1786,8 +1822,8 @@ genes-to-phenotype), and a new source needs the builder's own extension first.
 
 ```bash
 python scripts/measure_scorer.py --mode disease \
-    --checkpoint data/workspaces/<ws>/runs/<arch>/<run>/checkpoints/<file>.pt \
-    --data-dir data/workspaces/<ws> \
+    --checkpoint "<Workspaces folder>/<ws>/runs/<arch>/<run>/checkpoints/<file>.pt" \
+    --workspace <ws> \
     --cohort mygene2-2026-10 --registry /srv/shepherd/cohorts \
     [--training-evidence DIR ...] [--record] [--device auto|cuda|cpu] [--batch-size 32]
 ```
@@ -1892,8 +1928,8 @@ role, the exposure and the research question, not in how they are scored.
 
 ```bash
 python scripts/measure_scorer.py --mode kg_link_prediction \
-    --checkpoint data/workspaces/<ws>/runs/<arch>/<run>/checkpoints/<file>.pt \
-    --data-dir data/workspaces/<ws> \
+    --checkpoint "<Workspaces folder>/<ws>/runs/<arch>/<run>/checkpoints/<file>.pt" \
+    --workspace <ws> \
     --cohort kg-test-2026-11 --registry /srv/shepherd/cohorts [--batch-size 512] [--device cpu]
 ```
 
@@ -1972,7 +2008,7 @@ registration of another report.
   the file it measured:
 
   ```bash
-  python scripts/record_evaluation.py --report "<registry>/versions/<label>/reports/<run id>/report.json" --checkpoint "data/workspaces/<ws>/runs/<arch>/<run>/checkpoints/<file>.pt"
+  python scripts/record_evaluation.py --report "<registry>/versions/<label>/reports/<run id>/report.json" --checkpoint "<Workspaces folder>/<ws>/runs/<arch>/<run>/checkpoints/<file>.pt"
   ```
 
   The checkpoint is the file the run read, at its resolved path, so the command works whatever
@@ -1990,7 +2026,7 @@ registration of another report.
 - **The ledger** is `evaluations.json` in the directory of the checkpoint's **resolved** path,
   whichever way the report arrives: `--record`, `--checkpoint FILE`, or `--checkpoint-dir DIR`
   (beside the matching file's resolved path, which is not DIR when that file is a link). Under the
-  run layout it is `data/workspaces/<ws>/runs/<arch>/<run>/checkpoints/evaluations.json`. A
+  run layout it is `<Workspaces folder>/<ws>/runs/<arch>/<run>/checkpoints/evaluations.json`. A
   symlinked checkpoint files its ledger beside the link's target, which is where the service
   looks, so one set of weights never gets a second ledger beside a link. The measurement and the
   service both read the checkpoint at its resolved path, so the directory is settled when the file
@@ -2398,7 +2434,7 @@ with `--split`); the other two apply to both:
 
 ```bash
 python scripts/measure_scorer.py --mode <protocol> \
-    --checkpoint <file>.pt --data-dir data/workspaces/<ws> \
+    --checkpoint <file>.pt --workspace <ws> \
     --cohort <label> --registry /srv/shepherd/cohorts [--record] \
     [--deterministic] [--expect-checkpoint-sha256 HEX] [--expect-version-sha256 HEX] \
     [--outcome FILE]
@@ -2865,7 +2901,7 @@ in Settings):
 
 ```bash
 export SHEPHERD_DEPLOYMENT_MODE=M1
-export SHEPHERD_WORKSPACES_ROOT=/home/you/SHEPHERD-Advanced/data/workspaces
+export SHEPHERD_WORKSPACES_ROOT=/home/you/SHEPHERD-data/workspaces
 export SHEPHERD_REGISTRY=/srv/shepherd/cohorts
 export SHEPHERD_INTAKE_DIR=/srv/shepherd/intake
 ```
@@ -2878,8 +2914,9 @@ export SHEPHERD_INTAKE_DIR=/srv/shepherd/intake
   handles a request: unset (outside a local start) or any other value, each one is refused and
   the deployment is read-only for them. Diagnosis, the status pages and the read-only lists work
   either way.
-- **The workspaces root may be inside the repository**, as the usual `data/workspaces/` is, but
-  only when you name it. A relative path, a missing directory and a file are refused.
+- **The workspaces root may be inside the repository** (the repository's `data/workspaces/`, for
+  example), but only when you name it; the suggested folder is `~/SHEPHERD-data/workspaces`. A
+  relative path, a missing directory and a file are refused.
 - **The GPU lock follows the workspaces root** (§4.11): the lock is `<root>/.shepherd-gpu.lock`,
   the lock's one name; `SHEPHERD_GPU_LOCK_FILE` is no longer read. A shell where you run the
   formal CLIs needs the same root, and with no root set every training and test run is refused.
@@ -2899,6 +2936,77 @@ export SHEPHERD_INTAKE_DIR=/srv/shepherd/intake
   page names it in amber, and Start stays enabled. R10 cannot look in it: a scope found
   elsewhere stays found, and one found nowhere else reads `unverifiable`, naming it. A relative
   path, a missing directory and a file still refuse the setting.
+
+### One set of data locations for every entry point (2026-12-09)
+
+The dashboard, the HTTP API, the command lines and the jobs the service starts all take their
+data locations from this one setting, in this order: the variable set for that process
+(`SHEPHERD_*`, the table above), else the folder saved in Settings › Data locations, else
+nothing. **Nothing reads the repository's `data/` unless you name it**: a missing setting or
+file is refused in plain words and never read from another place. A folder of the repository
+named on purpose is used as named (the Workspaces folder may be inside it; the four below that
+hold patient-level, source or transfer data may not). The ignore rules keep whatever is under
+`data/` off GitHub.
+
+| Folder (suggested) | Holds |
+|---|---|
+| Workspaces (`~/SHEPHERD-data/workspaces`) | one directory per workspace, and the GPU lock `.shepherd-gpu.lock` |
+| Results registry (`~/SHEPHERD-data/registry`) | cohort versions and the reports registered against them |
+| Import (`~/SHEPHERD-data/import`) | `shepherd-cases/1` files you place to import |
+| Source files (`~/SHEPHERD-data/sources`) | the four source files, each once by role and SHA-256 with its receipts: `<role>/<sha256>/<file>` |
+| Transfer (optional; a USB drive's folder) | packages written for, or brought from, another server |
+| Training evidence (optional) | R10 evidence directories |
+
+A **workspace** is one directory in the Workspaces folder: its graph export (`kg.json`,
+`node_features.pt`, `edge_indices.pt`, `num_nodes.json`), its samples (`train_samples.json`,
+`val_samples.json`), `split_manifest.json`, `kg.provenance.json` (the four source digests) and
+`workspace_build.json`, and `runs/<encoder>/<date>_<run name>_<run id>/` for each model run
+(`checkpoints/`, `logs/`). This round changes none of it.
+
+**Command lines name what they use; nothing is assumed:**
+
+- `train_model.py --workspace NAME` trains the workspace listed under that name in the Workspaces
+  folder in effect (the server's own lookup), or `--data-dir PATH` a workspace directory, an old
+  one under the repository's `data/workspaces/` included, with the same checks as before. With
+  neither the run is refused. *Until 2026-12-09 a run given only `--stage` read
+  `data/workspaces/default` under its current directory: a workspace there was trained on and
+  written into whatever folder Settings named, and with none there it was refused; it never
+  created one.*
+- `build_knowledge_graph.py --source ROLE=SHA256` builds from the file kept in the Source files
+  folder in effect, found and checked as the Datasets build finds it and read against that
+  digest; a role's path flag (`--mondo-path` ...) and `--external-dir DIR` (a folder holding the
+  two annotation files under their names) stay. An annotation file named by none is refused.
+  *Until 2026-12-09 `--external-dir` defaulted to the repository's `data/external/`.*
+- `build_knowledge_graph.py --workspace NAME` builds a new workspace of that name in the
+  Workspaces folder in effect, as `train_model.py --workspace NAME` then trains it; a value with a
+  path separator, or an absolute one, is a path (`./NAME` for the current directory). A bare name
+  with no Workspaces folder in effect is refused (2026-12-09, round 2; until then a bare name
+  was a path under the current directory).
+- **A folder flag left out is the folder this setting gives** (2026-12-09, round 2): the
+  command reads it as the server does (the variable set for the command, else the folder saved
+  in Settings › Data locations, with the server's own checks). This holds for
+  `acquire_sources.py --sources-dir`, `import_cohort.py --registry`, `measure_scorer.py
+  --registry` (with `--cohort`), `export_package.py --transfer-dir`, `--sources-dir` (with
+  `--source`) and `--registry` (with `--results`), `import_package.py --workspaces-root`, and
+  `export_results.py` given neither `--workspaces-root` nor `--registry` (the deployment's own,
+  as the Results segment reads them). With nothing set and no flag the command is refused,
+  naming the setting and the flag; no folder is assumed. A folder named by its flag is used as
+  named, and the registry, import, source files and transfer folders are held to the server's
+  rule (outside the repository). The service passes every folder to the jobs it starts, so a
+  job reads none of its own. `import_package.py --sources-dir` and `--registry` keep their
+  meaning: left out, nothing of that kind is added. *Until 2026-12-09 (round 2) each of these
+  flags was required, and a command line user copied the folder from
+  `scripts/deployment_settings.py show`.*
+- `measure_scorer.py` and `import_cohort.py` name their workspace as `train_model.py` does:
+  `--workspace NAME` (listed in the Workspaces folder in effect) or `--data-dir PATH`; neither or
+  both is refused (2026-12-09, round 2; until then `--data-dir` was required).
+- The job runner and `POST /pipeline/reload` refuse a request whose `data_dir` is empty (until
+  2026-12-09 it was read as the repository's `data/workspaces/default`, or its current
+  directory).
+
+**A package imported on another server** goes into that server's own Workspaces, Source files
+and Results registry folders, as its settings name them (the service resolves them and hands
+them to the import job). Every location can be changed in Settings; `~/SHEPHERD-data` is only the suggestion.
 
 ### Choosing them in Settings › Data locations (since 2026-11-16)
 

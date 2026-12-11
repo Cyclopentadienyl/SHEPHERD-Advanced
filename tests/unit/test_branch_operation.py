@@ -432,8 +432,8 @@ def test_a_disease_child_branches_within_its_task(tmp_path):
 def test_the_configuration_file_is_read_strictly(tmp_path, monkeypatch):
     import train_model
 
-    def args(*argv):
-        monkeypatch.setattr(sys, "argv", ["train_model.py", *argv])
+    def args(*argv):   # every run names its workspace (DLU, 2026-12-09)
+        monkeypatch.setattr(sys, "argv", ["train_model.py", "--data-dir", "ws", *argv])
         return train_model.parse_args()
 
     files = {"typo.yaml": "learning_stage: base\nbranch_frm: parent.pt\n", "list.yaml": "- a\n",
@@ -451,7 +451,7 @@ def test_the_configuration_file_is_read_strictly(tmp_path, monkeypatch):
     assert {"learning_stage", "num_epochs", "branch_from"} <= explicit
     config, explicit = train_model.load_config_with_explicit(
         args("--config", str(tmp_path / "empty.yaml")))
-    assert explicit == set()
+    assert explicit == {"data_dir"}
     # A pipe is read like a file; a path that cannot be read says so.
     import os
     import threading
@@ -462,7 +462,7 @@ def test_the_configuration_file_is_read_strictly(tmp_path, monkeypatch):
     writer.start()
     config, explicit = train_model.load_config_with_explicit(args("--config", str(pipe)))
     writer.join(timeout=10)
-    assert (config.num_epochs, explicit) == (4, {"num_epochs"})
+    assert (config.num_epochs, explicit) == (4, {"num_epochs", "data_dir"})
     with pytest.raises(ValueError, match="cannot be read .IsADirectoryError"):
         train_model.load_config_with_explicit(args("--config", str(tmp_path)))
 

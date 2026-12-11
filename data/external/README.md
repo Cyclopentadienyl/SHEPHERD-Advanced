@@ -1,7 +1,11 @@
 # External Data Directory
 
-The four source files a knowledge-graph build reads, where they come from, and how a build takes them. This folder,
-`data/external/`, is where a build looks for the two annotation files when no path names them (`--external-dir`).
+The four source files a knowledge-graph build reads, where they come from, and how a build takes them.
+
+> *2026-12-09 (DLU):* **nothing reads this folder unless you name it.** The files are kept in the source files folder
+> (Settings › Data locations, suggested `~/SHEPHERD-data/sources`), and a build names each one: `--source ROLE=SHA256`
+> (the stored file, as Datasets › Sources lists it), its path flag, or `--external-dir DIR` for a folder holding the
+> two annotation files. Until then `--external-dir` defaulted to this folder. Its contents stay git-ignored.
 
 > *2026-11-29 (the Datasets round; checked on `claude/datasets-pipeline`, stacked on `claude/ops-wiring-and-ui-ux`,
 > not merged into `main`):* this page used to link the HPO annotation download page for the two annotation files and
@@ -66,8 +70,18 @@ this branch yet.
 
 ## Building from them
 
-A build names each file and, with `--expect-sha256`, the digest it was chosen by (the folder holding it is named by
-that digest):
+A build names each file. The shortest way is by its role and digest, as Datasets › Sources lists it; the file is
+found in the source files folder in effect (Settings › Data locations, or `SHEPHERD_SOURCES_DIR` set for the command)
+by the lookup the Datasets build uses, and read against that digest:
+
+```bash
+python scripts/build_knowledge_graph.py --workspace ~/SHEPHERD-data/workspaces/hpo_2026_09 \
+    --source mondo=<sha256> --source hpo=<sha256> \
+    --source phenotype_hpoa=<sha256> --source genes_to_phenotype=<sha256> \
+    --generate-samples --num-train 10000 --num-val 2500 --val-disease-fraction 0.2
+```
+
+Or by path, with `--expect-sha256`, the digest it was chosen by (the folder holding it is named by that digest):
 
 ```bash
 S=/srv/shepherd/sources
@@ -99,16 +113,16 @@ python scripts/build_knowledge_graph.py \
 
 The deployment guide (§4.5) has the build's other flags, its exit codes and what each refusal means.
 
-## Placing the annotation files here by hand
+## A folder of annotation files named by hand (`--external-dir`)
 
-Still supported. Put `phenotype.hpoa` and `genes_to_phenotype.txt` (from the URLs above) in this folder and build
-with `--external-dir`; without `--mondo-path`/`--hpo-path` the ontologies are chosen among the configured ontology
-roots and the ontology cache, or downloaded into that cache, which writes no receipt:
+Still supported, for any folder you name. Put `phenotype.hpoa` and `genes_to_phenotype.txt` (from the URLs above) in
+it and build with `--external-dir`; without `--mondo-path`/`--hpo-path` (or `--source`) the ontologies are chosen
+among the configured ontology roots and the ontology cache, or downloaded into that cache, which writes no receipt:
 
 ```bash
 python scripts/build_knowledge_graph.py \
-    --workspace data/workspaces/<a new name> \
-    --external-dir data/external \
+    --workspace ~/SHEPHERD-data/workspaces/<a new name> \
+    --external-dir <the folder holding the two files> \
     --generate-samples --num-train <training samples> --num-val <validation samples>
 ```
 

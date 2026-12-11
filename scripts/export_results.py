@@ -11,7 +11,13 @@ nothing is written but the export.
 **Run as the operator on this machine.** It reads the directories you name
 with this account's rights, never through the server: there is no request, so
 D8 does not apply, and nothing here is offered over the network. Name each
-source explicitly:
+source explicitly, or none (DLU round 2, 2026-12-09): with no ``--workspaces-root``
+and no ``--registry`` the export reads the deployment's own, its workspaces
+folder and results registry as the service reads them (each by its setting:
+the variable set for this command, else the one saved in Settings › Data
+locations; `results.deployment_sources`, the Results segment's source), its
+rows named ``deployment``; with neither set it is refused (exit 2), naming the
+settings and the flags. No folder is assumed. Named sources:
 
 - ``--workspaces-root [NAME=]DIR``, as many as needed: a directory whose
   subdirectories are workspaces (what the service's workspaces folder is:
@@ -27,11 +33,11 @@ source explicitly:
 Each is read with the rule the service reads its own setting by (absolute,
 existing; a registry outside the repository), as a source of its own; this
 process's data locations (its ``SHEPHERD_*`` variables and the values saved in
-Settings) are not read or changed for them. ``NAME`` is what rows show for the
-source (never its path or the directory's own name, which may say more than an
-export should); by default a fixed word and the source's place among its kind
-(``workspaces-root-1``, ``registry-1``, ...), and two sources may not share
-one.
+Settings) are not read or changed for them when any source is named. ``NAME``
+is what rows show for the source (never its path or the directory's own name,
+which may say more than an export should); by default a fixed word and the
+source's place among its kind (``workspaces-root-1``, ``registry-1``, ...),
+and two sources may not share one.
 
 **What it holds.** Every result: a kept report and a ledger record are one row
 only when the record names that report's run and bytes; a ledger record whose
@@ -125,7 +131,9 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--registry", action="append", default=[], metavar="[NAME=]DIR",
                         help="a cohort registry, as the service's Results registry is "
                              "(Settings › Data locations; Ref: SHEPHERD_REGISTRY) (repeatable); "
-                             "NAME as above, by default registry-1, registry-2, ...")
+                             "NAME as above, by default registry-1, registry-2, ...; with "
+                             "neither flag, the deployment's own workspaces folder and "
+                             "results registry, as the service reads them")
     for name in results.FILTERS:
         parser.add_argument(f"--{name.replace('_', '-')}", action="append", default=[],
                             dest=name, metavar="VALUE",
@@ -140,17 +148,41 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
+#: Why an export that names no source is refused when no data location is set.
+NO_SOURCE = ("No workspaces folder or results registry is set, and neither --workspaces-root "
+             "nor --registry is given. Name a source, or choose the folders in Settings › Data "
+             "locations (Ref: SHEPHERD_WORKSPACES_ROOT, SHEPHERD_REGISTRY, which a command run "
+             "with them set reads first). No folder is assumed.")
+
+
+def _deployment(parser: argparse.ArgumentParser):
+    """**No source named: the deployment's own** (DLU round 2, 2026-12-09):
+    its workspaces folder and results registry as the service reads them
+    (`results.deployment_sources`, the Results segment's source: each by its
+    setting, the variable set for this command, else the one saved in
+    Settings › Data locations), rows named ``deployment``. With neither set,
+    refused (exit 2) naming the settings and the flags; a setting that is set
+    and refused is a row with its reason, as the Results segment shows it."""
+    from src.config import server_settings
+
+    if all(setting.unset for setting in (server_settings.workspaces_root(),
+                                         server_settings.cohort_registry())):
+        parser.error(NO_SOURCE)
+    return results.deployment_sources()
+
+
 def main(argv: Optional[Sequence[str]] = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
     if not args.workspaces_root and not args.registry:
-        parser.error("name at least one --workspaces-root or --registry")
-    try:
-        sources = results.explicit_sources(
-            workspaces_roots=_named(args.workspaces_root, "workspaces-root"),
-            registries=_named(args.registry, "registry"))
-    except ValueError as exc:
-        parser.error(f"{exc}; give each a NAME= of its own")
+        sources = _deployment(parser)
+    else:
+        try:
+            sources = results.explicit_sources(
+                workspaces_roots=_named(args.workspaces_root, "workspaces-root"),
+                registries=_named(args.registry, "registry"))
+        except ValueError as exc:
+            parser.error(f"{exc}; give each a NAME= of its own")
     found = results.filtered(results.query(sources),
                              {name: getattr(args, name) for name in results.FILTERS})
     text = results.to_csv(found) if args.format == "csv" else results.to_json(found)

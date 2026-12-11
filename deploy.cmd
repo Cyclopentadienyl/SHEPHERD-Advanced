@@ -242,20 +242,25 @@ echo      the workspaces folder names and is refused without one (deployment gui
 echo      4.11). The folder is chosen in Settings, Data locations once the system
 echo      runs (step 4), and every window of this account then reads it. Until then,
 echo      name it in this window (a variable set here wins), and choose the same
-echo      folder in Settings later, so the service takes the same lock:
-echo      set "SHEPHERD_WORKSPACES_ROOT=%CD%\data\workspaces"
+echo      folder in Settings later, so the service takes the same lock (the
+echo      suggested folder; any folder outside the repository will do):
+echo      mkdir "%USERPROFILE%\SHEPHERD-data\workspaces"
+echo      set "SHEPHERD_WORKSPACES_ROOT=%USERPROFILE%\SHEPHERD-data\workspaces"
 echo      .venv\Scripts\python.exe scripts\setup_demo.py --train-model
 echo.
-echo   3. Real data pipeline (manual HPO download required first;
-echo      see data\external\README.md for the required annotation files).
+echo   3. Real data pipeline: get the four source files into the source files
+echo      folder first (Datasets, Sources, or scripts\acquire_sources.py with
+echo      SHEPHERD_SOURCES_DIR, e.g. %USERPROFILE%\SHEPHERD-data\sources; deployment
+echo      guide 4.12, "One set of data locations for every entry point"), then build
+echo      from each by its role and digest.
 echo      --generate-samples is not optional: without it the workspace has
-echo      no split manifest, and training and serving both refuse it. Train with
-echo      step 2's workspaces folder (this window, or once it is saved in Settings
-echo      any window of this account): a base first,
+echo      no split manifest, and training and serving both refuse it. Build and
+echo      train in step 2's workspaces folder (this window, or once it is saved in
+echo      Settings any window of this account; a name is a workspace there): a base first,
 echo      then its task models on the dashboard's Fine-tune page (Research, Prepare)
 echo      or with train_model.py --stage finetune --task TASK --finetune-from BASE.
-echo      .venv\Scripts\python.exe scripts\build_knowledge_graph.py --workspace data\workspaces\main --external-dir data\external --generate-samples --num-train 200000 --num-val 40000
-echo      .venv\Scripts\python.exe scripts\train_model.py --data-dir data\workspaces\main --stage base
+echo      .venv\Scripts\python.exe scripts\build_knowledge_graph.py --workspace main --source mondo=SHA256 --source hpo=SHA256 --source phenotype_hpoa=SHA256 --source genes_to_phenotype=SHA256 --generate-samples --num-train 200000 --num-val 40000
+echo      .venv\Scripts\python.exe scripts\train_model.py --workspace main --stage base
 echo.
 echo   4. Launch the system:
 echo      launch_shepherd.cmd

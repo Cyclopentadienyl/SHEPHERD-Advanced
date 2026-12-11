@@ -1,0 +1,791 @@
+"""No entry point reads the repository's data/ unless it is named (DLU, 2026-12-09).
+
+The owner's and Codex's consensus of 2026-12-09: one explicit set of data
+locations, the shared settings (`src.config.server_settings`), for the GUI,
+HTTP, the command lines and the background jobs; a missing setting or file is
+said plainly and never read from another place. Each test below pins one
+implicit repository default that was removed, and fails on 4f634d2:
+
+- `scripts/train_model.py` with no workspace named read
+  ``data/workspaces/default`` under the current directory: with a workspace
+  there it trained on it and wrote its run into it, whatever folder Settings
+  named (it never created a workspace); without one it was refused for the
+  missing split_manifest.json. A run now names its workspace (``--workspace``
+  in the folder in effect, or ``--data-dir``), and an explicitly named old one
+  still trains.
+- `TrainConfig.data_dir` and its field spec defaulted to that directory.
+- The job runner read an empty ``data_dir`` (HTTP accepts ``""``) as the
+  repository's data/workspaces/default; the reload route as its current
+  directory.
+- `scripts/build_knowledge_graph.py`'s ``--external-dir`` defaulted to the
+  repository's data/external/. A source file is now named by ``--source
+  ROLE=SHA256`` (the stored file, found by the lookup the Datasets build
+  uses), by its path flag, or by an explicit ``--external-dir``.
+
+Round 2 (the acceptance's observations on 949acb0; each test below fails
+there):
+
+- O1: a command line's folder flag left out is the folder the one setting
+  gives, read as the server reads it (`server_settings.command_folder`: the
+  SHEPHERD_* variable, else the saved account settings); nothing set is
+  refused, naming the setting and the flag. At 949acb0 acquire_sources.py,
+  import_cohort.py, measure_scorer.py, export_package.py and
+  import_package.py required the folder by flag, and export_results.py a
+  source. A folder of the four kept outside the repository, named by flag,
+  is held to that rule too. measure_scorer.py and import_cohort.py name
+  their workspace as train_model.py does (`server_lists.command_workspace`).
+- O2: build_knowledge_graph.py --workspace NAME (a bare name) is a new
+  workspace in the workspaces folder in effect, where Build workspace puts
+  one (`workspace_builds.new_workspace_target`), as train_model.py
+  --workspace NAME then trains it; at 949acb0 it was a path under the
+  current directory. A path stays a path.
+- O3: the guides' setup steps ran ``python scripts/build_knowledge_graph.py``
+  with no argument (refused) and, in the zh guide, scripts that do not
+  exist; they now give the build deploy.sh prints. The build's refusal of a
+  missing source file pointed at data/external/README.md; it now names the
+  source files folder, the flags and the guide section.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+REPO = Path(__file__).resolve().parents[2]
+TRAIN = REPO / "scripts" / "train_model.py"
+BUILD = REPO / "scripts" / "build_knowledge_graph.py"
+FIXTURE = REPO / "tests" / "fixtures" / "sources"
+FILES = {"mondo": "mondo.obo", "hpo": "hp.obo", "phenotype_hpoa": "phenotype.hpoa",
+         "genes_to_phenotype": "genes_to_phenotype.txt"}
+NUMBERS = ["--generate-samples", "--num-train", "200", "--num-val", "50",
+           "--val-disease-fraction", "0.2", "--sample-seed", "42", "--feature-dim", "64"]
+
+sys.path.insert(0, str(REPO / "scripts"))
+
+
+def _run(script: Path, cwd: Path, *args: str) -> subprocess.CompletedProcess:
+    done = subprocess.run([sys.executable, str(script), *args], cwd=cwd, capture_output=True,
+                          text=True, timeout=600)
+    done.output = done.stdout + done.stderr
+    return done
+
+
+def _train(cwd: Path, *args: str) -> subprocess.CompletedProcess:
+    return _run(TRAIN, cwd, "--stage", "base", "--epochs", "1", "--device", "cpu", *args)
+
+
+def _tree(root: Path) -> list:
+    return sorted(str(p.relative_to(root)) for p in root.rglob("*"))
+
+
+@pytest.fixture(scope="module")
+def base_workspace(tmp_path_factory):
+    pytest.importorskip("torch")
+    sys.path.insert(0, str(REPO))
+    from tests.fixtures.base_workspace import write_base_workspace
+
+    return write_base_workspace(tmp_path_factory.mktemp("base"))
+
+
+# --------------------------------------------------------------------------- training CLI
+def test_a_run_that_names_no_workspace_is_refused_and_leaves_the_old_default_alone(
+        base_workspace, tmp_path):
+    """The owner's added fact: with no workspace named, train_model.py read
+    ``data/workspaces/default`` under its current directory, so a workspace
+    left there was trained on and written into. Now it is refused before
+    anything is read, and that directory is untouched."""
+    planted = tmp_path / "data" / "workspaces" / "default"
+    shutil.copytree(base_workspace, planted)
+    before = _tree(planted)
+    done = _train(tmp_path)
+    assert done.returncode == 1, done.output[-3000:]
+    assert "A run names its workspace: --workspace NAME" in done.output
+    assert "Nothing was written." in done.output
+    assert _tree(planted) == before, "the old default was read and written"
+
+
+def test_a_workspace_named_is_the_one_in_the_workspaces_folder_in_effect(
+        base_workspace, tmp_path, monkeypatch):
+    """``--workspace NAME`` is the workspace the server lists under that name in
+    the folder in effect (here the variable's), found by the server's own
+    lookup; the run is written there and nothing under the current directory."""
+    root = tmp_path / "root"
+    shutil.copytree(base_workspace, root / "ws1")
+    monkeypatch.setenv("SHEPHERD_WORKSPACES_ROOT", str(root))
+    cwd = tmp_path / "cwd"
+    cwd.mkdir()
+    done = _train(cwd, "--workspace", "ws1")
+    assert done.returncode == 0, done.output[-3000:]
+    assert len(list((root / "ws1" / "runs").glob("*/*"))) == 1
+    assert _tree(cwd) == []
+
+
+def test_an_old_workspace_named_by_its_path_still_trains(base_workspace, tmp_path):
+    """Compatibility (consensus item 4): an old workspace named explicitly,
+    relative to the current directory as before, is trained on as before."""
+    planted = tmp_path / "data" / "workspaces" / "default"
+    shutil.copytree(base_workspace, planted)
+    done = _train(tmp_path, "--data-dir", "data/workspaces/default")
+    assert done.returncode == 0, done.output[-3000:]
+    assert len(list((planted / "runs").glob("*/*"))) == 1
+
+
+def test_the_workspace_flags_refuse_in_plain_words(tmp_path, monkeypatch):
+    """A name the folder does not list, a name and a path together, no folder
+    in effect, and nothing named: each refused, by its own words."""
+    import train_model
+
+    root = tmp_path / "root"
+    (root / "ws1").mkdir(parents=True)
+    monkeypatch.setenv("SHEPHERD_WORKSPACES_ROOT", str(root))
+    cases = [([], r"A run names its workspace: --workspace NAME"),
+             (["--workspace", "nope"], r"--workspace: 'nope' is not a workspace the server lists"),
+             (["--workspace", "ws1", "--data-dir", str(root / "ws1")],
+              r"name the workspace twice"),
+             (["--data-dir", ""], r"A run names its workspace")]
+    for argv, words in cases:
+        monkeypatch.setattr(sys, "argv", ["train_model.py", "--stage", "base", *argv])
+        with pytest.raises(ValueError, match=words):
+            train_model.load_config_with_explicit(train_model.parse_args())
+    monkeypatch.delenv("SHEPHERD_WORKSPACES_ROOT")
+    monkeypatch.setattr(sys, "argv", ["train_model.py", "--stage", "base", "--workspace", "ws1"])
+    with pytest.raises(ValueError, match=r"--workspace: .*workspaces folder"):
+        train_model.load_config_with_explicit(train_model.parse_args())
+    monkeypatch.setattr(sys, "argv", ["train_model.py", "--stage", "base", "--workspace", "ws1"])
+    monkeypatch.setenv("SHEPHERD_WORKSPACES_ROOT", str(root))
+    config, explicit = train_model.load_config_with_explicit(train_model.parse_args())
+    assert Path(config.data_dir) == (root / "ws1").resolve() and "data_dir" in explicit
+
+
+def test_the_training_settings_have_no_workspace_default():
+    import train_model
+
+    from src.config import training_fields
+
+    assert train_model.TrainConfig().data_dir == ""
+    assert training_fields.by_name("data_dir").default == ""
+
+
+# --------------------------------------------------------------------------- HTTP and jobs
+def test_the_job_runner_refuses_a_start_that_names_no_workspace(monkeypatch):
+    """An empty ``data_dir`` (the HTTP request's field accepts one) is refused
+    by every start, not read as the repository's data/workspaces/default."""
+    from src.api.services import training_manager as tm
+
+    with pytest.raises(ValueError, match="names no workspace"):
+        tm.TrainingManager.workspace_path("")
+    monkeypatch.setattr(tm.TrainingManager, "_spawn_locked",
+                        lambda *a, **k: pytest.fail("a start without a workspace spawned"))
+    manager = tm.TrainingManager()
+    for data_dir in ("", "  "):
+        out = manager.start_training({"data_dir": data_dir, "learning_stage": "base"})
+        assert not out["success"] and "names no workspace (data_dir)" in out["error"], out
+        assert out["error"].endswith("Nothing was started.")
+    out = manager.start_finetune(tm.FinetuneInputs(data_dir="", finetune_from="x.pt",
+                                                   tasks=("disease",)))
+    assert not out["success"] and "names no workspace (data_dir)" in out["error"], out
+    assert manager.get_checkpoints("") == []
+
+
+def test_a_reload_that_names_no_workspace_is_refused():
+    pytest.importorskip("fastapi")
+    from src.api.routes.pipeline import PipelineReloadRequest, _reload
+
+    out = _reload(PipelineReloadRequest(data_dir="", task="disease"), None)
+    assert not out.success and out.message.startswith(
+        "The request names no workspace (data_dir), and none is assumed."), out.message
+
+
+# --------------------------------------------------------------------------- KG build CLI
+@pytest.fixture
+def store(tmp_path, monkeypatch):
+    """The four fixture files kept in a source files folder in effect (its
+    variable), by the real acquisition, with their digests."""
+    from src.kg import source_store
+    from src.kg.acquire import AcquireItem, acquire
+    from src.ontology.download import DestinationPolicy
+
+    sources, intake = tmp_path / "sources", tmp_path / "picked"
+    sources.mkdir()
+    intake.mkdir()
+    monkeypatch.setenv("SHEPHERD_SOURCES_DIR", str(sources))
+    items = []
+    for role, name in FILES.items():
+        shutil.copyfile(FIXTURE / name, intake / name)
+        items.append(AcquireItem(role=role, method="server_file", path=intake / name))
+    results = acquire(sources, items, job_id="sources-20261209-000000-abcdef",
+                      policy=DestinationPolicy())
+    assert all(result.kept for result in results), results
+    return {entry.role: entry.sha256 for entry in source_store.list_store(sources)}
+
+
+def _contract(workspace: Path) -> dict:
+    manifest = json.loads((workspace / "split_manifest.json").read_text())
+    record = json.loads((workspace / "kg.provenance.json").read_text())
+    return {"artifacts": manifest["artifacts"], "allocation": manifest["allocation"],
+            "sources": sorted((e["role"], e["digest"]) for e in record["sources"])}
+
+
+def test_the_build_reads_no_annotation_folder_it_is_not_given(tmp_path):
+    """``--external-dir`` defaulted to data/external/ under the current
+    directory: files left there were built from. Now an annotation file named
+    by nothing is refused, and nothing is published."""
+    old = tmp_path / "data" / "external"
+    old.mkdir(parents=True)
+    for role in ("phenotype_hpoa", "genes_to_phenotype"):
+        shutil.copyfile(FIXTURE / FILES[role], old / FILES[role])
+    done = _run(BUILD, tmp_path, "--workspace", str(tmp_path / "ws"),
+                "--mondo-path", str(FIXTURE / FILES["mondo"]),
+                "--hpo-path", str(FIXTURE / FILES["hpo"]), *NUMBERS)
+    assert done.returncode == 1, done.output[-3000:]
+    assert "No phenotype.hpoa or genes_to_phenotype.txt is named, and no folder is assumed" \
+        in done.output
+    assert not (tmp_path / "ws").exists()
+
+
+def test_a_build_by_source_digest_is_the_build_of_those_stored_files(store, tmp_path):
+    """``--source ROLE=SHA256`` reaches each file through the store's lookup
+    (the one the Datasets build uses) and reads it against that digest: the
+    workspace is the one built from the same files named by path."""
+    cwd = tmp_path / "cwd"
+    cwd.mkdir()
+    sources = [arg for role, digest in store.items() for arg in ("--source", f"{role}={digest}")]
+    done = _run(BUILD, cwd, "--workspace", str(tmp_path / "by-source"), *sources, *NUMBERS)
+    assert done.returncode == 0, done.output[-3000:]
+    from src.api.services.server_lists import resolve_source
+
+    paths = []
+    for role, flag in (("mondo", "--mondo-path"), ("hpo", "--hpo-path"),
+                       ("phenotype_hpoa", "--phenotype-hpoa-path"),
+                       ("genes_to_phenotype", "--genes-to-phenotype-path")):
+        paths += [flag, str(resolve_source(role, store[role]))]
+    done = _run(BUILD, cwd, "--workspace", str(tmp_path / "by-path"), *paths, *NUMBERS)
+    assert done.returncode == 0, done.output[-3000:]
+    assert _contract(tmp_path / "by-source") == _contract(tmp_path / "by-path")
+    assert dict(_contract(tmp_path / "by-source")["sources"]) == store
+    assert _tree(cwd) == []
+
+
+def test_the_source_flags_refuse_in_plain_words(store, tmp_path, monkeypatch):
+    from build_knowledge_graph import _named_files
+
+    def args(**given):
+        values = dict(source=[], expect_sha256=[], external_dir=None, mondo_path=None,
+                      hpo_path=None, phenotype_hpoa_path=None, genes_to_phenotype_path=None)
+        values.update(given)
+        return argparse.Namespace(**values)
+
+    every = [f"{role}={digest}" for role, digest in store.items()]
+    paths, expected = _named_files(args(source=every))
+    assert expected == store and all(Path(paths[role]).is_file() for role in FILES)
+    other = "0" * 64
+    for given, words in (
+            (dict(source=[f"mondo={other}"]), r"--source mondo: .*Nothing was read"),
+            (dict(source=every, mondo_path="m.obo"), r"name the mondo file twice"),
+            (dict(source=every, expect_sha256=[f"hpo={other}"]), r"name two digests"),
+            (dict(source=["mondo=x"]), r"--source 'mondo=x' is not ROLE=HEX")):
+        with pytest.raises(SystemExit, match=words):
+            _named_files(args(**given))
+    monkeypatch.delenv("SHEPHERD_SOURCES_DIR")
+    with pytest.raises(SystemExit, match=r"--source mondo: .*source files folder"):
+        _named_files(args(source=[every[0]]))
+
+
+# --------------------------------------------------------------------------- setup texts
+def test_the_setup_next_steps_and_the_deployment_config_name_no_repository_data_folder():
+    """deploy.sh and deploy.cmd told the user to make the repository's
+    data/workspaces the Workspaces folder and to build from data/external;
+    configs/deployment.yaml named data/workspaces/ and data/workspaces/default
+    as keys nothing read. Now the next steps suggest ~/SHEPHERD-data, and the
+    config names no repository data folder (its README may still be named)."""
+    import re
+
+    import yaml
+
+    for name in ("deploy.sh", "deploy.cmd"):
+        text = (REPO / name).read_text(encoding="utf-8").replace("\\", "/")
+        found = re.findall(r"(?<![\w-])data/(?:workspaces|external)(?!/README\.md)\S*", text)
+        assert found == [], (name, found)
+        assert "SHEPHERD-data/workspaces" in text, name
+    paths = yaml.safe_load((REPO / "configs" / "deployment.yaml").read_text())["paths"]
+    assert not [key for key, value in paths.items()
+                if isinstance(value, str) and value.startswith("data/")], paths
+
+
+# =========================================================================== round 2
+# O1 (acceptance of 949acb0): a command line whose folder flag is left out reads
+# the one setting, as the server does; nothing set is refused, naming both.
+ACQUIRE = REPO / "scripts" / "acquire_sources.py"
+#: The data location variables; a test of the saved settings removes each.
+LOCATION_VARIABLES = ("SHEPHERD_WORKSPACES_ROOT", "SHEPHERD_REGISTRY", "SHEPHERD_INTAKE_DIR",
+                      "SHEPHERD_SOURCES_DIR", "SHEPHERD_TRANSFER_DIR")
+#: Each data location's key and its folder's suggested name under SHEPHERD-data.
+FOLDERS = {"workspaces_root": "workspaces", "registry": "registry", "intake_dir": "import",
+           "sources_dir": "sources", "transfer_dir": "transfer"}
+
+
+def _no_location_variables(monkeypatch) -> None:
+    for variable in LOCATION_VARIABLES:
+        monkeypatch.delenv(variable, raising=False)
+
+
+@pytest.fixture
+def saved(tmp_path, monkeypatch):
+    """The five data folders saved and applied in Settings › Data locations by
+    the dashboard's own writer (`settings_store`), and no SHEPHERD_* location
+    variable: what a shell of the service's account reads. Resolved, by key."""
+    from src.utils import settings_store
+
+    _no_location_variables(monkeypatch)
+    root = tmp_path / "SHEPHERD-data"
+    folders = {key: root / name for key, name in FOLDERS.items()}
+    for folder in folders.values():
+        folder.mkdir(parents=True)
+    outcome = settings_store.save({key: str(folder) for key, folder in folders.items()})
+    assert outcome.saved, outcome.message
+    applied = settings_store.apply_saved()
+    assert applied.applied and not applied.pending, applied.message
+    return {key: folder.resolve() for key, folder in folders.items()}
+
+
+def test_acquire_sources_without_its_flag_keeps_the_file_in_the_saved_folder(saved, tmp_path):
+    """At 949acb0 ``--sources-dir`` was required (argparse, exit 2) although
+    the folder is saved in Settings: a command line user copied it by hand.
+    Now the folder left out is the one in effect, read as the server reads it,
+    and the file is kept there; nothing is written under the current directory."""
+    cwd = tmp_path / "cwd"
+    cwd.mkdir()
+    done = _run(ACQUIRE, cwd, f"hpo={FIXTURE / FILES['hpo']}")
+    assert done.returncode == 0, done.output[-3000:]
+    from src.kg import source_store
+
+    assert [entry.role for entry in source_store.list_store(saved["sources_dir"])] == ["hpo"]
+    assert _tree(cwd) == []
+
+
+def test_a_command_with_no_folder_named_and_none_set_is_refused_naming_both(tmp_path,
+                                                                             monkeypatch):
+    """Nothing set and no flag: refused, the words naming the setting (where
+    to choose it) and the flag; no folder is assumed and nothing is done."""
+    _no_location_variables(monkeypatch)
+    cwd = tmp_path / "cwd"
+    cwd.mkdir()
+    done = _run(ACQUIRE, cwd, f"hpo={FIXTURE / FILES['hpo']}")
+    assert done.returncode == 2, done.output[-3000:]
+    assert ("No source files folder is set, and --sources-dir is not given. Name the folder "
+            "with --sources-dir DIR, or choose it in Settings › Data locations") in done.output
+    assert "No folder is assumed. Nothing was done." in done.output
+    assert _tree(cwd) == []
+
+    import export_package
+    import import_package
+
+    args = export_package._parser().parse_args(
+        ["--device", "1", "--name", "p", "--contents", "workspace", "--workspace-dir",
+         str(cwd), "--workspace-name", "w", "--fingerprint", "a" * 64, "--job-id", "j"])
+    with pytest.raises(export_package.UsageError,
+                       match=r"No transfer folder is set, and --transfer-dir is not given"):
+        export_package._request(args)
+    args = import_package._parser().parse_args(
+        ["--package-dir", str(cwd), "--manifest-sha256", "a" * 64, "--name", "w",
+         "--job-id", "j"])
+    with pytest.raises(import_package.UsageError,
+                       match=r"No workspaces folder is set, and --workspaces-root is not given"):
+        import_package._request(args)
+
+
+def test_import_cohort_takes_the_saved_registry_and_names_its_workspace(saved, monkeypatch):
+    """``--registry`` left out is the results registry in effect; the
+    workspace is named as train_model.py names one (``--workspace NAME`` in the
+    workspaces folder in effect, or ``--data-dir PATH``). The commit command
+    printed names both folders as the preview read them."""
+    import import_cohort
+
+    (saved["workspaces_root"] / "ws1").mkdir()
+    argv = ["--kind", "generated", "--label", "gen-val", "--role", "val"]
+    args = import_cohort.parse_args([*argv, "--workspace", "ws1"])
+    import_cohort._named_locations(args)
+    assert (args.registry, args.data_dir) == (saved["registry"], saved["workspaces_root"] / "ws1")
+    command = import_cohort._commit_command(args, "0" * 16)
+    assert f"--registry {saved['registry']} --data-dir {saved['workspaces_root'] / 'ws1'}" \
+        in command
+    for given, words in (([], r"An import names its workspace: --workspace NAME"),
+                         (["--workspace", "ws1", "--data-dir", "x"], r"name the workspace twice"),
+                         (["--workspace", "nope"], r"--workspace: 'nope' is not a workspace")):
+        with pytest.raises(ValueError, match=words):
+            import_cohort._named_locations(import_cohort.parse_args([*argv, *given]))
+    monkeypatch.setenv("SHEPHERD_SETTINGS_FILE", str(saved["intake_dir"] / "none.json"))
+    with pytest.raises(ValueError, match=r"No results registry is set, and --registry is not"):
+        import_cohort._named_locations(import_cohort.parse_args([*argv, "--data-dir", "x"]))
+
+
+def test_measure_scorer_names_its_workspace_and_measures_in_the_saved_registry(saved,
+                                                                               capsys):
+    """measure_scorer.py names its workspace as train_model.py does, and a
+    ``--cohort`` run with no ``--registry`` measures in the results registry in
+    effect, the only one it may measure in. Neither workspace, or both: refused
+    (exit 1) before the device is resolved or anything is read."""
+    import measure_scorer
+
+    (saved["workspaces_root"] / "ws1").mkdir()
+    base = ["--mode", "disease", "--checkpoint", "c.pt", "--cohort", "v1"]
+    args = measure_scorer.parse_args([*base, "--workspace", "ws1"])
+    assert measure_scorer._named_workspace(args) == saved["workspaces_root"] / "ws1"
+    assert measure_scorer._refuse_another_registry(args) == saved["registry"]
+    for given, words in (([], "A measurement names its workspace: --workspace NAME"),
+                         (["--workspace", "ws1", "--data-dir", "d"], "name the workspace twice")):
+        assert measure_scorer._run_as_program([*base, *given, "--device", "cpu"]) == 1
+        err = capsys.readouterr().err
+        assert words in err and "Nothing was" in err, err
+
+
+def test_measure_scorer_with_no_registry_named_or_set_is_refused_naming_both(tmp_path,
+                                                                            monkeypatch):
+    _no_location_variables(monkeypatch)
+    import measure_scorer
+
+    args = measure_scorer.parse_args(["--mode", "disease", "--checkpoint", "c.pt", "--cohort",
+                                      "v1", "--data-dir", str(tmp_path)])
+    with pytest.raises(ValueError, match=r"No results registry is set, and --registry is not "
+                                         r"given\. Name the folder with --registry DIR"):
+        measure_scorer._refuse_another_registry(args)
+
+
+def test_the_package_commands_by_hand_take_the_saved_folders(saved):
+    """export_package.py and import_package.py required every folder by flag
+    (at 949acb0); the service still passes each, and by hand a folder left
+    out is the one in effect: the transfer folder, the source files folder
+    with ``--source``, the registry with ``--results``, the workspace listed
+    as ``--workspace-name``, the workspaces folder of an import. An import's
+    ``--sources-dir`` and ``--registry`` left out still add nothing."""
+    import export_package
+    import import_package
+
+    (saved["workspaces_root"] / "ws1").mkdir()
+    args = export_package._parser().parse_args(
+        ["--device", "1", "--name", "p", "--contents", "workspace", "--workspace-name", "ws1",
+         "--fingerprint", "a" * 64, "--source", f"hpo={'b' * 64}", "--results",
+         "--job-id", "package_export-1"])
+    request = export_package._request(args)
+    assert (request.transfer_dir, request.workspace_dir, request.sources_dir,
+            request.registry) == (saved["transfer_dir"], saved["workspaces_root"] / "ws1",
+                                  saved["sources_dir"], saved["registry"])
+    args = import_package._parser().parse_args(
+        ["--package-dir", str(saved["transfer_dir"] / "p"), "--manifest-sha256", "a" * 64,
+         "--name", "w", "--job-id", "package_import-1"])
+    request = import_package._request(args)
+    assert (request.workspaces_root, request.sources_dir, request.registry) == \
+        (saved["workspaces_root"], None, None)
+
+
+def test_export_results_with_no_source_named_reads_the_deployments_own(saved, tmp_path,
+                                                                       monkeypatch, capsys):
+    """At 949acb0 an export that named no source was a usage error; it now
+    reads the deployment's own workspaces folder and results registry, as the
+    Results segment does (`results.deployment_sources`). Nothing set: refused,
+    naming the settings and the flags."""
+    import export_results
+
+    from src.config import server_settings
+
+    read = []
+    real = export_results.results.query
+
+    def query(sources):
+        sources = tuple(sources)
+        read.extend((source.name, server_settings.workspaces_root(source.environ).value,
+                     server_settings.cohort_registry(source.environ).value)
+                    for source in sources)
+        return real(sources)
+
+    monkeypatch.setattr(export_results.results, "query", query)
+    out = tmp_path / "out.json"
+    assert export_results.main(["--format", "json", "--output", str(out)]) == 0
+    assert read == [("deployment", saved["workspaces_root"], saved["registry"])]
+    assert json.loads(out.read_text())["rows"] == []
+    monkeypatch.setenv("SHEPHERD_SETTINGS_FILE", str(tmp_path / "none.json"))
+    with pytest.raises(SystemExit) as refused:
+        export_results.main(["--format", "json"])
+    assert refused.value.code == 2
+    assert export_results.NO_SOURCE in capsys.readouterr().err
+
+
+def test_a_named_folder_of_the_four_inside_the_repository_is_refused_as_on_the_server(
+        tmp_path, monkeypatch):
+    """The registry, import, source files and transfer folders are kept
+    outside the repository (`check_operator_directory`); a folder named by a
+    command's flag is held to the same rule, as the server holds its own. At
+    949acb0 ``acquire_sources.py --sources-dir`` and ``export_package.py
+    --transfer-dir`` inside the repository were taken. The workspaces folder
+    may be inside it, named on purpose (the owner's addendum)."""
+    import acquire_sources
+    import export_package
+    import import_package
+
+    from src.config import server_settings
+
+    repo = tmp_path / "repo"
+    inside = repo / "data" / "folder"
+    inside.mkdir(parents=True)
+    monkeypatch.setattr(server_settings, "REPO_ROOT", repo)
+    with pytest.raises(acquire_sources.UsageError, match="inside the repository"):
+        acquire_sources._arguments(argparse.Namespace(
+            sources_dir=inside, job_id="sources-1", allowed_host=[],
+            items=[f"hpo={FIXTURE / FILES['hpo']}"]))
+    for extra in (["--transfer-dir", str(inside)],
+                  ["--transfer-dir", str(tmp_path), "--sources-dir", str(inside),
+                   "--source", f"hpo={'b' * 64}"]):
+        args = export_package._parser().parse_args(
+            ["--device", "1", "--name", "p", "--contents", "workspace", "--workspace-dir",
+             str(tmp_path), "--workspace-name", "w", "--fingerprint", "a" * 64,
+             "--job-id", "j", *extra])
+        with pytest.raises(export_package.UsageError, match="inside the repository"):
+            export_package._request(args)
+    argv = ["--package-dir", str(tmp_path / "p"), "--manifest-sha256", "a" * 64, "--name", "w",
+            "--job-id", "j", "--workspaces-root", str(inside)]
+    with pytest.raises(import_package.UsageError, match="inside the repository"):
+        import_package._request(import_package._parser().parse_args(
+            [*argv, "--sources-dir", str(inside)]))
+    assert import_package._request(import_package._parser().parse_args(argv)
+                                   ).workspaces_root == inside.resolve()
+
+
+# O2: build_knowledge_graph.py --workspace has train_model.py's meaning: a
+# bare name is a workspace in the workspaces folder in effect.
+def test_a_build_given_a_bare_name_publishes_it_in_the_workspaces_folder_in_effect(
+        store, tmp_path):
+    """At 949acb0 ``--workspace probe-name`` was a path under the current
+    directory: run in the checkout, the build published the workspace in the
+    checkout's root (acceptance, O2). A bare name is now a new workspace of
+    that name in the workspaces folder in effect, where Build workspace puts
+    one; nothing is written under the current directory."""
+    import os
+
+    root = Path(os.environ["SHEPHERD_WORKSPACES_ROOT"])
+    cwd = tmp_path / "cwd"
+    cwd.mkdir()
+    sources = [arg for role, digest in store.items() for arg in ("--source", f"{role}={digest}")]
+    done = _run(BUILD, cwd, "--workspace", "by-name", *sources, *NUMBERS)
+    assert done.returncode == 0, done.output[-3000:]
+    assert (root / "by-name" / "split_manifest.json").is_file()
+    assert _tree(cwd) == []
+    from src.api.services.server_lists import resolve_workspace
+
+    assert resolve_workspace("by-name") == (root / "by-name").resolve()
+
+
+def test_the_build_workspace_flag_reads_a_name_and_a_path_as_train_model_does(
+        saved, tmp_path, monkeypatch):
+    """A bare name (no path separator, not absolute) is a workspace in the
+    workspaces folder in effect, here the one saved in Settings, held to the
+    Datasets form's name rule; a value with a separator, or an absolute one,
+    is a path taken as given (``./NAME`` for the current directory). A bare
+    name with no workspaces folder in effect is refused: no directory is
+    assumed."""
+    from build_knowledge_graph import _target
+
+    assert _target("hpo_2026") == saved["workspaces_root"] / "hpo_2026"
+    assert _target("./hpo_2026") == Path("hpo_2026")
+    assert _target(str(tmp_path / "elsewhere")) == tmp_path / "elsewhere"
+    with pytest.raises(SystemExit, match=r"'My WS' is not a workspace name\. A workspace name"):
+        _target("My WS")
+    monkeypatch.setenv("SHEPHERD_SETTINGS_FILE", str(tmp_path / "none.json"))
+    with pytest.raises(SystemExit) as refused:
+        _target("hpo_2026")
+    said = str(refused.value)
+    assert said.startswith("--workspace 'hpo_2026' is a name, so the workspace is built in the "
+                           "workspaces folder in effect. No workspaces folder is set"), said
+    assert "(./hpo_2026, or an absolute path). Nothing was read or written." in said
+
+
+# O3: the guides' setup steps run the real build, and the build's refusal
+# points at what is true now.
+GUIDE_FILES = ("deployment-guide.en.md", "deployment-guide.md")
+
+
+def _commands(text: str, script: str = r"\w+") -> list:
+    """Each ``python scripts/<script>.py`` command in `text` (``python.exe``
+    and ``scripts\\`` too): the script's name and its arguments, a command's
+    continuation lines (a line ending in a backslash) joined."""
+    import re
+
+    lines = text.splitlines()
+    found = []
+    for i, line in enumerate(lines):
+        for match in re.finditer(rf"python(?:\.exe)? scripts[/\\]({script})\.py", line):
+            parts, j = [line[match.end():]], i
+            while parts[-1].rstrip().endswith("\\") and j + 1 < len(lines):
+                j += 1
+                parts.append(lines[j])
+            found.append((match.group(1), " ".join(p.strip().rstrip("\\") for p in parts)))
+    return found
+
+
+def test_the_guides_setup_steps_build_as_deploy_prints_with_scripts_that_exist():
+    """deployment-guide.en.md's "After setup" step 1 read ``python
+    scripts/build_knowledge_graph.py`` with no argument, which is refused
+    (``--workspace`` is required), the zh guide's next steps the same, and its
+    Windows steps ran scripts/download_data.py and scripts/build_kg.py, which do
+    not exist (acceptance O3). Every script the guides run exists, no build is
+    given without its workspace, and each guide's setup build is the one
+    deploy.sh and deploy.cmd print: ``--workspace main``, each source by
+    ``--source ROLE=...``, ``--generate-samples`` and both budgets."""
+    # deploy.sh echoes each line of the command, ending a continued one in \\${NC}.
+    deploy = [arguments for name in ("deploy.sh", "deploy.cmd")
+              for _script, arguments in _commands(
+                  (REPO / name).read_text(encoding="utf-8").replace("$PY", "python")
+                  .replace("\\\\${NC}\"", "\\")
+                  .replace(".venv\\Scripts\\python.exe", "python"), "build_knowledge_graph")]
+    assert len(deploy) == 2, deploy
+    flags = ["--workspace main", "--generate-samples", "--num-train 200000", "--num-val 40000",
+             *(f"--source {role}=" for role in FILES)]
+    for arguments in deploy:
+        assert all(flag in arguments for flag in flags), arguments
+    for name in GUIDE_FILES:
+        commands = _commands((REPO / name).read_text(encoding="utf-8"))
+        missing = sorted({script for script, _ in commands
+                          if not (REPO / "scripts" / f"{script}.py").is_file()})
+        assert missing == [], (name, missing)
+        builds = [arguments for script, arguments in commands
+                  if script == "build_knowledge_graph"]
+        assert builds and all("--workspace" in arguments for arguments in builds), (name, builds)
+        setup = [arguments for arguments in builds if "--workspace main" in arguments]
+        assert setup and all(flag in arguments for arguments in setup for flag in flags), \
+            (name, setup)
+
+
+def test_a_missing_annotation_file_is_refused_pointing_at_the_sources_folder_and_the_guide(
+        tmp_path):
+    """The build's refusal of a missing annotation file pointed at
+    data/external/README.md, which only a checkout has (acceptance O3). It now
+    says where the file is kept (the source files folder, named by ``--source
+    ROLE=SHA256``), the path flag and ``--external-dir``, and the guide section
+    that says so, which the guide has."""
+    done = _run(BUILD, tmp_path, "--workspace", str(tmp_path / "ws"),
+                "--mondo-path", str(FIXTURE / FILES["mondo"]),
+                "--hpo-path", str(FIXTURE / FILES["hpo"]),
+                "--phenotype-hpoa-path", str(tmp_path / "missing.hpoa"),
+                "--genes-to-phenotype-path", str(FIXTURE / FILES["genes_to_phenotype"]),
+                *NUMBERS)
+    assert done.returncode == 1, done.output[-3000:]
+    said = done.output
+    assert "Get it in Datasets › Sources, which keeps it in the source files folder, where a " \
+           "build names it by --source phenotype_hpoa=<sha256>" in said, said[-2000:]
+    assert "--phenotype-hpoa-path or the folder holding it (--external-dir)" in said
+    assert 'See the deployment guide §4.12, "One set of data locations for every entry ' \
+           'point".' in said
+    assert "data/external" not in said and not (tmp_path / "ws").exists()
+    assert "### One set of data locations for every entry point" in \
+        (REPO / "deployment-guide.en.md").read_text(encoding="utf-8")
+
+
+# The setup texts' step 1 (round 2 acceptance A6-zh, 2026-12-11): a folder a
+# step names by its variable is created by that step, since nothing creates one.
+def _setup_text(name: str) -> str:
+    """The part of one setup text that names the data folders: the en guide's
+    "After setup" step 1, the zh guide's Windows or DGX "下一步" step 1, or the
+    next steps deploy.sh and deploy.cmd echo."""
+    if name in ("deploy.sh", "deploy.cmd"):
+        return "\n".join(line for line in (REPO / name).read_text(encoding="utf-8").splitlines()
+                         if line.lstrip().startswith("echo"))
+    text = (REPO / GUIDE_FILES[name != "en"]).read_text(encoding="utf-8")
+    start, end = {"en": ("**After setup**", "\n2. Get the four"),
+                  "zh-windows": ('Write-Host "下一步', 'Write-Host "  2.'),
+                  "zh-dgx": ('echo -e "下一步', 'echo -e "  2.')}[name]
+    i = text.index(start)
+    return text[i:text.index(end, i)]
+
+
+SETUP_TEXTS = ("en", "zh-windows", "zh-dgx", "deploy.sh", "deploy.cmd")
+
+
+def _set_and_made(text: str) -> tuple:
+    """The folders `text` sets by variable ({variable: folder}) and the
+    folders it creates, as written (bash, cmd and PowerShell forms)."""
+    import re
+
+    text = re.sub(r"\$\{\w+\}", "", text)
+    assigned = {}
+    for match in re.finditer(r"export ((?:SHEPHERD_\w+=[^\s`\"]+\s*)+)", text):
+        assigned.update(pair.split("=", 1) for pair in match.group(1).split())
+    assigned.update(re.findall(r'set "(SHEPHERD_\w+)=([^"]+)"', text))
+    assigned.update(re.findall(r'\$env:(SHEPHERD_\w+) = "([^"]+)"', text))
+    made = set()
+    for match in re.finditer(r"mkdir -p ((?:[^\s&`\"]+\s*)+)", text):
+        made.update(match.group(1).split())
+    made.update(re.findall(r'mkdir "([^"]+)"', text))
+    for match in re.finditer(r"New-Item -ItemType Directory -Force -Path ([^;]+);", text):
+        made.update(re.findall(r'"([^"]+)"', match.group(1)))
+    return assigned, made
+
+
+@pytest.mark.parametrize("name", SETUP_TEXTS)
+def test_every_setup_text_creates_each_folder_it_sets_by_its_variable(name):
+    """At 9bfdc8d the zh guide's two "下一步" blocks set SHEPHERD_WORKSPACES_ROOT
+    and SHEPHERD_SOURCES_DIR without creating the folders (the Windows block had
+    no command at all), so on a new account steps 2 and 3 were refused: the
+    product never creates a data folder. Each setup text now creates every
+    folder it sets, and the guides name both folders."""
+    assigned, made = _set_and_made(_setup_text(name))
+    assert assigned, name
+    assert set(assigned.values()) <= made, (name, assigned, made)
+    if not name.startswith("deploy"):
+        assert set(assigned) == {"SHEPHERD_WORKSPACES_ROOT", "SHEPHERD_SOURCES_DIR"}, name
+
+
+def _step_one_commands(name: str) -> list:
+    """The bash commands of a setup text's step 1, exactly as written."""
+    import re
+
+    text = _setup_text(name)
+    if name == "en":
+        return re.findall(r"`((?:mkdir|export) [^`]+)`", text)
+    if name == "zh-dgx":
+        return re.findall(r"(mkdir -p .+? && export .+?)\s{2}\(", text)
+    return re.findall(r"\$\{YELLOW\}((?:mkdir|export) [^$]+)\$\{NC\}", text)
+
+
+@pytest.mark.parametrize("name", ("en", "zh-dgx", "deploy.sh"))
+def test_a_setup_texts_folder_step_run_as_written_lets_the_next_steps_run(name, tmp_path):
+    """Step 1 run as written in bash on a new account (a fresh HOME, nothing
+    saved) leaves each folder it sets in place; the source files folder then
+    keeps the four fixture files (step 2 by path), and ``--workspace main``
+    is a workspace in the workspaces folder (step 3's target). At 9bfdc8d the
+    zh DGX step left no folder, and both were refused."""
+    commands = _step_one_commands(name)
+    assert commands, name
+    home = tmp_path / "home"
+    home.mkdir()
+    env = {"HOME": str(home), "PATH": "/usr/bin:/bin"}
+    shown = subprocess.run(["bash", "-c", " && ".join(commands) + " && env"], env=env,
+                           capture_output=True, text=True, timeout=60)
+    assert shown.returncode == 0, shown.stderr
+    folders = dict(line.split("=", 1) for line in shown.stdout.splitlines()
+                   if line.startswith("SHEPHERD_"))
+    assert folders and all(Path(folder).is_dir() for folder in folders.values()), folders
+    child = {**os.environ, "HOME": str(home), **folders}
+    for variable in LOCATION_VARIABLES:
+        if variable not in folders:
+            child.pop(variable, None)
+    if "SHEPHERD_SOURCES_DIR" in folders:
+        done = subprocess.run([sys.executable, str(ACQUIRE),
+                               *(f"{role}={FIXTURE / file}" for role, file in FILES.items())],
+                              cwd=tmp_path, env=child, capture_output=True, text=True,
+                              timeout=600)
+        assert done.returncode == 0, (done.stdout + done.stderr)[-3000:]
+        from src.kg import source_store
+
+        kept = source_store.list_store(Path(folders["SHEPHERD_SOURCES_DIR"]))
+        assert sorted(entry.role for entry in kept) == sorted(FILES)
+    target = subprocess.run(
+        [sys.executable, "-c", "from src.api.services.workspace_builds import "
+         "new_workspace_target; print(new_workspace_target('main'))"],
+        cwd=REPO, env=child, capture_output=True, text=True, timeout=120)
+    assert target.returncode == 0, target.stderr[-2000:]
+    assert Path(target.stdout.strip()) == Path(folders["SHEPHERD_WORKSPACES_ROOT"]) / "main"
