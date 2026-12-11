@@ -2159,3 +2159,70 @@ def test_in_a_browser_a_read_only_rows_locked_buttons_and_their_phrase_are_seen_
     assert all(s["extra"] == len(KEYS) for s in seen), [s["extra"] for s in seen]
     found = [line for line in layout_problems(seen, rules=("adjacency",)) if "#dl_" in line]
     assert found == [], "\n".join(found)
+
+
+#: Settings › Data locations at the owner's window for an operator, the first row's In effect
+#: cell drawn with each of ``process.argv[3]``'s cells (JSON, ``[name, html]``: `effect_html`'s
+#: own words): a path's lines where the cell is as wide as the path's one line and 4 px, and the
+#: gap between a value and the source after it on its line.
+_EFFECT_LINE_JS = r"""
+const { chromium } = require('playwright');
+const QUEUE_JS = __QUEUE_JS__;
+(async () => {
+  const browser = await chromium.launch();
+  const page = await browser.newPage({ viewport: { width: 1850, height: 960 } });
+  await page.addInitScript(QUEUE_JS);
+  await page.goto(process.argv[2]);
+  await page.click('#shep-tab-settings-button');
+  await page.waitForSelector('#dl_state_workspaces_root dd', { state: 'visible', timeout: 60000 });
+  await page.waitForFunction(() => window.__shepQueue.idle(), null, { timeout: 60000 });
+  const out = await page.evaluate((cells) => {
+    const dd = document.querySelector('#dl_state_workspaces_root dd'), seen = {};
+    const lines = (e) => new Set([...e.getClientRects()].filter((q) => q.width > 0.5)
+      .map((q) => Math.round(q.top))).size;
+    for (const [name, html] of cells) {
+      dd.innerHTML = html;
+      dd.style.width = '4000px';
+      const code = dd.querySelector('code'), value = dd.querySelector('.shep-dl-v'), source = dd.querySelector('.shep-dl-src');
+      const one = code ? code.getBoundingClientRect().width : null;
+      const gap = source ? source.getBoundingClientRect().left - value.getBoundingClientRect().right : null;
+      if (code) { dd.style.width = `${one + 4}px`; }
+      seen[name] = { one, gap, lines: code ? lines(code) : null };
+    }
+    return seen;
+  }, JSON.parse(process.argv[3]));
+  console.log(JSON.stringify(out));
+  await browser.close();
+})().catch((e) => { console.error(e); process.exit(1); });
+"""
+
+
+def test_in_a_browser_a_path_in_effect_that_fits_its_cell_is_drawn_on_one_line(dl, tmp_path, monkeypatch):
+    """**A path broken though it fits** (checkpoint B, 2026-12-11, the gate's ``token-break``):
+    at 2560 x 1440 the empty state's registry path In effect, 770 px of glyphs in a 774 px cell,
+    was drawn over two lines, its last piece alone on the second: the value's 8 px gap before
+    its source (39c33b72) stayed after a path whose source starts a line of its own (D13), and
+    after a value with no source, so the line needed 8 px past the path. The gap is drawn only
+    where the source follows on the value's line. In a real browser, In effect's cell as wide as
+    its path's one line and 4 px: the path on one line, with its source under it and alone; a
+    value in words keeps its gap before its source (fails on 366ed90: two lines)."""
+    import src.webui.components.data_locations as dlm
+    from src.webui.app import create_gradio_app, mount_options
+    from tests.fixtures.browser import QUEUE_JS, node_with_playwright, run_node
+    from tests.fixtures.operator_access import operator_mode
+    from tests.fixtures.served_page import served
+
+    if node_with_playwright() is None:
+        pytest.skip("Node with Playwright is not installed")
+    operator_mode(monkeypatch)
+    monkeypatch.setenv(ENV_SETTINGS_FILE, str(tmp_path / "settings.json"))
+    path = dlm._value_html("/srv/shepherd/a-long-folder-name/data/registry")
+    source = f'<span class="shep-dl-src">{dlm.SOURCE_WORDS[server_settings.SOURCE_ENVIRONMENT]}</span>'
+    cells = [["path, source", dlm.effect_html(path, source, path=True)],
+             ["path alone", dlm.effect_html(path, "", path=True)],
+             ["words, source", dlm.effect_html(dlm.PATH_HIDDEN, source, path=False)]]
+    with served(create_gradio_app(), **mount_options()) as base:
+        seen = run_node(_EFFECT_LINE_JS.replace("__QUEUE_JS__", json.dumps(QUEUE_JS)), tmp_path,
+                        base[:-len("gradio_api")], json.dumps(cells))
+    assert seen["path, source"]["lines"] == 1 and seen["path alone"]["lines"] == 1, seen
+    assert seen["words, source"]["gap"] >= 8, seen

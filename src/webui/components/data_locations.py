@@ -1164,7 +1164,10 @@ PAGE_CSS = f"""
 {_PAGE} .shep-dl-field:has(:is([id^="dl_lock_"], [id^="dl_create_lock_"]) .shep-reason) > .shep-dl-create {{ flex: 1 1 100% !important; }}
 {_PAGE} .shep-dl-kv {{ gap: 4px 12px; grid-template-columns: max-content minmax(min-content, 1fr); }}
 {_PAGE} .shep-dl-kv > dt {{ width: 8em; }}
-{_PAGE} .shep-dl-v {{ margin-right: 8px; }}
+/* In effect's gap before its source, only where the source follows on the value's line (words):
+   after a path the source starts a line of its own (`effect_html`), and a gap left at a line's end
+   took 8 px of it, so a path that fits its cell broke (2560 x 1440, checkpoint B). */
+{_PAGE} .shep-dl-v:has(+ .shep-dl-src) {{ margin-right: 8px; }}
 {_PAGE} .shep-dl-src {{ font-size: var(--shep-key-size); color: var(--shep-text-2); white-space: nowrap; }}
 {_PAGE} .shep-dl-problem {{ color: var(--shep-text-2); font-size: var(--shep-key-size); }}
 {_PAGE} .shep-dl-adv {{ font-size: var(--shep-key-size); margin-top: 2px; }}
