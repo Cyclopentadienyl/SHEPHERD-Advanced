@@ -11364,7 +11364,11 @@ def test_every_datasets_state_at_every_layout_size_has_no_finding(state, access,
         assert all(p["inWindow"] for p in facts["primary"]), (where, facts["primary"])
         if tag in _DS_SAYS and not (read_only and tag in _DS_OPERATOR_ONLY):
             place, words = _DS_SAYS[tag]
-            assert words in facts[place], (where, place, facts[place])
+            # Which stop and what it showed (checkpoint B: "building-workspaces 1850x960" read an
+            # empty details' place twice in the states' sequence, never alone; three stops share
+            # that name, so the stop's index, its screenshot and its view are named).
+            assert words in facts[place], (where, place, facts[place], seen.index(stop), stop.get("shot"),
+                                           facts["main"], facts["list"][:80])
         if read_only and state != "zero":
             assert facts["d8"], (where, facts)
         if not read_only:
