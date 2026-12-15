@@ -1287,6 +1287,329 @@ def test_the_reverse_mixes_exit_2_writing_nothing_and_a_round_trip_still_works(
         assert _tree(tmp_path) == before, script.name
 
 
+def _settings_file(path: Path, applied: dict) -> None:
+    """A settings file holding `applied` (key -> folder) saved and applied, as
+    an older or hand-edited file can hold it: Settings' own save refuses two
+    folders at one path, so this one is written as it is."""
+    values = {key: str(folder) for key, folder in applied.items()}
+    path.write_text(json.dumps({"format": "shepherd-deployment-settings/1", "applied": values,
+                                "saved": values, "applied_at": "2026-12-15T00:00:00Z",
+                                "saved_at": "2026-12-15T00:00:00Z"}))
+
+
+def test_a_folder_named_by_its_flag_is_kept_apart_from_the_other_folder_in_effect_too(
+        tmp_path, monkeypatch):
+    """Codex's recheck of 116ce00c, round 2 (F1, P2): a folder named by its
+    flag was compared with the other side's own folder when the command named
+    that one too, never with the other side's folder in effect, so naming the
+    other side elsewhere let the files land in a folder Settings keeps apart:
+    ``import_package.py --workspaces-root S --sources-dir O2`` (S the source
+    files folder in effect) published the workspace among the source files;
+    ``--sources-dir`` naming the workspaces folder or the registry in effect,
+    with ``--workspaces-root`` or ``--registry`` elsewhere, kept source files
+    there; ``export_package.py --transfer-dir S --sources-dir O2`` wrote the
+    package among the source files. Now each folder the command names is
+    compared with the other side's own folder and with the one in effect,
+    refused before anything is written, the words naming where each came
+    from; folders apart from both still work."""
+    import export_package
+    import import_package
+
+    _no_location_variables(monkeypatch)
+    monkeypatch.setenv("SHEPHERD_SETTINGS_FILE", str(tmp_path / "none.json"))
+    root, registry, sources, transfer, other, other2, package = (
+        tmp_path / name for name in ("Workspaces", "registry", "sources", "transfer", "other",
+                                     "other2", "package"))
+    for folder in (root / "ws1", registry, sources, transfer, other, other2, package):
+        folder.mkdir(parents=True)
+    for variable, folder in (("SHEPHERD_WORKSPACES_ROOT", root), ("SHEPHERD_REGISTRY", registry),
+                             ("SHEPHERD_SOURCES_DIR", sources),
+                             ("SHEPHERD_TRANSFER_DIR", transfer)):
+        monkeypatch.setenv(variable, str(folder))
+    w, r, s = root.resolve(), registry.resolve(), sources.resolve()
+    source = ["--source", f"hpo={'b' * 64}"]
+    before = _tree(tmp_path)
+    for refused, extra, words in (
+            (import_package.UsageError,
+             ["--workspaces-root", str(sources), "--sources-dir", str(other2)],
+             _apart_words("source files folder", s, "in effect", "is", "workspaces folder", s,
+                          "--workspaces-root")),
+            (import_package.UsageError,
+             ["--workspaces-root", str(other), "--sources-dir", str(root)],
+             _apart_words("source files folder", w, "--sources-dir", "is", "workspaces folder",
+                          w, "in effect")),
+            (import_package.UsageError,
+             ["--workspaces-root", str(other2), "--sources-dir", str(registry), "--registry",
+              str(other)],
+             _apart_words("source files folder", r, "--sources-dir", "is", "results registry",
+                          r, "in effect")),
+            (import_package.UsageError,
+             ["--workspaces-root", str(other), "--sources-dir", str(other2), "--registry",
+              str(sources)],
+             _apart_words("source files folder", s, "in effect", "is", "results registry", s,
+                          "--registry")),
+            (export_package.UsageError,
+             ["--transfer-dir", str(sources), "--sources-dir", str(other2), *source],
+             _apart_words("transfer folder", s, "--transfer-dir", "is", "source files folder",
+                          s, "in effect")),
+            (export_package.UsageError,
+             ["--transfer-dir", str(registry), "--results", "--registry", str(other)],
+             _apart_words("transfer folder", r, "--transfer-dir", "is", "results registry", r,
+                          "in effect"))):
+        with pytest.raises(refused, match=words + "The (source files|transfer) folder is kept"):
+            if refused is import_package.UsageError:
+                _import_request(package, *extra)
+            else:
+                _export_request(*extra)
+    assert _tree(tmp_path) == before
+
+    # Folders apart from the other side's own and the one in effect still work.
+    request = _import_request(package, "--workspaces-root", str(other), "--sources-dir",
+                              str(other2))
+    assert (request.workspaces_root, request.sources_dir, request.registry) == (
+        other.resolve(), other2.resolve(), None)
+    request = _export_request("--transfer-dir", str(other), "--sources-dir", str(other2),
+                              *source)
+    assert (request.transfer_dir, request.sources_dir) == (other.resolve(), other2.resolve())
+    assert _tree(tmp_path) == before
+
+
+def test_a_folder_set_that_its_own_reader_refuses_is_still_kept_apart(tmp_path, monkeypatch):
+    """Codex's recheck of 116ce00c, round 2 (F3, P2): of two folders set at
+    one path the newer one's reader refuses itself (`_apart_in_effect`), and
+    the command's check read that refusal as no folder at all, so the pair
+    was skipped: ``SHEPHERD_SOURCES_DIR=T`` set for ``acquire_sources.py``
+    (T the transfer folder applied) kept the file beside the packages;
+    ``SHEPHERD_WORKSPACES_ROOT=S`` or ``=T`` let ``import_package.py``, named
+    by ``--workspaces-root S`` or not, and ``build_knowledge_graph.py
+    --workspace NAME`` write a workspace among the source files or on the
+    transfer drive; and two folders applied at one path, which Settings
+    refuses, did the same with no variable. Now the folder set is compared
+    even when its own reader refuses it, said "set, not in effect", refused
+    before anything is read or written (acquire exits 2, the build 1 as its
+    other refusals do, BACKLOG 108); folders set apart still work."""
+    import acquire_sources
+    import import_cohort
+    import import_package
+    from build_knowledge_graph import _target
+
+    from src.config import server_settings
+
+    _no_location_variables(monkeypatch)
+    data, home = tmp_path / "data", tmp_path / "home"
+    root, registry, sources, transfer, package = (
+        data / name for name in ("Workspaces", "registry", "sources", "transfer", "package"))
+    for folder in (root, registry, sources, transfer, package, home):
+        folder.mkdir(parents=True)
+    settings = home / "settings.json"
+    monkeypatch.setenv("SHEPHERD_SETTINGS_FILE", str(settings))
+    monkeypatch.setenv("HOME", str(home))
+    apart = {"workspaces_root": root, "registry": registry, "sources_dir": sources,
+             "transfer_dir": transfer}
+    _settings_file(settings, apart)
+    w, s, t = root.resolve(), sources.resolve(), transfer.resolve()
+    set_ = "set, not in effect"
+    before = _tree(data)
+
+    # The source files folder set for the command to the transfer folder applied.
+    monkeypatch.setenv("SHEPHERD_SOURCES_DIR", str(transfer))
+    assert server_settings.transfer_directory().value is None
+    transfer_words = _apart_words("transfer folder", t, set_, "is", "source files folder", t,
+                                  "in effect") + "The transfer folder is kept apart"
+    with pytest.raises(acquire_sources.UsageError, match=transfer_words):
+        _acquire_request(None)
+    hpo = f"hpo={FIXTURE / FILES['hpo']}"
+    done = _run(ACQUIRE, tmp_path, hpo)
+    assert done.returncode == 2, done.output[-3000:]
+    assert f"the transfer folder {t} (set, not in effect) is the source files folder {t} " \
+           "(in effect)" in done.stderr, done.stderr[-1500:]
+    assert done.stderr.rstrip().endswith("Nothing was done."), done.stderr[-500:]
+    monkeypatch.delenv("SHEPHERD_SOURCES_DIR")
+
+    # The workspaces folder set for the command to the source files folder
+    # applied, then to the transfer folder applied: an import, named by
+    # --workspaces-root or not, and a build by name.
+    for folder, newer, at in ((sources, "source files folder", s),
+                              (transfer, "transfer folder", t)):
+        monkeypatch.setenv("SHEPHERD_WORKSPACES_ROOT", str(folder))
+        for extra, origin in (([], "in effect"), (["--workspaces-root", str(folder)],
+                                                  "--workspaces-root")):
+            with pytest.raises(import_package.UsageError, match=_apart_words(
+                    newer, at, set_, "is", "workspaces folder", at, origin)):
+                _import_request(package, *extra)
+        with pytest.raises(SystemExit, match=(
+                r"is a name, so the workspace is built in the workspaces folder in effect\. The "
+                + _apart_words(newer, at, set_, "is", "workspaces folder", at, "in effect")[5:])):
+            _target("newws")
+    done = _run(BUILD, tmp_path, "--workspace", "newws", "--mondo-path",
+                str(FIXTURE / FILES["mondo"]), "--hpo-path", str(FIXTURE / FILES["hpo"]),
+                "--phenotype-hpoa-path", str(FIXTURE / FILES["phenotype_hpoa"]),
+                "--genes-to-phenotype-path", str(FIXTURE / FILES["genes_to_phenotype"]),
+                *NUMBERS)
+    assert done.returncode == 1, done.output[-3000:]
+    assert f"The transfer folder {t} (set, not in effect) is the workspaces folder {t} " \
+           "(in effect)" in done.stderr, done.stderr[-1500:]
+    monkeypatch.delenv("SHEPHERD_WORKSPACES_ROOT")
+
+    # The registry set for the command to the source files folder applied:
+    # import_cohort.py's registry in effect.
+    monkeypatch.setenv("SHEPHERD_REGISTRY", str(sources))
+    with pytest.raises(ValueError, match=_apart_words(
+            "source files folder", s, set_, "is", "results registry", s, "in effect")):
+        import_cohort._named_locations(import_cohort.parse_args(
+            ["--kind", "generated", "--label", "gen-val", "--role", "val", "--data-dir",
+             str(tmp_path / "ws")]))
+    monkeypatch.delenv("SHEPHERD_REGISTRY")
+
+    # Two folders applied at one path, no variable: a file Settings refuses.
+    _settings_file(settings, {**apart, "workspaces_root": sources})
+    with pytest.raises(import_package.UsageError, match=_apart_words(
+            "source files folder", s, set_, "is", "workspaces folder", s, "in effect")):
+        _import_request(package)
+    _settings_file(settings, {**apart, "sources_dir": transfer})
+    with pytest.raises(acquire_sources.UsageError, match=transfer_words):
+        _acquire_request(None)
+    assert _tree(data) == before
+
+    # Folders set apart still work.
+    _settings_file(settings, apart)
+    assert _acquire_request(None)[0] == s
+    assert _import_request(package).workspaces_root == w
+    assert _target("newws") == w / "newws"
+    assert _tree(data) == before
+
+
+def test_import_cohort_keeps_its_registry_apart_from_the_source_files_and_transfer_folders(
+        tmp_path, monkeypatch, capsys):
+    """Codex's recheck of 116ce00c, round 2 (F2, P2): ``import_cohort.py
+    --registry`` was held only to the registry's own rule, never kept apart
+    (`KEPT_APART`) from the source files and transfer folders in effect, so a
+    committed data version landed among the source files or on the transfer
+    drive beside its packages, where ``import_package.py --registry`` is
+    refused for exactly this. Now the same folder, either inside the other
+    or a link to it is refused before anything is read or written, with the
+    command's own refusal (exit 1, as its other folder refusals, BACKLOG
+    108); a registry apart from both is taken, named or in effect."""
+    import import_cohort
+
+    _no_location_variables(monkeypatch)
+    monkeypatch.setenv("SHEPHERD_SETTINGS_FILE", str(tmp_path / "none.json"))
+    registry, sources, transfer = (tmp_path / "registry", tmp_path / "s-parent" / "sources",
+                                   tmp_path / "t-parent" / "transfer")
+    for folder in (registry, sources / "inner", transfer / "inner"):
+        folder.mkdir(parents=True)
+    for name, target in (("link-s", sources), ("link-t", transfer)):
+        (tmp_path / name).symlink_to(target, target_is_directory=True)
+    for variable, folder in (("SHEPHERD_REGISTRY", registry), ("SHEPHERD_SOURCES_DIR", sources),
+                             ("SHEPHERD_TRANSFER_DIR", transfer)):
+        monkeypatch.setenv(variable, str(folder))
+    s, t = sources.resolve(), transfer.resolve()
+    argv = ["--kind", "generated", "--label", "gen-val", "--role", "val", "--data-dir",
+            str(tmp_path / "ws")]
+    before = _tree(tmp_path)
+    for named, newer, at, relation in (
+            (sources, "source files folder", s, "is"),
+            (sources / "inner", "source files folder", s, "contains"),
+            (sources.parent, "source files folder", s, "lies inside"),
+            (tmp_path / "link-s", "source files folder", s, "is"),
+            (transfer, "transfer folder", t, "is"),
+            (transfer / "inner", "transfer folder", t, "contains"),
+            (tmp_path / "link-t", "transfer folder", t, "is")):
+        assert import_cohort.main([*argv, "--registry", str(named)]) == 1
+        said = capsys.readouterr().err
+        assert said.startswith(f"import_cohort: refused: the {newer} {at} (in effect) {relation} "
+                               f"the results registry {named.resolve()} (--registry). The "
+                               f"{newer} is kept apart"), said
+        assert said.rstrip().endswith("Nothing was written."), said
+    assert _tree(tmp_path) == before
+    for given, taken in ((["--registry", str(registry)], registry), ([], registry.resolve())):
+        args = import_cohort.parse_args([*argv, *given])
+        import_cohort._named_locations(args)
+        assert args.registry == taken
+    assert _tree(tmp_path) == before
+
+
+class _SecondPath:
+    """`server_settings`' `os` with each alias a second path to its target, as
+    a bind mount or a volume mounted twice is: a stat of the alias, or of a
+    path below it, is the target's; everything else is `os`'s own. With
+    `inodes` False every stat says inode 0, as some Windows volumes do."""
+
+    def __init__(self, aliases: dict, inodes: bool = True) -> None:
+        self.aliases, self.inodes = aliases, inodes
+
+    def __getattr__(self, name: str):
+        return getattr(os, name)
+
+    def stat(self, path, *args, **kwargs):
+        path = Path(path)
+        for alias, target in self.aliases.items():
+            if path == alias or alias in path.parents:
+                path = target / path.relative_to(alias)
+        found = os.stat(path, *args, **kwargs)
+        if self.inodes:
+            return found
+        return os.stat_result((found.st_mode, 0, *tuple(found)[2:10]))
+
+
+def test_the_same_folder_reached_by_another_path_is_kept_apart_too(tmp_path, monkeypatch):
+    """Codex's recheck of 116ce00c, round 2 (F4, P3): folders were compared
+    by resolved path only, so a second path to the same folder that is not a
+    link (a bind mount, a volume mounted twice) was taken for another folder:
+    ``acquire_sources.py --sources-dir`` at a second path to the transfer
+    folder kept the file among the packages, ``export_package.py
+    --transfer-dir`` at one to the workspaces folder wrote the package there,
+    and Settings' own check had the same limit. Now the folders and their
+    parents are compared by device and inode as well, by the command and by
+    Settings, the words saying "by another path"; an inode of 0 compares
+    nothing, so distinct folders are never refused for it."""
+    import re
+
+    import acquire_sources
+    import export_package
+
+    from src.config import server_settings
+    from src.config.deployment_settings import KEY_SOURCES_DIR, KEY_WORKSPACES_ROOT
+
+    _no_location_variables(monkeypatch)
+    monkeypatch.setenv("SHEPHERD_SETTINGS_FILE", str(tmp_path / "none.json"))
+    root, transfer, mounts, other = (tmp_path / name for name in
+                                     ("Workspaces", "transfer", "mounts", "other"))
+    t_alias, w_alias = mounts / "T_alias", mounts / "W_alias"
+    for folder in (root / "ws1", transfer / "inner", t_alias / "inner", w_alias, other):
+        folder.mkdir(parents=True)
+    monkeypatch.setenv("SHEPHERD_WORKSPACES_ROOT", str(root))
+    monkeypatch.setenv("SHEPHERD_TRANSFER_DIR", str(transfer))
+    w, t = root.resolve(), transfer.resolve()
+    t_alias, w_alias = t_alias.resolve(), w_alias.resolve()
+    monkeypatch.setattr(server_settings, "os", _SecondPath({t_alias: t, w_alias: w}))
+    before = _tree(tmp_path)
+
+    for named, relation in ((t_alias, "is"), (t_alias / "inner", "contains")):
+        with pytest.raises(acquire_sources.UsageError, match=_apart_words(
+                "transfer folder", t, "in effect", f"{relation}, by another path,",
+                "source files folder", named, "--sources-dir")
+                + "The transfer folder is kept apart"):
+            _acquire_request(named)
+    with pytest.raises(export_package.UsageError, match=_apart_words(
+            "transfer folder", w_alias, "--transfer-dir", "is, by another path,",
+            "workspaces folder", w, "in effect")):
+        _export_request("--transfer-dir", str(w_alias))
+    with pytest.raises(server_settings.DirectoryRefused, match=(
+            rf"^the source files folder {re.escape(str(w_alias))} is, by another path, the "
+            rf"workspaces folder {re.escape(str(w))}\. The source files folder is kept apart")):
+        server_settings.check_data_location(KEY_SOURCES_DIR, str(w_alias),
+                                            beside={KEY_WORKSPACES_ROOT: (str(root),)})
+    assert _tree(tmp_path) == before
+    # Separate folders still work; with every inode 0 nothing compares equal.
+    assert _acquire_request(other)[0] == other.resolve()
+    monkeypatch.setattr(server_settings, "os", _SecondPath({}, inodes=False))
+    assert server_settings._overlap(other.resolve(), t) is None
+    assert _acquire_request(other)[0] == other.resolve()
+    assert _export_request("--transfer-dir", str(other)).transfer_dir == other.resolve()
+    assert _tree(tmp_path) == before
+
+
 def test_an_import_given_a_registry_holds_it_to_the_registry_rule(tmp_path, monkeypatch):
     """B6 (O-R2-2): ``import_package.py --registry`` was checked only for
     being absolute, so a folder inside the repository, or one that is not

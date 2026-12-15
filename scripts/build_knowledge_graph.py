@@ -556,16 +556,28 @@ def _target(value: str) -> Path:
     (`workspace_builds.new_workspace_target`); anything else is a path, taken
     as given, as before. Refusals are SystemExits, before anything is read or
     written: a bare name with no workspaces folder in effect, or that is not a
-    workspace name. No directory is assumed."""
+    workspace name. No directory is assumed.
+
+    **That workspaces folder is kept apart as Settings keeps it** (Codex's
+    recheck of 116ce00c, round 2, 2026-12-15;
+    `server_settings.command_folders_apart`): from the source files and
+    transfer folders set, so ``SHEPHERD_WORKSPACES_ROOT`` set for the command
+    to the source files or transfer folder no longer builds the workspace
+    among their files while that folder's own reader refuses it."""
     if not _is_bare_name(value):
         return Path(value)
     from src.api.services.server_lists import ServerListRefused
     from src.api.services.workspace_builds import new_workspace_target
+    from src.config.deployment_settings import KEY_WORKSPACES_ROOT
+    from src.config.server_settings import DirectoryRefused, command_folders_apart
 
     try:
-        return new_workspace_target(value)
-    except ServerListRefused as exc:
+        target = new_workspace_target(value)
+        command_folders_apart({KEY_WORKSPACES_ROOT: target.parent}, flags={})
+        return target
+    except (ServerListRefused, DirectoryRefused) as exc:
         said = str(exc).rstrip()
+        said = said[:1].upper() + said[1:]
         raise SystemExit(
             f"--workspace {value[:80]!r} is a name, so the workspace is built in the "
             f"workspaces folder in effect. {said}{'' if said.endswith('.') else '.'} A path "

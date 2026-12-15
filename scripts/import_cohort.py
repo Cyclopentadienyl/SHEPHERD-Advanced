@@ -428,18 +428,28 @@ def _named_locations(args: argparse.Namespace) -> None:
     path is a Path only once it has read the text). Both are set on `args`, so
     the commit command printed names the very folders the preview read.
 
+    **The registry is kept apart as Settings keeps it** (Codex's recheck of
+    116ce00c, round 2, 2026-12-15; `server_settings.command_folders_apart`):
+    from the source files and transfer folders set, named or in effect, as
+    `import_package.py --registry` is, so a version is never committed among
+    the source files or on the transfer drive.
+
     Raises:
         ValueError: no registry is set and none is named, the one set is
-            refused, or the workspace is named twice, not at all, by an empty
+            refused, the registry overlaps the source files or transfer
+            folder, or the workspace is named twice, not at all, by an empty
             name or path, or by a name the server does not list. Nothing was
             read or written.
     """
     from src.api.services.server_lists import command_workspace
     from src.config.deployment_settings import KEY_REGISTRY
-    from src.config.server_settings import command_folder
+    from src.config.server_settings import command_folder, command_folders_apart
 
-    if args.registry is None:
+    named = args.registry is not None
+    if not named:
         args.registry = command_folder(KEY_REGISTRY, flag="--registry")
+    command_folders_apart({KEY_REGISTRY: args.registry},
+                          flags={KEY_REGISTRY: "--registry"} if named else {})
     args.data_dir = Path(command_workspace(args.workspace, args.data_dir, what="An import"))
 
 
