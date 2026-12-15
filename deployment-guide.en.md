@@ -3003,6 +3003,31 @@ A **workspace** is one directory in the Workspaces folder: its graph export (`kg
 - The job runner and `POST /pipeline/reload` refuse a request whose `data_dir` is empty (until
   2026-12-09 it was read as the repository's `data/workspaces/default`, or its current
   directory).
+- **An empty name or path names nothing** (2026-12-15; Codex's review of 4b0e5b83, B2):
+  `--workspace` or `--data-dir` given as empty text or spaces only (an unset variable expanded
+  by the shell, say), and the `data_dir` of `train_model.py --config` so, are refused before
+  anything is read. Until then `import_cohort.py` and `measure_scorer.py` read `--data-dir ""`
+  as the current folder. An explicit `.` is a path like any other, and a path with spaces is
+  kept as given. Over HTTP an empty `data_dir` is an invalid request on `POST /training/start`
+  and `POST /training/finetune` alike (422; the second answered 409 until then); 409 stays for
+  a conflict with a job's state.
+- **The folders one command uses are kept apart as Settings keeps them** (2026-12-15; B3, B6):
+  `acquire_sources.py --sources-dir`, `export_package.py --transfer-dir`, `--sources-dir` and
+  `--registry`, and `import_package.py --workspaces-root`, `--sources-dir` and `--registry`,
+  each named or in effect, are checked together before anything is written: the same folder,
+  one inside the other, or a link to it is refused (exit 2), as Settings refuses the source
+  files folder inside the workspaces folder. A job the service starts keeps the folders the
+  service checked when it started it and reads no setting. `import_package.py --registry` is
+  held to the registry's own rule (an existing folder outside the repository) and refused before
+  the import starts. *Until then a folder named by its flag was checked alone, so a source file
+  or a package written into the Workspaces folder was listed there as a workspace with no
+  fingerprint, and an import's `--registry` was only checked to be absolute.*
+- *Known issue (2026-12-15):* a command refused because nothing is set and no flag names the
+  folder exits with status 2 from `acquire_sources.py`, `export_package.py`,
+  `import_package.py` and `export_results.py`, and with status 1 from
+  `build_knowledge_graph.py`, `train_model.py`, `measure_scorer.py` and `import_cohort.py`. The
+  intended rule is 2 for a problem with the arguments and 1 for a run that failed; the codes are
+  to be unified once the scripts and pages that read them have been checked for compatibility.
 
 **A package imported on another server** goes into that server's own Workspaces, Source files
 and Results registry folders, as its settings name them (the service resolves them and hands

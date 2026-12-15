@@ -3034,6 +3034,25 @@ export SHEPHERD_INTAKE_DIR=/srv/shepherd/intake
   給出時拒絕（2026-12-09，第二輪；之前 `--data-dir` 為必填）。
 - 背景工作執行器與 `POST /pipeline/reload` 會拒絕 `data_dir` 為空的請求（2026-12-09 之前分別被當成
   repository 的 `data/workspaces/default` 或目前目錄）。
+- **空白的名稱或路徑不代表任何資料夾**（2026-12-15；Codex 對 4b0e5b83 的審查，B2）：`--workspace` 或
+  `--data-dir` 給的是空字串或只有空白（例如 shell 展開了未設定的變數），以及 `train_model.py --config`
+  中這樣的 `data_dir`，都會在讀取任何內容前被拒絕。在此之前 `import_cohort.py` 與 `measure_scorer.py`
+  會把 `--data-dir ""` 當成目前目錄。明確給出的 `.` 照一般路徑處理，含空格的路徑照原樣保留。透過 HTTP，
+  空的 `data_dir` 在 `POST /training/start` 與 `POST /training/finetune` 都是無效請求（422；後者之前回
+  409）；409 保留給與工作狀態衝突的情況。
+- **同一個命令用到的資料夾，依 Settings 的規則彼此分開**（2026-12-15；B3、B6）：
+  `acquire_sources.py --sources-dir`、`export_package.py --transfer-dir`、`--sources-dir` 與
+  `--registry`，以及 `import_package.py --workspaces-root`、`--sources-dir` 與 `--registry`，不論以參數
+  指定或使用目前生效的設定，都會在寫入任何內容前一起檢查：同一個資料夾、一個在另一個之內，或連結到同一處，
+  一律拒絕（exit 2），與 Settings 拒絕把 source files 資料夾放在 workspaces 資料夾內相同。服務啟動的工作
+  沿用服務啟動時檢查過的資料夾，不另讀設定。`import_package.py --registry` 套用 registry 本身的規則（必須是
+  repository 之外已存在的資料夾），在匯入開始前拒絕。*在此之前以參數指定的資料夾只單獨檢查，寫進
+  Workspaces 資料夾的來源檔或套件會被列成沒有資料指紋的 workspace，匯入的 `--registry` 也只檢查是否為
+  絕對路徑。*
+- *已知問題（2026-12-15）：* 因為沒有設定、也沒有參數指定資料夾而被拒絕時，`acquire_sources.py`、
+  `export_package.py`、`import_package.py` 與 `export_results.py` 的結束碼為 2，
+  `build_knowledge_graph.py`、`train_model.py`、`measure_scorer.py` 與 `import_cohort.py` 則為 1。
+  預定的規則是參數問題用 2、執行失敗用 1；待確認讀取這些結束碼的腳本與頁面相容後再統一。
 
 **在另一台伺服器匯入的套件**會進入該伺服器自己設定的 Workspaces、Source files 與 Results registry
 資料夾（由服務解析後交給匯入工作）。所有位置都可在 Settings 中更改；`~/SHEPHERD-data` 只是建議。
