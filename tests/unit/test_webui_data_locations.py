@@ -1352,8 +1352,39 @@ const QUEUE_JS = __QUEUE_JS__;
                               ...(part === 'check' ? { box: besideBox(key) } : {}) };
         }
       }
+      // **The row's one phrase and the controls it names** (Codex's answer 2 on checkpoint B,
+      // its accepted Fix 5): each named control described by it (`aria-describedby`, the shell's
+      // R-WHY script from its `data-for`), each before it in the reading order, and no control
+      // between them that it does not name.
+      const FOCUSABLE = 'button, input, textarea, select, a[href], [tabindex]';
+      const ties = {};
+      for (const key of Object.keys(rows)) {
+        const row = document.getElementById(`dl_row_${key}`);
+        const why = [...row.querySelectorAll('.shep-reason .shep-why[data-for]')]
+          .find((e) => e.offsetParent !== null);
+        if (!why) { ties[key] = null; continue; }
+        const named = why.getAttribute('data-for').split(/\s+/).filter(Boolean);
+        const hosts = named.map((id) => document.getElementById(id)).filter(Boolean);
+        const shown = [...document.querySelectorAll(FOCUSABLE)].filter((e) =>
+          e.offsetParent !== null && !e.closest('.shep-reason'));
+        const follows = (a, b) => !!(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
+        const each = {};
+        for (const id of named) {
+          const host = document.getElementById(id);
+          if (!host || host.offsetParent === null) { each[id] = null; continue; }
+          const c = host.matches('button, input, textarea, select') ? host
+            : (host.querySelector('input:not([type=hidden]), textarea, select') || host);
+          each[id] = {
+            described: (c.getAttribute('aria-describedby') || '').split(/\s+/).includes(why.id),
+            before: follows(c, why),
+            between: shown.filter((e) => follows(c, e) && follows(e, why)
+                                  && !hosts.some((h) => h === e || h.contains(e)))
+              .map((e) => e.id || e.tagName) };
+        }
+        ties[key] = { named, each };
+      }
       const said = (words) => (document.body.innerText.split(words).length - 1);
-      return { rows, locks: (T(panel).match(/🔒/g) || []).length, reasons: reasons.map(T),
+      return { rows, ties, locks: (T(panel).match(/🔒/g) || []).length, reasons: reasons.map(T),
                longSaid: said(__NOTICE__),
                sideways: document.documentElement.scrollWidth > document.documentElement.clientWidth };
     });
@@ -1454,6 +1485,16 @@ def test_each_rows_locked_buttons_say_why_beside_them(dl, tmp_path, monkeypatch,
                     beside = button["box"]
                     assert beside["line"] or not beside["fits"], (size, key, part, button)
                 assert button["whole"] and button["reasonWhole"], (size, key, part, button)
+        # Each locked control of the row, its box included, is described by the one phrase and
+        # comes before it in the reading order, no other control between them: the phrase said
+        # once after the last control it names (Create where offered) stays tied to every one
+        # (Codex's answer 2 on checkpoint B, accepting Fix 5, 2026-12-15).
+        for key, tie in at["ties"].items():
+            want = {f"dl_{part}_{key}" for part in ("box", *at["rows"][key])}
+            assert tie is not None and set(tie["named"]) == want, (size, key, tie)
+            for control, each in tie["each"].items():
+                assert each == {"described": True, "before": True, "between": []}, \
+                    (size, key, control, each)
 
 
 #: Settings with nothing set (Create offered on each required row), the
