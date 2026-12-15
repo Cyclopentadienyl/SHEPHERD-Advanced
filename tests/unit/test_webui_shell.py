@@ -7437,6 +7437,7 @@ const LOOK_JS = __LOOK_JS__;
       <p id="edge-spin-in"><span class="spin" aria-hidden="true" style="margin-left: 14px"></span> Sending</p>
       <div class="row"><p id="edge-right" style="text-align: right"><span class="line">Aligned right</span></p></div>
       <div class="row"><p id="edge-flex" style="display: flex; justify-content: flex-end"><span class="line">Packed at the end</span></p></div>
+      <div class="row"><p id="edge-fill-end" style="display: flex; justify-content: flex-end"><span style="flex: 1 1 auto">Packed at the end, its item filling the row</span></p></div>
       <div class="row"><p id="edge-auto" style="display: flex"><span class="line" style="margin-left: auto">Pushed by an auto margin</span></p></div>
       <div class="row" style="display: flex"><p id="edge-own" class="line" style="margin-left: auto">Pushed by its own auto margin</p></div>
       <div class="row" style="display: flex; flex-direction: column; align-items: flex-start; text-align: right"><p id="edge-shrink">Aligned right, its box no wider</p></div>
@@ -7453,6 +7454,25 @@ const LOOK_JS = __LOOK_JS__;
     </div></div></div></body></html>`);
   await page.addScriptTag({ content: LOOK_JS });
   const layout = await page.evaluate(() => window.__shepLook.check().layout);
+  // Where the two flex rows packed at their end draw (the engine's own serialization of their
+  // ``justify-content`` with them): their item's box, the start of their words, their content box.
+  layout.where = await page.evaluate(() => {
+    const out = {};
+    for (const id of ['edge-flex', 'edge-fill-end']) {
+      const e = document.getElementById(id), s = getComputedStyle(e), r = e.getBoundingClientRect();
+      const item = e.firstElementChild.getBoundingClientRect(), rects = [];
+      const walk = document.createTreeWalker(e, NodeFilter.SHOW_TEXT);
+      for (let n = walk.nextNode(); n; n = walk.nextNode()) {
+        const g = document.createRange(); g.selectNodeContents(n);
+        rects.push(...Array.from(g.getClientRects()).filter((x) => x.width > 0));
+      }
+      out[id] = { justify: s.justifyContent, words: Math.round(Math.min(...rects.map((x) => x.left))),
+                  itemRight: Math.round(item.right),
+                  left: Math.round(r.left + parseFloat(s.paddingLeft) + parseFloat(s.borderLeftWidth)),
+                  right: Math.round(r.right - parseFloat(s.paddingRight) - parseFloat(s.borderRightWidth)) };
+    }
+    return out;
+  });
   console.log(JSON.stringify(layout));
   await browser.close();
 })().catch((e) => { console.error(e); process.exit(1); });
@@ -7504,6 +7524,17 @@ def test_the_edge_rule_reads_where_a_texts_words_start_and_passes_one_placed_at_
     # lines that wrap (each 6 px in from the box's edge, as the lines above).
     assert [e for e in found["edge"] if e.startswith("#edge-shrink +14 px off #title")], found["edge"]
     assert [e for e in found["edge"] if e.startswith("#edge-wrap +20 px off #title")], found["edge"]
+    # A flex row packed at its end, by either serialization of its ``justify-content`` (Chromium
+    # 158 reads ``flex-end`` back as ``flow-end``; 323aeb8a, Codex's answer 5 on checkpoint B,
+    # 2026-12-15): passed where the packing moved its words, as drawn (its item ends at the row's
+    # end, its words start right of the row's start), and found where it moved nothing (its item
+    # fills the row, its words on the row's start, 14 px off the title's edge).
+    where = found["where"]
+    flex, full = where["edge-flex"], where["edge-fill-end"]
+    assert flex["justify"] in ("flex-end", "flow-end") and full["justify"] == flex["justify"], where
+    assert abs(flex["itemRight"] - flex["right"]) <= 1 and flex["words"] - flex["left"] >= 2, where
+    assert abs(full["words"] - full["left"]) <= 1, where
+    assert [e for e in found["edge"] if e.startswith("#edge-fill-end +14 px off #title")], found["edge"]
     # What a text draws starts at a tag drawn in it (its border, its words 9 px in: Diagnosis'
     # "○ Not loaded" at first use) and at an icon (its box, whatever its drawing leaves blank).
     for drawn in ("#edge-tag", "#edge-icon"):
