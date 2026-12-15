@@ -19,11 +19,18 @@ a time or a size. After every answer is drawn the case reads which of the three 
 shows, the job and stage drawn in it, and the openers' lines; then the runner's job moves on a
 stage, the tick hands it over, and the page is read again.
 
+**A held answer's run is read off the server's queue** (`_queue_ran`), never off the page's event
+stream: Gradio's client opens that stream only once one of its joins is answered, so while the held
+answer is the page's only join the stream stays shut and the run is never seen there. Run alone,
+the Close case waited on it in vain; after ``package-operator-late_end`` other pages' watchers
+happened to open it (the full run of ca6af7f5, 2026-12-15).
+
 Module: tests/unit/test_webui_datasets_place.py
 """
 from __future__ import annotations
 
 import json
+import threading
 from contextlib import ExitStack, contextmanager
 from pathlib import Path
 
@@ -67,9 +74,18 @@ const READ_ONLY = __READ_ONLY__;
     await r.gate;
     return route.fulfill({ response: answer });
   });
-  // The server has run the held answer's event (its end read off the page's event stream).
-  const ran = (r) => page.waitForFunction((id) => id in window.__shepQueue.done, r.event,
-                                          { timeout: 30000 });
+  // The server has run the held answer's event: asked of the test's watcher (`_queue_ran`), which
+  // writes `ran-<event>` once the server's queue has dropped it. Never the page's event stream:
+  // Gradio's client opens it only once one of its joins is answered, and the held one may be the
+  // page's only join.
+  const ran = async (r) => {
+    fs.writeFileSync(`${dir}/ask-${r.event}`, '');
+    const until = Date.now() + 30000;
+    while (!fs.existsSync(`${dir}/ran-${r.event}`)) {
+      if (Date.now() > until) { throw new Error(`the server did not run event ${r.event} in 30 s`); }
+      await new Promise((res) => setTimeout(res, 20));
+    }
+  };
   // **Drawn**: every request of the page's own answered and drawn, but the joins `held` keeps
   // (the walk's idle, `QUEUE_JS`' `held`: ten frames in a row with nothing asked or answered,
   // and as long as ten take at 60 a second).
@@ -270,8 +286,38 @@ def late_served(tmp_path_factory):
     world = build_world(top / "world")
     world["transfer"] = top / "transfer"
     world["transfer"].mkdir()
-    with served(create_gradio_app(), **mount_options()) as base:
-        yield {"world": world, "page": base[:-len("gradio_api")]}
+    demo = create_gradio_app()
+    with served(demo, **mount_options()) as base:
+        yield {"world": world, "page": base[:-len("gradio_api")], "demo": demo}
+
+
+@contextmanager
+def _queue_ran(demo, flags: Path):
+    """**The server has run an event** the page joined: for each ``ask-<event>`` the script writes
+    in `flags`, ``ran-<event>`` once the event is gone from the served page's queue. Gradio keeps
+    an event in its queue's `event_ids_to_events` from its join until its run has ended (sent its
+    last message, finished or failed), and the script asks only once the join has answered its id,
+    so the event's absence is its end. The page is served in this process (`late_served`), so the
+    queue is read directly: Gradio 6.30's `Blocks._queue`, read at each look since `queue()` makes
+    it."""
+    stop = threading.Event()
+
+    def watch():
+        while not stop.wait(0.02):
+            events = demo._queue.event_ids_to_events
+            for ask in flags.glob("ask-*"):
+                event = ask.name[len("ask-"):]
+                done = flags / f"ran-{event}"
+                if not done.exists() and event not in events:
+                    done.write_text("")
+
+    thread = threading.Thread(target=watch, name="queue-ran", daemon=True)
+    thread.start()
+    try:
+        yield
+    finally:
+        stop.set()
+        thread.join(5)
 
 
 @contextmanager
@@ -364,7 +410,7 @@ def test_in_a_browser_a_late_answer_never_switches_or_empties_the_details_place(
     script = (_LATE_JS.replace("__QUEUE_JS__", json.dumps(QUEUE_JS))
               .replace("__READ_ONLY__", json.dumps(READ_ONLY_HEADERS)))
     shot = tmp_path / f"{kind}-{who}-{scenario}.png"
-    with _running(kind, late_served["world"], flags):
+    with _running(kind, late_served["world"], flags), _queue_ran(late_served["demo"], flags):
         out = run_node(script, tmp_path, late_served["page"], str(flags), kind, who, scenario,
                        str(shot), timeout=300)
     steps = dict(out["steps"])
