@@ -1300,7 +1300,9 @@ def parse_args(argv: Optional[List[str]] = None) -> argparse.Namespace:
                              "model must be one the protocol takes; the report's mode is the "
                              "protocol's name")
     parser.add_argument("--checkpoint", type=Path, required=True)
-    parser.add_argument("--data-dir", type=Path, default=None, metavar="PATH",
+    # Text until the shared workspace rule has read it (`_named_workspace`): an
+    # empty one is refused there, never read as "." (B2, 2026-12-15).
+    parser.add_argument("--data-dir", default=None, metavar="PATH",
                         help="The workspace directory, by its path. A measurement names its "
                              "workspace by this or --workspace; none is assumed")
     parser.add_argument("--workspace", default=None, metavar="NAME",
@@ -2048,7 +2050,8 @@ def _named_workspace(args: argparse.Namespace) -> Path:
     the rule train_model.py applies (`server_lists.command_workspace`):
     ``--workspace NAME``, the workspace the server lists under that name in
     the workspaces folder in effect, or ``--data-dir PATH``, taken as given.
-    Neither or both: refused (a ValueError, exit 1) before anything is read."""
+    Neither or both, or either empty: refused (a ValueError, exit 1) before
+    anything is read; the path is a Path only once the rule has read its text."""
     from src.api.services.server_lists import command_workspace
 
     return Path(command_workspace(args.workspace, args.data_dir, what="A measurement"))

@@ -789,3 +789,75 @@ def test_a_setup_texts_folder_step_run_as_written_lets_the_next_steps_run(name, 
         cwd=REPO, env=child, capture_output=True, text=True, timeout=120)
     assert target.returncode == 0, target.stderr[-2000:]
     assert Path(target.stdout.strip()) == Path(folders["SHEPHERD_WORKSPACES_ROOT"]) / "main"
+
+
+# =========================================================================== checkpoint B
+# Codex's review of 4b0e5b83 (2026-12-15, REVIEW_zh.md): each test below fails there.
+#: Text that names no folder: empty, and spaces only.
+EMPTY_TEXTS = ("", " ", "\t ")
+
+
+def test_an_empty_workspace_name_or_path_is_refused_before_any_workspace_is_read(
+        tmp_path, monkeypatch, capsys):
+    """B2: ``--data-dir ""`` was read as the current folder: argparse made it
+    ``Path("")``, which is ``Path(".")``, before the shared rule saw it, so an
+    import run inside a workspace previewed that workspace (the same preview
+    as ``.``) and a measurement resolved ``.``. Now an empty or blank name or
+    path, by flag or as the configuration file's ``data_dir``, is refused by
+    the shared rule before anything is read, with the current folder a valid
+    workspace. An explicit ``.``, a name and a path with spaces are kept as
+    given; a name and a path together are still refused."""
+    import import_cohort
+    import measure_scorer
+    import train_model
+
+    root = tmp_path / "root"
+    (root / "ws1").mkdir(parents=True)
+    monkeypatch.setenv("SHEPHERD_WORKSPACES_ROOT", str(root))
+    monkeypatch.chdir(root / "ws1")
+    importing = ["--kind", "generated", "--label", "gen-val", "--role", "val",
+                 "--registry", str(tmp_path)]
+    measuring = ["--mode", "disease", "--checkpoint", "c.pt", "--split", "val",
+                 "--output", str(tmp_path / "out.json")]
+    monkeypatch.setattr(import_cohort, "prepare_version",
+                        lambda *a, **k: pytest.fail("an empty workspace was read"))
+    for value in EMPTY_TEXTS:
+        for flag in ("--data-dir", "--workspace"):
+            with pytest.raises(ValueError, match=rf"^An import names its workspace, and {flag} "
+                                                 r"is empty.*current folder is not assumed"):
+                import_cohort._named_locations(import_cohort.parse_args([*importing, flag, value]))
+            assert import_cohort.main([*importing, flag, value]) == 1
+            said = capsys.readouterr().err
+            assert f"and {flag} is empty" in said and "Nothing was written." in said, said
+            with pytest.raises(ValueError,
+                               match=rf"^A measurement names its workspace, and {flag} is empty"):
+                measure_scorer._named_workspace(measure_scorer.parse_args([*measuring, flag,
+                                                                           value]))
+            monkeypatch.setattr(sys, "argv", ["train_model.py", "--stage", "base", flag, value])
+            with pytest.raises(ValueError, match=rf"^A run names its workspace, and {flag} is "
+                                                 "empty"):
+                train_model.load_config_with_explicit(train_model.parse_args())
+        config = tmp_path / "run.yaml"
+        config.write_text(json.dumps({"data_dir": value}))
+        monkeypatch.setattr(sys, "argv", ["train_model.py", "--stage", "base", "--config",
+                                          str(config)])
+        with pytest.raises(ValueError, match=r"^A run names its workspace, and data_dir "
+                                             r"\(--config\) is empty"):
+            train_model.load_config_with_explicit(train_model.parse_args())
+
+    # Kept as given: an explicit ".", a relative path, one with spaces at its ends.
+    for given in (".", "ws1", " spaced name "):
+        args = import_cohort.parse_args([*importing, "--data-dir", given])
+        import_cohort._named_locations(args)
+        assert str(args.data_dir) == given
+        args = measure_scorer.parse_args([*measuring, "--data-dir", given])
+        assert str(measure_scorer._named_workspace(args)) == given
+        monkeypatch.setattr(sys, "argv", ["train_model.py", "--stage", "base", "--data-dir",
+                                          given])
+        assert train_model.load_config_with_explicit(train_model.parse_args())[0].data_dir \
+            == given
+    assert measure_scorer._named_workspace(measure_scorer.parse_args(
+        [*measuring, "--workspace", "ws1"])) == (root / "ws1").resolve()
+    with pytest.raises(ValueError, match="name the workspace twice"):
+        measure_scorer._named_workspace(measure_scorer.parse_args(
+            [*measuring, "--workspace", "ws1", "--data-dir", "."]))

@@ -139,6 +139,7 @@ __all__ = [
     "list_sources",
     "list_workspaces",
     "listed_runs",
+    "names_nothing",
     "locate_checkpoint",
     "parent_lookup",
     "record_matches",
@@ -728,6 +729,14 @@ def resolve_workspace(name: Any, *, environ: Optional[Mapping[str, str]] = None)
     return _find_workspace(name, environ)[1]
 
 
+def names_nothing(value: Any) -> bool:
+    """Whether `value`, a name or a path a command line gives as text, names
+    nothing: empty or only whitespace (B2, 2026-12-15; the job runner's
+    `training_manager.workspace_problem` reads a request's ``data_dir`` so).
+    Anything else, a `Path` included, is judged by the rule that reads it."""
+    return isinstance(value, str) and not value.strip()
+
+
 def command_workspace(name: Optional[str], directory: Any = None, *, what: str = "A command",
                       path_flag: str = "--data-dir",
                       environ: Optional[Mapping[str, str]] = None) -> Any:
@@ -746,11 +755,25 @@ def command_workspace(name: Optional[str], directory: Any = None, *, what: str =
     Naming neither, or both, is refused: no workspace is assumed. `what`
     starts the refusal of neither ("A run", "A measurement").
 
+    **An empty name or path names nothing** (Codex's review of 4b0e5b83, B2,
+    2026-12-15): `name` or `directory` given as text that is empty or only
+    whitespace (`names_nothing`) is refused before anything is read, never
+    taken as the current folder. So each caller passes the text as given,
+    before any `Path` conversion (``Path("")`` is ``Path(".")``, and the two
+    can no longer be told apart); an explicit ``.`` is a path like any other,
+    and a path with spaces in it is kept as given.
+
     Raises:
-        ServerListRefused: neither or both are named, or `name` is not a
-            workspace the server lists (no workspaces folder in effect
-            included), in words that name the flags.
+        ServerListRefused: neither or both are named, one is empty, or `name`
+            is not a workspace the server lists (no workspaces folder in
+            effect included), in words that name the flags.
     """
+    for flag, given in (("--workspace", name), (path_flag, directory)):
+        if names_nothing(given):
+            raise ServerListRefused(
+                f"{what} names its workspace, and {flag} is empty"
+                f"{' (spaces only)' if given else ''}: it names no folder, and the current "
+                f"folder is not assumed. Give --workspace NAME or {path_flag} PATH.")
     if name is None:
         if directory is None:
             raise ServerListRefused(
