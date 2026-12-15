@@ -3059,6 +3059,14 @@ export SHEPHERD_INTAKE_DIR=/srv/shepherd/intake
   指定的 workspace 旁邊的資料夾不會因此被當成 workspaces 資料夾。在此之前只有命令自己的資料夾是較新的
   那一個時才會檢查，匯出的 workspace 則完全不檢查，所以 workspace 會被發佈到來源檔之間、來源檔會存進
   transfer 資料夾、套件會寫進它所攜帶的 workspace 之內。）*
+  *（2026-12-15，Codex 對 `116ce00c` 的第二輪複審：以參數指定的資料夾，在命令把另一邊指定到別處時，
+  也要與另一邊目前生效的資料夾分開，因此 `import_package.py --workspaces-root S --sources-dir O`（S 是
+  目前生效的 source files 資料夾）會和不加 `--sources-dir` 時一樣被拒絕。設定的資料夾即使因為與另一個
+  重疊而被它自己的檢查拒絕（例如只對這個命令設定的變數，或設定檔中兩個資料夾存在同一個路徑），也照樣
+  比對，拒絕訊息稱它為「set, not in effect」。`import_cohort.py` 的 registry 以及
+  `build_knowledge_graph.py --workspace NAME` 所用的 workspaces 資料夾也以同樣方式分開（結束碼 1，
+  與這兩個命令其他資料夾拒絕相同）。以非連結的另一條路徑（bind mount、掛載兩次的磁碟）到達同一個
+  資料夾，命令與 Settings 都會拒絕，訊息會寫「by another path」。在此之前這些情況都會照常寫入。）*
 - *已知問題（2026-12-15）：* 因為沒有設定、也沒有參數指定資料夾而被拒絕時，`acquire_sources.py`、
   `export_package.py`、`import_package.py` 與 `export_results.py` 的結束碼為 2，
   `build_knowledge_graph.py`、`train_model.py`、`measure_scorer.py` 與 `import_cohort.py` 則為 1。

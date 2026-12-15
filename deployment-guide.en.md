@@ -3035,6 +3035,16 @@ A **workspace** is one directory in the Workspaces folder: its graph export (`kg
   the newer of the two, and an export's workspace not at all, so a workspace published among
   the source files, a source file kept in the transfer folder and a package written inside the
   workspace it carries went through.)*
+  *(2026-12-15, Codex's recheck of `116ce00c`, round 2: a folder named by its flag is also
+  kept apart from the other folder in effect when the command names that one elsewhere, so
+  `import_package.py --workspaces-root S --sources-dir O`, S the source files folder in effect,
+  is refused as it is without `--sources-dir`. The folder set is compared even when its own
+  check refuses it for overlapping another (a variable set for the command, or two folders saved
+  at one path): the refusal names it "set, not in effect". `import_cohort.py`'s registry and the
+  Workspaces folder of `build_knowledge_graph.py --workspace NAME` are kept apart the same way
+  (exit 1, as these two exit for their other folder refusals). The same folder reached by another
+  path that is not a link, a bind mount or a drive mounted twice, is refused too, by the commands
+  and by Settings, the words saying "by another path". Until then each of these went through.)*
 - *Known issue (2026-12-15):* a command refused because nothing is set and no flag names the
   folder exits with status 2 from `acquire_sources.py`, `export_package.py`,
   `import_package.py` and `export_results.py`, and with status 1 from
