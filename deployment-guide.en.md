@@ -3022,6 +3022,19 @@ A **workspace** is one directory in the Workspaces folder: its graph export (`kg
   the import starts. *Until then a folder named by its flag was checked alone, so a source file
   or a package written into the Workspaces folder was listed there as a workspace with no
   fingerprint, and an import's `--registry` was only checked to be absolute.*
+  *(2026-12-15, Codex's recheck of `116ce00c`: each pair is checked whichever of its two
+  folders the command uses, so a folder named is also kept apart from a newer one in effect:
+  `import_package.py --workspaces-root` naming the source files or transfer folder in effect,
+  and `acquire_sources.py --sources-dir` or `import_package.py --sources-dir` naming the
+  transfer folder in effect, are refused (exit 2); a folder in effect read for the check adds
+  nothing the command was not asked to add. `export_package.py` also keeps its transfer folder
+  apart from the workspace it exports, `--workspace-dir` or the one listed as
+  `--workspace-name`: the same folder, either inside the other, or a link to it, is refused
+  before anything is written, while a folder beside a workspace named by its path is not taken
+  for a workspaces folder. Until then a pair was checked only when the command's own folder was
+  the newer of the two, and an export's workspace not at all, so a workspace published among
+  the source files, a source file kept in the transfer folder and a package written inside the
+  workspace it carries went through.)*
 - *Known issue (2026-12-15):* a command refused because nothing is set and no flag names the
   folder exits with status 2 from `acquire_sources.py`, `export_package.py`,
   `import_package.py` and `export_results.py`, and with status 1 from
