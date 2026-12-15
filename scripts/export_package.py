@@ -270,7 +270,7 @@ def _folder(key: str, given: Optional[Path], flag: str) -> Path:
         raise UsageError(f"{flag} {given}: {said}" if given is not None else said) from None
 
 
-def _kept_apart(args: argparse.Namespace, folders: Dict[str, Optional[Path]]) -> None:
+def _kept_apart(args: argparse.Namespace, folders: dict[str, Path | None]) -> None:
     """**This export's folders kept apart as Settings keeps them** (Codex's
     review of 4b0e5b83, B3, 2026-12-15; `server_settings.command_folders_apart`):
     the transfer folder from the source files folder and the registry it

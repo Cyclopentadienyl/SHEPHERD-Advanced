@@ -536,7 +536,7 @@ _FLAG_FIELDS = {"epochs": "num_epochs", "lr": "learning_rate",
                 "no_amp": "use_amp", "stage": "learning_stage", "workspace": "data_dir"}
 
 def named_workspace(args: argparse.Namespace, config: TrainConfig,
-                    named: Optional[bool] = None) -> str:
+                    named: bool | None = None) -> str:
     """**The workspace this run names**, or a ValueError saying why there is
     none to use (DLU, 2026-12-09), by the one rule of every command line that
     names a workspace (`server_lists.command_workspace`; since round 2 of

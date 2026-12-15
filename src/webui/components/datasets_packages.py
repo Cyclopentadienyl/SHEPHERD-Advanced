@@ -1066,7 +1066,7 @@ def _text_update(value: Any, *, visible: bool, allowed: bool, fill: bool) -> Dic
 DRAWN = 19
 
 
-def shows(place: Any, job: Optional[Mapping[str, Any]], access: Mapping[str, Any]) -> bool:
+def shows(place: Any, job: Mapping[str, Any] | None, access: Mapping[str, Any]) -> bool:
     """**Whether the panel holds something in the details' place** (`draw`'s cases): a package
     job running, or ended and drawn (one that did not publish, or an export that wrote its
     package), or a form an operator may fill. A package place with none of these shows the

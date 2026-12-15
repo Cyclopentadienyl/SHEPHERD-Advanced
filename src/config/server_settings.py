@@ -1149,7 +1149,7 @@ def _as_resolved(value: Any) -> Optional[Path]:
 
 def _apart_refusal(key: str, resolved: Path,
                    beside: Mapping[str, Iterable[Any]],
-                   origins: Optional[Mapping[str, str]] = None) -> Optional[str]:
+                   origins: Mapping[str, str] | None = None) -> str | None:
     """Why `resolved`, a folder `key` is to be set to, is not apart from a
     folder `KEPT_APART` keeps it from, as `beside` sets those (key -> every
     value it is set to); None when it is apart from each. `origins` (key ->
@@ -1508,7 +1508,7 @@ IN_EFFECT = "in effect"
 
 def command_folders_apart(folders: Mapping[str, Any], *, flags: Mapping[str, str],
                           in_effect: bool = True,
-                          environ: Optional[Mapping[str, str]] = None) -> None:
+                          environ: Mapping[str, str] | None = None) -> None:
     """**The folders one command uses are kept apart as Settings keeps them**
     (`KEPT_APART`; Codex's review of 4b0e5b83, B3, 2026-12-15). Until then a
     folder named by its flag was checked alone (`command_folder`), so
@@ -1543,7 +1543,7 @@ def command_folders_apart(folders: Mapping[str, Any], *, flags: Mapping[str, str
     for key in PATH_KEYS:
         if key not in own:
             continue
-        beside: Dict[str, Tuple[Any, ...]] = {}
+        beside: dict[str, tuple[Any, ...]] = {}
         for other in KEPT_APART.get(key, ()):
             if _newer(key, other) != key:
                 continue

@@ -20,22 +20,23 @@ from __future__ import annotations
 import shlex
 import subprocess
 import sys
-from typing import Any, Iterable, Optional
+from collections.abc import Iterable
+from typing import Any
 
 __all__ = ["shell_command", "shell_word"]
 
 
-def _windows(windows: Optional[bool]) -> bool:
+def _windows(windows: bool | None) -> bool:
     return sys.platform == "win32" if windows is None else windows
 
 
-def shell_word(word: Any, *, windows: Optional[bool] = None) -> str:
+def shell_word(word: Any, *, windows: bool | None = None) -> str:
     """`word` (a path, say) quoted as one argument of a command printed for this
     platform's shell (`windows` None), or for Windows' or a POSIX shell's."""
     text = str(word)
     return subprocess.list2cmdline([text]) if _windows(windows) else shlex.quote(text)
 
 
-def shell_command(words: Iterable[Any], *, windows: Optional[bool] = None) -> str:
+def shell_command(words: Iterable[Any], *, windows: bool | None = None) -> str:
     """`words` as one command line, each word quoted by `shell_word`."""
     return " ".join(shell_word(word, windows=windows) for word in words)

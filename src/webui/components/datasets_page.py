@@ -791,7 +791,7 @@ element.addEventListener('keydown', function (e) {
 """
 
 
-def view_updates(view: Any, form_open: Any) -> List[Any]:
+def view_updates(view: Any, form_open: Any) -> list[Any]:
     """The panels the view shows (Workspaces' list; Evaluation data's list and its details
     or its form), in `create_datasets_page`'s ``panels`` order. Workspaces' details' place is
     `column_updates`' alone."""
@@ -802,9 +802,9 @@ def view_updates(view: Any, form_open: Any) -> List[Any]:
 
 
 def column_updates(view: Any, place: Any, data: Mapping[str, Any],
-                   build_job: Optional[Mapping[str, Any]],
-                   package_job: Optional[Mapping[str, Any]], slot: Optional[Mapping[str, Any]],
-                   access: Mapping[str, Any], selected: Any) -> List[Any]:
+                   build_job: Mapping[str, Any] | None,
+                   package_job: Mapping[str, Any] | None, slot: Mapping[str, Any] | None,
+                   access: Mapping[str, Any], selected: Any) -> list[Any]:
     """**What the details' place decides, drawn in one step from the latest state** (the
     checkpoint B review's B1), in ``column`` order: which of Workspaces' right panels shows
     (the selected workspace's details, the build's panel for its form or job, the package
