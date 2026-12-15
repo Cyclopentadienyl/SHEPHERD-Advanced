@@ -1163,19 +1163,25 @@ def _apart_refusal(key: str, resolved: Path,
     for other in KEPT_APART.get(key, ()):
         for value in beside.get(other, ()) or ():
             there = _as_resolved(value)
-            if there is None:
-                continue
-            if there == resolved:
-                relation = "is"
-            elif there in resolved.parents:
-                relation = "lies inside"
-            elif resolved in there.parents:
-                relation = "contains"
-            else:
+            relation = None if there is None else _overlap(resolved, there)
+            if relation is None:
                 continue
             return (f"{said(_FIELDS[SAVED_VARIABLES[key]].name, resolved, key)} {relation} "
                     f"{said(FIELD_NAMES[other], there, other)}. "
                     f"{APART_WHY[_newer(key, other)]}")
+    return None
+
+
+def _overlap(resolved: Path, there: Path) -> str | None:
+    """How the folder `resolved` overlaps `there`, both resolved, in
+    `_apart_refusal`'s words: "is", "lies inside" or "contains"; None when
+    they are apart."""
+    if there == resolved:
+        return "is"
+    if there in resolved.parents:
+        return "lies inside"
+    if resolved in there.parents:
+        return "contains"
     return None
 
 
@@ -1508,7 +1514,8 @@ IN_EFFECT = "in effect"
 
 def command_folders_apart(folders: Mapping[str, Any], *, flags: Mapping[str, str],
                           in_effect: bool = True,
-                          environ: Mapping[str, str] | None = None) -> None:
+                          environ: Mapping[str, str] | None = None,
+                          workspace: tuple[Any, str] | None = None) -> None:
     """**The folders one command uses are kept apart as Settings keeps them**
     (`KEPT_APART`; Codex's review of 4b0e5b83, B3, 2026-12-15). Until then a
     folder named by its flag was checked alone (`command_folder`), so
@@ -1529,6 +1536,24 @@ def command_folders_apart(folders: Mapping[str, Any], *, flags: Mapping[str, str
     allowed. Called once every folder is resolved and before anything is
     written.
 
+    **Each pair is checked whichever of the two the command uses** (Codex's
+    recheck of 116ce00c, 2026-12-15): every `KEPT_APART` pair with a folder of
+    this command is checked once, the command's own folder on each side it
+    has one, else the folder in effect. Until then only a pair whose newer
+    folder was the command's was checked, so a command's folder that is the
+    older of a pair was never compared with the newer one in effect:
+    ``import_package.py --workspaces-root`` naming the source files folder in
+    effect published the workspace there, and ``acquire_sources.py
+    --sources-dir`` naming the transfer folder in effect kept the file there.
+    Reading a folder in effect for the check uses it for nothing else: a
+    source or a test result the command was not asked to add is still not
+    added. `workspace` (`export_package.py`'s, with where it came from) is the
+    one workspace the command reads, kept apart from the transfer folder as
+    the workspaces folder is, so no package is written inside the workspace it
+    carries, nor the workspace read from inside the transfer folder; the
+    folders beside a workspace named by its path are not taken for a
+    workspaces folder.
+
     `in_effect` is False for a job the service started (its runner gives it
     ``--progress-file``): the service read every folder once and its readers
     kept them apart before it started the job, and passed each by flag
@@ -1536,27 +1561,43 @@ def command_folders_apart(folders: Mapping[str, Any], *, flags: Mapping[str, str
     given and reads no setting: one changed since does not change its choice.
 
     Raises:
-        DirectoryRefused: two folders overlap, in `_apart_refusal`'s words,
-            each path followed by its flag or "in effect".
+        DirectoryRefused: two folders overlap, in `_apart_refusal`'s words
+            (the newer of the two first, the transfer folder before the
+            workspace), each path followed by its flag or "in effect".
     """
     own = {key: Path(value) for key, value in folders.items() if value is not None}
+    read: dict[str, Any] = {}
+
+    def folder(key: str) -> Any:
+        if key in own:
+            return own[key]
+        if in_effect and key not in read:
+            read[key] = _READERS[key](environ).value
+        return read.get(key)
+
+    def origin(key: str) -> str:
+        return flags.get(key, IN_EFFECT) if key in own else IN_EFFECT
+
     for key in PATH_KEYS:
-        if key not in own:
-            continue
-        beside: dict[str, tuple[Any, ...]] = {}
         for other in KEPT_APART.get(key, ()):
-            if _newer(key, other) != key:
+            if _newer(key, other) != key or (key not in own and other not in own):
                 continue
-            if other in own:
-                beside[other] = (own[other],)
-            elif in_effect:
-                value = _READERS[other](environ).value
-                beside[other] = () if value is None else (value,)
-        origins = {other: flags.get(other, IN_EFFECT) if other in own else IN_EFFECT
-                   for other in (key, *beside)}
-        refusal = _apart_refusal(key, own[key], beside, origins)
-        if refusal is not None:
-            raise DirectoryRefused(refusal)
+            mine, there = folder(key), folder(other)
+            if mine is None or there is None:
+                continue
+            refusal = _apart_refusal(key, Path(mine), {other: (there,)},
+                                     {key: origin(key), other: origin(other)})
+            if refusal is not None:
+                raise DirectoryRefused(refusal)
+    if workspace is None:
+        return
+    transfer, there = folder(KEY_TRANSFER_DIR), _as_resolved(workspace[0])
+    relation = None if transfer is None or there is None else _overlap(Path(transfer), there)
+    if relation is not None:
+        raise DirectoryRefused(
+            f"{FIELD_NAMES[KEY_TRANSFER_DIR]} {transfer} ({origin(KEY_TRANSFER_DIR)}) "
+            f"{relation} the workspace {there} ({workspace[1]}). "
+            f"{APART_WHY[KEY_TRANSFER_DIR]}")
 
 
 # ---------------------------------------------------------------------------

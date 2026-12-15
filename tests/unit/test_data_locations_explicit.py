@@ -1032,6 +1032,261 @@ def test_acquire_sources_into_the_workspaces_folder_is_refused_and_writes_nothin
     assert _tree(tmp_path) == before
 
 
+def _acquire_request(folder, **runner):
+    """`acquire_sources.py`'s arguments for an HPO file kept into `folder`."""
+    import acquire_sources
+
+    return acquire_sources._arguments(argparse.Namespace(
+        sources_dir=folder, job_id="sources-1", allowed_host=[],
+        items=[f"hpo={FIXTURE / FILES['hpo']}"], **runner))
+
+
+def _export_request(*extra):
+    """`export_package.py`'s request for a workspace package, as by hand."""
+    import export_package
+
+    return export_package._request(export_package._parser().parse_args(
+        ["--device", "1", "--name", "p", "--contents", "workspace", "--workspace-name",
+         "ws1", "--fingerprint", "a" * 64, "--job-id", "package_export-1", *extra]))
+
+
+def _import_request(package: Path, *extra):
+    """`import_package.py`'s request for the package in `package`, as by hand."""
+    import import_package
+
+    return import_package._request(import_package._parser().parse_args(
+        ["--package-dir", str(package), "--manifest-sha256", "a" * 64, "--name", "second",
+         "--job-id", "package_import-1", *extra]))
+
+
+def _apart_words(newer: str, newer_at: Path, newer_from: str, relation: str, older: str,
+                 older_at: Path, older_from: str) -> str:
+    """A command's refusal of two folders that overlap, as a pattern: the newer
+    of the two first (`server_settings._apart_refusal`), each path with where it
+    came from."""
+    import re
+
+    return (rf"^the {newer} {re.escape(str(newer_at))} \({re.escape(newer_from)}\) "
+            rf"{relation} the {older} {re.escape(str(older_at))} \({re.escape(older_from)}\)\. ")
+
+
+def test_a_commands_folder_is_kept_apart_from_a_newer_one_in_effect_too(tmp_path,
+                                                                        monkeypatch):
+    """Codex's recheck of 116ce00c (B3, P2): only a pair whose newer folder was
+    the command's own was checked, so three mixes Settings refuses went on:
+    ``import_package.py --workspaces-root S`` (S the source files folder in
+    effect, ``--sources-dir`` left out) published the workspace in S;
+    ``acquire_sources.py --sources-dir T`` (T the transfer folder in effect)
+    kept the file in T; and ``export_package.py --workspace-dir D
+    --transfer-dir D``, with the workspaces folder in effect elsewhere, wrote
+    the package inside the workspace it carries. Now each pair is checked
+    whichever of the two the command uses, and the export's workspace is kept
+    apart from its transfer folder: the same folder, either inside the other,
+    a link to it, refused before anything is written, the words naming both
+    folders and where each came from. Separate folders, an old workspace
+    named by its path and the folder beside it still work, and a folder in
+    effect read for the check adds nothing the command was not asked to."""
+    import acquire_sources
+    import export_package
+    import import_package
+
+    _no_location_variables(monkeypatch)
+    monkeypatch.setenv("SHEPHERD_SETTINGS_FILE", str(tmp_path / "none.json"))
+    root, sources, transfer = (tmp_path / "Workspaces", tmp_path / "s-parent" / "sources",
+                               tmp_path / "t-parent" / "transfer")
+    legacy, other, sources2, package = (tmp_path / name for name in
+                                        ("legacy", "other", "sources2", "package"))
+    demo = legacy / "demo"
+    for folder in (root / "ws1", sources / "inner", transfer / "inner", demo / "inner",
+                   legacy / "stick", other, sources2, package):
+        folder.mkdir(parents=True)
+    for name, target in (("link-s", sources), ("link-t", transfer), ("link-demo", demo)):
+        (tmp_path / name).symlink_to(target, target_is_directory=True)
+    monkeypatch.setenv("SHEPHERD_WORKSPACES_ROOT", str(root))
+    monkeypatch.setenv("SHEPHERD_SOURCES_DIR", str(sources))
+    monkeypatch.setenv("SHEPHERD_TRANSFER_DIR", str(transfer))
+    s, t = sources.resolve(), transfer.resolve()
+    before = _tree(tmp_path)
+
+    # (a) The workspaces folder named is the source files folder in effect,
+    # inside it, holds it, or a link to it.
+    for named, relation in ((sources, "is"), (sources / "inner", "contains"),
+                            (sources.parent, "lies inside"), (tmp_path / "link-s", "is")):
+        with pytest.raises(import_package.UsageError, match=_apart_words(
+                "source files folder", s, "in effect", relation, "workspaces folder",
+                named.resolve(), "--workspaces-root")
+                + "The source files folder is kept apart"):
+            _import_request(package, "--workspaces-root", str(named))
+    # (b) The source files folder named is the transfer folder in effect, the
+    # same ways round; an import's --sources-dir so too.
+    for named, relation in ((transfer, "is"), (transfer / "inner", "contains"),
+                            (transfer.parent, "lies inside"), (tmp_path / "link-t", "is")):
+        with pytest.raises(acquire_sources.UsageError, match=_apart_words(
+                "transfer folder", t, "in effect", relation, "source files folder",
+                named.resolve(), "--sources-dir") + "The transfer folder is kept apart"):
+            _acquire_request(named)
+    with pytest.raises(import_package.UsageError, match=_apart_words(
+            "transfer folder", t, "in effect", "is", "source files folder", t,
+            "--sources-dir")):
+        _import_request(package, "--workspaces-root", str(other), "--sources-dir",
+                        str(transfer))
+    # (c) The transfer folder named is the workspace exported (named by its
+    # path, the workspaces folder in effect elsewhere), inside it, holds it, or
+    # a link to it; and the workspace named by a link.
+    for workspace, named, relation in ((demo, demo, "is"), (demo, demo / "inner", "lies inside"),
+                                       (demo, legacy, "contains"),
+                                       (demo, tmp_path / "link-demo", "is"),
+                                       (tmp_path / "link-demo", demo, "is")):
+        with pytest.raises(export_package.UsageError, match=_apart_words(
+                "transfer folder", named.resolve(), "--transfer-dir", relation, "workspace",
+                demo.resolve(), "--workspace-dir") + "The transfer folder is kept apart"):
+            _export_request("--workspace-dir", str(workspace), "--transfer-dir", str(named))
+    assert _tree(tmp_path) == before
+
+    # Separate folders still work, named or in effect, and a folder in effect
+    # read only for the check adds nothing: no source files, no test results.
+    request = _import_request(package, "--workspaces-root", str(other))
+    assert (request.workspaces_root, request.sources_dir, request.registry) == (
+        other.resolve(), None, None)
+    request = _import_request(package, "--sources-dir", str(sources))
+    assert (request.workspaces_root, request.sources_dir) == (root.resolve(), s)
+    assert _acquire_request(sources2)[0] == sources2.resolve()
+    assert _acquire_request(None)[0] == s
+    # An old workspace named by its path exports into the transfer folder in
+    # effect, or into the folder beside it: a workspace named by its path makes
+    # no workspaces folder of its parent.
+    for extra, into in (([], t), (["--transfer-dir", str(legacy / "stick")],
+                                  (legacy / "stick").resolve())):
+        request = _export_request("--workspace-dir", str(demo), *extra)
+        assert (request.transfer_dir, request.workspace_dir) == (into, demo)
+    request = _export_request()
+    assert (request.transfer_dir, request.workspace_dir) == (t, (root / "ws1").resolve())
+    assert _tree(tmp_path) == before
+
+
+def test_a_job_the_service_started_keeps_its_folders_when_the_settings_change(tmp_path,
+                                                                             monkeypatch):
+    """A job the service started (``--progress-file``) keeps the folders the
+    service resolved and kept apart when it started it, and reads no setting,
+    the reverse pairs of Codex's recheck of 116ce00c included: settings changed
+    since, which refuse the same command run by hand, do not change its choice."""
+    import acquire_sources
+    import export_package
+    import import_package
+
+    from src.config import server_settings
+
+    _no_location_variables(monkeypatch)
+    monkeypatch.setenv("SHEPHERD_SETTINGS_FILE", str(tmp_path / "none.json"))
+    root, sources, transfer, package = (tmp_path / name for name in
+                                        ("Workspaces", "sources", "transfer", "package"))
+    for folder in (root / "ws1", sources, transfer, package):
+        folder.mkdir(parents=True)
+    # Since the service started the jobs, the source files folder was set to
+    # its workspaces folder, the transfer folder to its source files folder,
+    # and the workspaces folder to its transfer folder.
+    monkeypatch.setenv("SHEPHERD_SOURCES_DIR", str(root))
+    monkeypatch.setenv("SHEPHERD_TRANSFER_DIR", str(sources))
+    monkeypatch.setenv("SHEPHERD_WORKSPACES_ROOT", str(transfer))
+    before = _tree(tmp_path)
+    by_hand = (
+        (import_package.UsageError, lambda *more: _import_request(
+            package, "--workspaces-root", str(root), *more)),
+        (acquire_sources.UsageError, lambda *more: _acquire_request(
+            sources, **({"progress_file": Path(more[1])} if more else {}))),
+        (export_package.UsageError, lambda *more: _export_request(
+            "--workspace-dir", str(root / "ws1"), "--transfer-dir", str(transfer), *more)),
+    )
+    for refused, run in by_hand:
+        with pytest.raises(refused, match=r"kept apart"):
+            run()
+    read = []
+    for key, reader in list(server_settings._READERS.items()):
+        monkeypatch.setitem(server_settings._READERS, key,
+                            lambda environ=None, key=key, reader=reader:
+                            read.append(key) or reader(environ))
+    progress = ("--progress-file", str(tmp_path / "job.progress.json"))
+    imported, acquired, exported = (run(*progress) for _refused, run in by_hand)
+    assert (imported.workspaces_root, imported.sources_dir, imported.registry) == (
+        root.resolve(), None, None)
+    assert acquired[0] == sources.resolve()
+    assert (exported.transfer_dir, exported.workspace_dir) == (transfer.resolve(), root / "ws1")
+    assert read == []
+    assert _tree(tmp_path) == before
+
+
+def test_the_reverse_mixes_exit_2_writing_nothing_and_a_round_trip_still_works(
+        tmp_path, monkeypatch):
+    """Codex's recheck of 116ce00c as he ran it, by the commands themselves:
+    with the workspaces, source files and transfer folders set apart, an
+    acquisition, an export and an import into separate folders work (the
+    imported workspace's split_manifest.json is the exported one's, byte for
+    byte), and the three reverse mixes exit 2 before anything is written: no
+    workspace, source file, staging, receipt or package, the tree unchanged."""
+    _no_location_variables(monkeypatch)
+    root, sources, transfer, other, home = (tmp_path / name for name in
+                                            ("Workspaces", "sources", "transfer", "other",
+                                             "home"))
+    for folder in (root, sources, transfer, other, home):
+        folder.mkdir()
+    monkeypatch.setenv("SHEPHERD_SETTINGS_FILE", str(home / "settings.json"))
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("SHEPHERD_WORKSPACES_ROOT", str(root))
+    monkeypatch.setenv("SHEPHERD_SOURCES_DIR", str(sources))
+    monkeypatch.setenv("SHEPHERD_TRANSFER_DIR", str(transfer))
+    export, import_ = REPO / "scripts" / "export_package.py", REPO / "scripts" / "import_package.py"
+    done = _run(BUILD, tmp_path, "--workspace", "demo", "--mondo-path",
+                str(FIXTURE / FILES["mondo"]), "--hpo-path", str(FIXTURE / FILES["hpo"]),
+                "--phenotype-hpoa-path", str(FIXTURE / FILES["phenotype_hpoa"]),
+                "--genes-to-phenotype-path", str(FIXTURE / FILES["genes_to_phenotype"]),
+                *NUMBERS)
+    assert done.returncode == 0, done.output[-3000:]
+    demo = root / "demo"
+    hpo = f"hpo={FIXTURE / FILES['hpo']}"
+
+    def digest(path: Path) -> str:
+        import hashlib
+
+        return hashlib.sha256(path.read_bytes()).hexdigest()
+
+    done = _run(ACQUIRE, tmp_path, hpo)
+    assert done.returncode == 0, done.output[-3000:]
+    package_args = ["--device", str(transfer.stat().st_dev), "--contents", "workspace",
+                    "--workspace-name", "demo", "--fingerprint",
+                    digest(demo / "split_manifest.json"), "--source",
+                    f"hpo={digest(FIXTURE / FILES['hpo'])}"]
+    done = _run(export, tmp_path, "--name", "copy-test", *package_args)
+    assert done.returncode == 0, done.output[-3000:]
+    record = transfer / "copy-test" / "shepherd-package.json"
+    importing = ["--package-dir", str(record.parent), "--manifest-sha256", digest(record)]
+    done = _run(import_, tmp_path, *importing, "--name", "second", "--workspaces-root",
+                str(other), "--sources-dir", str(sources))
+    assert done.returncode == 0, done.output[-3000:]
+    assert digest(other / "second" / "split_manifest.json") == \
+        digest(demo / "split_manifest.json")
+
+    before = _tree(tmp_path)
+    s, t = sources.resolve(), transfer.resolve()
+    for script, args, words in (
+            (import_, [*importing, "--name", "third", "--workspaces-root", str(sources)],
+             f"the source files folder {s} (in effect) is the workspaces folder {s} "
+             "(--workspaces-root)"),
+            (ACQUIRE, ["--sources-dir", str(transfer), hpo],
+             f"the transfer folder {t} (in effect) is the source files folder {t} "
+             "(--sources-dir)"),
+            (export, ["--name", "copy-c", *package_args, "--workspace-dir", str(demo),
+                      "--transfer-dir", str(demo)],
+             f"the transfer folder {demo.resolve()} (--transfer-dir) is the workspace "
+             f"{demo.resolve()} (--workspace-dir)")):
+        if script == export:
+            monkeypatch.setenv("SHEPHERD_WORKSPACES_ROOT", str(other))
+        done = _run(script, tmp_path, *args)
+        assert done.returncode == 2, done.output[-3000:]
+        assert words in done.stderr, done.stderr[-1500:]
+        assert done.stderr.rstrip().endswith("Nothing was done."), done.stderr[-500:]
+        assert _tree(tmp_path) == before, script.name
+
+
 def test_an_import_given_a_registry_holds_it_to_the_registry_rule(tmp_path, monkeypatch):
     """B6 (O-R2-2): ``import_package.py --registry`` was checked only for
     being absolute, so a folder inside the repository, or one that is not
