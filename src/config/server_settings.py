@@ -256,6 +256,7 @@ __all__ = [
     "REGISTRY_NOT_SET",
     "REGISTRY_OPTION",
     "SAVED_VARIABLES",
+    "SET_NOT_IN_EFFECT",
     "SOURCE_ENVIRONMENT",
     "SOURCE_LOCAL_DEFAULT",
     "SOURCE_SAVED",
@@ -1163,20 +1164,54 @@ def _apart_refusal(key: str, resolved: Path,
     for other in KEPT_APART.get(key, ()):
         for value in beside.get(other, ()) or ():
             there = _as_resolved(value)
-            if there is None:
-                continue
-            if there == resolved:
-                relation = "is"
-            elif there in resolved.parents:
-                relation = "lies inside"
-            elif resolved in there.parents:
-                relation = "contains"
-            else:
+            relation = None if there is None else _overlap(resolved, there)
+            if relation is None:
                 continue
             return (f"{said(_FIELDS[SAVED_VARIABLES[key]].name, resolved, key)} {relation} "
                     f"{said(FIELD_NAMES[other], there, other)}. "
                     f"{APART_WHY[_newer(key, other)]}")
     return None
+
+
+def _overlap(resolved: Path, there: Path) -> str | None:
+    """How the folder `resolved` overlaps `there`, both resolved, in
+    `_apart_refusal`'s words: "is", "lies inside" or "contains"; None when
+    they are apart.
+
+    **The same folder by another path** (Codex's recheck of 116ce00c, round 2,
+    2026-12-15): a bind mount or a volume mounted twice is not a link, so its
+    path resolves to itself and the paths alone call the two apart. When the
+    paths do, the folders and their parents are compared as the system knows
+    them too (`_identity`: device and inode), and an overlap found so is said
+    with ", by another path,". This only ever refuses more: an identity that
+    cannot be read, or an inode of 0, compares nothing."""
+    if there == resolved:
+        return "is"
+    if there in resolved.parents:
+        return "lies inside"
+    if resolved in there.parents:
+        return "contains"
+    mine, theirs = _identity(resolved), _identity(there)
+    if mine is not None and mine == theirs:
+        return "is, by another path,"
+    if theirs is not None and any(_identity(parent) == theirs for parent in resolved.parents):
+        return "lies inside, by another path,"
+    if mine is not None and any(_identity(parent) == mine for parent in there.parents):
+        return "contains, by another path,"
+    return None
+
+
+def _identity(path: Path) -> tuple[int, int] | None:
+    """The folder at `path` as the system knows it (its device and inode),
+    for `_overlap`; None when it cannot be read, or its inode is 0, which
+    some Windows volumes give every file (where every folder would compare
+    equal; the reason `deployment_registry_refusal` never tells a registry by
+    it)."""
+    try:
+        found = os.stat(path)
+    except (OSError, ValueError):
+        return None
+    return (found.st_dev, found.st_ino) if found.st_ino else None
 
 
 def _apart_in_effect(key: str, resolved: Path,
@@ -1504,11 +1539,15 @@ def command_folder(key: str, given: Any = None, *, flag: str,
 
 #: Where a folder a command uses came from, when no flag named it.
 IN_EFFECT = "in effect"
+#: Where a folder a command's folder is compared with came from when it is set
+#: but its own reader refuses it for an overlap (`_set_folder`; 2026-12-15).
+SET_NOT_IN_EFFECT = "set, not in effect"
 
 
 def command_folders_apart(folders: Mapping[str, Any], *, flags: Mapping[str, str],
                           in_effect: bool = True,
-                          environ: Mapping[str, str] | None = None) -> None:
+                          environ: Mapping[str, str] | None = None,
+                          workspace: tuple[Any, str] | None = None) -> None:
     """**The folders one command uses are kept apart as Settings keeps them**
     (`KEPT_APART`; Codex's review of 4b0e5b83, B3, 2026-12-15). Until then a
     folder named by its flag was checked alone (`command_folder`), so
@@ -1529,6 +1568,37 @@ def command_folders_apart(folders: Mapping[str, Any], *, flags: Mapping[str, str
     allowed. Called once every folder is resolved and before anything is
     written.
 
+    **Each pair is checked whichever of the two the command uses** (Codex's
+    recheck of 116ce00c, 2026-12-15): every `KEPT_APART` pair with a folder of
+    this command is checked once, the command's own folder on each side it
+    has one, else the folder in effect. Until then only a pair whose newer
+    folder was the command's was checked, so a command's folder that is the
+    older of a pair was never compared with the newer one in effect:
+    ``import_package.py --workspaces-root`` naming the source files folder in
+    effect published the workspace there, and ``acquire_sources.py
+    --sources-dir`` naming the transfer folder in effect kept the file there.
+    Reading a folder in effect for the check uses it for nothing else: a
+    source or a test result the command was not asked to add is still not
+    added. `workspace` (`export_package.py`'s, with where it came from) is the
+    one workspace the command reads, kept apart from the transfer folder as
+    the workspaces folder is, so no package is written inside the workspace it
+    carries, nor the workspace read from inside the transfer folder; the
+    folders beside a workspace named by its path are not taken for a
+    workspaces folder.
+
+    **The folder set is compared too, named or not** (Codex's recheck of
+    116ce00c, round 2, 2026-12-15). A folder named by its flag is compared
+    with the other side's folder in effect as well as with the other side's
+    own: a flag naming the other folder elsewhere does not move the folder
+    in effect, so ``import_package.py --workspaces-root S --sources-dir O``,
+    S the source files folder in effect, still published the workspace among
+    its files. And the other side is the folder set even when its own reader
+    refuses it for overlapping an older folder in effect (`_set_folder`,
+    "set, not in effect"): that refusal had left the pair unchecked, so a
+    variable set for the command, or two folders applied at one path, let
+    the files land in the folder Settings refuses. Two folders only in
+    effect are not compared here: that is Settings' own check.
+
     `in_effect` is False for a job the service started (its runner gives it
     ``--progress-file``): the service read every folder once and its readers
     kept them apart before it started the job, and passed each by flag
@@ -1536,27 +1606,67 @@ def command_folders_apart(folders: Mapping[str, Any], *, flags: Mapping[str, str
     given and reads no setting: one changed since does not change its choice.
 
     Raises:
-        DirectoryRefused: two folders overlap, in `_apart_refusal`'s words,
-            each path followed by its flag or "in effect".
+        DirectoryRefused: two folders overlap, in `_apart_refusal`'s words
+            (the newer of the two first, the transfer folder before the
+            workspace), each path followed by its flag, "in effect" or "set,
+            not in effect".
     """
-    own = {key: Path(value) for key, value in folders.items() if value is not None}
+    own = {key: (Path(value), flags.get(key, IN_EFFECT))
+           for key, value in folders.items() if value is not None}
+    read: dict[str, tuple[Path, str] | None] = {}
+
+    def sides(key: str) -> list[tuple[Path, str, bool]]:
+        """`key`'s folders to compare, the command's own first: (path, where
+        it came from, whether it is the command's)."""
+        out = [(*own[key], True)] if key in own else []
+        if in_effect and (key not in own or key in flags):
+            if key not in read:
+                read[key] = _set_folder(key, environ)
+            if read[key] is not None:
+                out.append((*read[key], False))
+        return out
+
     for key in PATH_KEYS:
-        if key not in own:
-            continue
-        beside: dict[str, tuple[Any, ...]] = {}
         for other in KEPT_APART.get(key, ()):
-            if _newer(key, other) != key:
+            if _newer(key, other) != key or (key not in own and other not in own):
                 continue
-            if other in own:
-                beside[other] = (own[other],)
-            elif in_effect:
-                value = _READERS[other](environ).value
-                beside[other] = () if value is None else (value,)
-        origins = {other: flags.get(other, IN_EFFECT) if other in own else IN_EFFECT
-                   for other in (key, *beside)}
-        refusal = _apart_refusal(key, own[key], beside, origins)
-        if refusal is not None:
-            raise DirectoryRefused(refusal)
+            for mine, mine_from, mine_own in sides(key):
+                for there, there_from, there_own in sides(other):
+                    if not (mine_own or there_own):
+                        continue
+                    refusal = _apart_refusal(key, mine, {other: (there,)},
+                                             {key: mine_from, other: there_from})
+                    if refusal is not None:
+                        raise DirectoryRefused(refusal)
+    transfers = sides(KEY_TRANSFER_DIR) if workspace is not None else []
+    if not transfers:
+        return
+    (transfer, transfer_from, _own), there = transfers[0], _as_resolved(workspace[0])
+    relation = None if there is None else _overlap(transfer, there)
+    if relation is not None:
+        raise DirectoryRefused(
+            f"{FIELD_NAMES[KEY_TRANSFER_DIR]} {transfer} ({transfer_from}) "
+            f"{relation} the workspace {there} ({workspace[1]}). "
+            f"{APART_WHY[KEY_TRANSFER_DIR]}")
+
+
+def _set_folder(key: str, environ: Mapping[str, str] | None) -> tuple[Path, str] | None:
+    """**The folder `key` is set to now**, for `command_folders_apart`, with
+    where it came from: its reader's (`_READERS`), "in effect"; else, when
+    that reader refuses it only for overlapping an older folder in effect
+    (`_apart_in_effect`), the value set (`_resolve`) as the key's own rule
+    resolves it (`_CHECKS`), "set, not in effect"; else None (nothing set,
+    or a value its own rule refuses, which names no folder)."""
+    setting = _READERS[key](environ)
+    if setting.value is not None:
+        return Path(setting.value), IN_EFFECT
+    found = _resolve(environ, SAVED_VARIABLES[key])
+    if found.raw is None:
+        return None
+    try:
+        return _CHECKS[key](found.raw), SET_NOT_IN_EFFECT
+    except DirectoryRefused:
+        return None
 
 
 # ---------------------------------------------------------------------------

@@ -205,7 +205,12 @@ def _kept_apart(args: argparse.Namespace, folders: dict) -> None:
     the source files folder from the workspaces folder (named or in effect)
     and the registry (named, else the one in effect), so ``--sources-dir``
     naming the workspaces folder no longer adds its files there as a
-    workspace. A job the service started (``--progress-file``) compares the
+    workspace; and (Codex's recheck of 116ce00c, 2026-12-15) the workspaces
+    folder from the source files and transfer folders in effect when no flag
+    names them, so ``--workspaces-root`` naming the source files folder no
+    longer publishes the workspace among its files. The folder in effect is
+    only compared: a ``--sources-dir`` or ``--registry`` left out still adds
+    nothing. A job the service started (``--progress-file``) compares the
     folders it is given and reads no setting: the service kept them apart
     when it started it.
 

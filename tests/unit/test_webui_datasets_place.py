@@ -69,7 +69,17 @@ const READ_ONLY = __READ_ONLY__;
     r.used = true;
     if (r.mode === 'request') { r.mark(); await r.gate; return route.continue(); }
     const answer = await route.fetch();
-    r.event = (await answer.json()).event_id;
+    let event = null;
+    try { event = (await answer.json()).event_id; } catch (e) { event = null; }
+    // Said, never waited on (Codex's recheck of 116ce00c): a join the server did not take, or
+    // took without an event id of its own form (Gradio's uuid4 hex), has no run to wait for.
+    if (!answer.ok()) {
+      r.problem = `the held join of listener ${r.fn} was answered ${answer.status()}, not a success`;
+    } else if (typeof event !== 'string' || !/^[0-9a-f]{32}$/.test(event)) {
+      r.problem = `the held join of listener ${r.fn} answered no valid event id: ${JSON.stringify(event)}`;
+    } else {
+      r.event = event;
+    }
     r.mark();
     await r.gate;
     return route.fulfill({ response: answer });
@@ -79,6 +89,9 @@ const READ_ONLY = __READ_ONLY__;
   // Gradio's client opens it only once one of its joins is answered, and the held one may be the
   // page's only join.
   const ran = async (r) => {
+    if (r.problem || !r.event) {
+      throw new Error(r.problem || `listener ${r.fn}'s held join has no answer to wait on`);
+    }
     fs.writeFileSync(`${dir}/ask-${r.event}`, '');
     const until = Date.now() + 30000;
     while (!fs.existsSync(`${dir}/ran-${r.event}`)) {
@@ -299,7 +312,17 @@ def _queue_ran(demo, flags: Path):
     last message, finished or failed), and the script asks only once the join has answered its id,
     so the event's absence is its end. The page is served in this process (`late_served`), so the
     queue is read directly: Gradio 6.30's `Blocks._queue`, read at each look since `queue()` makes
-    it."""
+    it. That private field is read here only (Codex's recheck of 116ce00c accepts it in this
+    helper): a Gradio without it fails the case at once, naming its version, rather than leaving
+    the script to wait on a run nobody can see."""
+    queue = getattr(demo, "_queue", None)
+    if not isinstance(getattr(queue, "event_ids_to_events", None), dict):
+        import gradio
+
+        pytest.fail(f"Gradio {gradio.__version__} has no Blocks._queue.event_ids_to_events (read "
+                    "as Gradio 6.30.0 keeps it): this test cannot tell when the server ran an "
+                    "event; the Gradio version in use is incompatible with `_queue_ran`",
+                    pytrace=False)
     stop = threading.Event()
 
     def watch():

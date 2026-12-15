@@ -23,9 +23,10 @@ command is refused (exit 2), naming the setting and the flag; no folder is
 assumed. The service always passes the flag, so a job's child reads no
 setting for it. Since 2026-12-15 (B3) a folder named is also kept apart from
 the workspaces folder and the results registry in effect, as Settings keeps
-it (`server_settings.command_folders_apart`): an overlap is refused (exit 2)
-before anything is written; a job the service started keeps the service's
-check and reads no setting.
+it (`server_settings.command_folders_apart`), and since Codex's recheck of
+116ce00c (2026-12-15) from the transfer folder in effect: an overlap is
+refused (exit 2) before anything is written; a job the service started keeps
+the service's check and reads no setting.
 
 SOURCE is
 
@@ -314,8 +315,10 @@ def _kept_apart(root: Path, args: argparse.Namespace) -> None:
     review of 4b0e5b83, B3, 2026-12-15; `server_settings.command_folders_apart`):
     from the workspaces folder and the results registry in effect, so
     ``--sources-dir`` naming the workspaces folder no longer lists its files
-    as a workspace. A job the service started (``--progress-file``) reads no
-    setting: the service kept its folder apart when it started it.
+    as a workspace, and (Codex's recheck of 116ce00c, 2026-12-15) from the
+    transfer folder in effect, so ``--sources-dir`` naming it keeps no file
+    among the packages. A job the service started (``--progress-file``) reads
+    no setting: the service kept its folder apart when it started it.
 
     Raises:
         UsageError: it overlaps one of them; nothing was done.

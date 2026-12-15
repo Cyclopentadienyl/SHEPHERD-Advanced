@@ -3049,6 +3049,24 @@ export SHEPHERD_INTAKE_DIR=/srv/shepherd/intake
   repository 之外已存在的資料夾），在匯入開始前拒絕。*在此之前以參數指定的資料夾只單獨檢查，寫進
   Workspaces 資料夾的來源檔或套件會被列成沒有資料指紋的 workspace，匯入的 `--registry` 也只檢查是否為
   絕對路徑。*
+  *（2026-12-15，Codex 對 `116ce00c` 的複審：每一對規則只要命令用到其中任一個資料夾就會檢查，因此以參數
+  指定的資料夾也要與目前生效、較新的那一個分開：`import_package.py --workspaces-root` 指向目前生效的
+  source files 或 transfer 資料夾，以及 `acquire_sources.py --sources-dir` 或
+  `import_package.py --sources-dir` 指向目前生效的 transfer 資料夾，都會被拒絕（exit 2）；為了檢查而讀取的
+  生效資料夾只用於比對，不會因此加入命令沒有要求的來源檔或測試結果。`export_package.py` 也會讓 transfer
+  資料夾與要匯出的 workspace（`--workspace-dir`，或以 `--workspace-name` 在生效的 workspaces 資料夾中
+  找到的那一個）分開：同一個資料夾、一個在另一個之內，或連結到同一處，都在寫入任何內容前拒絕；以路徑
+  指定的 workspace 旁邊的資料夾不會因此被當成 workspaces 資料夾。在此之前只有命令自己的資料夾是較新的
+  那一個時才會檢查，匯出的 workspace 則完全不檢查，所以 workspace 會被發佈到來源檔之間、來源檔會存進
+  transfer 資料夾、套件會寫進它所攜帶的 workspace 之內。）*
+  *（2026-12-15，Codex 對 `116ce00c` 的第二輪複審：以參數指定的資料夾，在命令把另一邊指定到別處時，
+  也要與另一邊目前生效的資料夾分開，因此 `import_package.py --workspaces-root S --sources-dir O`（S 是
+  目前生效的 source files 資料夾）會和不加 `--sources-dir` 時一樣被拒絕。設定的資料夾即使因為與另一個
+  重疊而被它自己的檢查拒絕（例如只對這個命令設定的變數，或設定檔中兩個資料夾存在同一個路徑），也照樣
+  比對，拒絕訊息稱它為「set, not in effect」。`import_cohort.py` 的 registry 以及
+  `build_knowledge_graph.py --workspace NAME` 所用的 workspaces 資料夾也以同樣方式分開（結束碼 1，
+  與這兩個命令其他資料夾拒絕相同）。以非連結的另一條路徑（bind mount、掛載兩次的磁碟）到達同一個
+  資料夾，命令與 Settings 都會拒絕，訊息會寫「by another path」。在此之前這些情況都會照常寫入。）*
 - *已知問題（2026-12-15）：* 因為沒有設定、也沒有參數指定資料夾而被拒絕時，`acquire_sources.py`、
   `export_package.py`、`import_package.py` 與 `export_results.py` 的結束碼為 2，
   `build_knowledge_graph.py`、`train_model.py`、`measure_scorer.py` 與 `import_cohort.py` 則為 1。

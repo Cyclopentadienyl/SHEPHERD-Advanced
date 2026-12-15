@@ -3022,6 +3022,29 @@ A **workspace** is one directory in the Workspaces folder: its graph export (`kg
   the import starts. *Until then a folder named by its flag was checked alone, so a source file
   or a package written into the Workspaces folder was listed there as a workspace with no
   fingerprint, and an import's `--registry` was only checked to be absolute.*
+  *(2026-12-15, Codex's recheck of `116ce00c`: each pair is checked whichever of its two
+  folders the command uses, so a folder named is also kept apart from a newer one in effect:
+  `import_package.py --workspaces-root` naming the source files or transfer folder in effect,
+  and `acquire_sources.py --sources-dir` or `import_package.py --sources-dir` naming the
+  transfer folder in effect, are refused (exit 2); a folder in effect read for the check adds
+  nothing the command was not asked to add. `export_package.py` also keeps its transfer folder
+  apart from the workspace it exports, `--workspace-dir` or the one listed as
+  `--workspace-name`: the same folder, either inside the other, or a link to it, is refused
+  before anything is written, while a folder beside a workspace named by its path is not taken
+  for a workspaces folder. Until then a pair was checked only when the command's own folder was
+  the newer of the two, and an export's workspace not at all, so a workspace published among
+  the source files, a source file kept in the transfer folder and a package written inside the
+  workspace it carries went through.)*
+  *(2026-12-15, Codex's recheck of `116ce00c`, round 2: a folder named by its flag is also
+  kept apart from the other folder in effect when the command names that one elsewhere, so
+  `import_package.py --workspaces-root S --sources-dir O`, S the source files folder in effect,
+  is refused as it is without `--sources-dir`. The folder set is compared even when its own
+  check refuses it for overlapping another (a variable set for the command, or two folders saved
+  at one path): the refusal names it "set, not in effect". `import_cohort.py`'s registry and the
+  Workspaces folder of `build_knowledge_graph.py --workspace NAME` are kept apart the same way
+  (exit 1, as these two exit for their other folder refusals). The same folder reached by another
+  path that is not a link, a bind mount or a drive mounted twice, is refused too, by the commands
+  and by Settings, the words saying "by another path". Until then each of these went through.)*
 - *Known issue (2026-12-15):* a command refused because nothing is set and no flag names the
   folder exits with status 2 from `acquire_sources.py`, `export_package.py`,
   `import_package.py` and `export_results.py`, and with status 1 from

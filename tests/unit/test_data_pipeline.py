@@ -1508,7 +1508,9 @@ class TestBuildPathOrdering:
         allocation = allocate_diseases(eligible, 0.15, seed=42)
         workspace = tmp_dir / "ws"
 
-        def printed_step() -> str:
+        def printed_step() -> tuple[str, str]:
+            """The build's output as printed, and its training step's words
+            before the command, joined into one line."""
             # A build never replaces a workspace: each call publishes afresh.
             shutil.rmtree(workspace, ignore_errors=True)
             build.build_knowledge_graph(
@@ -1519,20 +1521,25 @@ class TestBuildPathOrdering:
             )
             out = capsys.readouterr().out
             step = out[out.index("# Train a base"):]
-            return " ".join(line.strip().lstrip("#").strip() for line in
-                            step[:step.index("scripts/train_model.py")].splitlines())
+            return out, " ".join(line.strip().lstrip("#").strip() for line in
+                                 step[:step.index("scripts/train_model.py")].splitlines())
 
         monkeypatch.delenv(WORKSPACES_ROOT_ENV, raising=False)
-        unset = printed_step()
+        out, unset = printed_step()
         assert " ".join(GPU_LOCK_NOT_CONFIGURED.split()) in unset
         # Settings › Data locations first; the variable only as the one-shell
         # alternative (T06).
         assert (f"This workspace's parent, {workspace.resolve().parent}, is one such folder: "
                 "choose it in Settings › Data locations") in unset
-        assert f"export {WORKSPACES_ROOT_ENV}={workspace.resolve().parent}" in unset
+        # The export as the shell parses it, so a folder with a space, which
+        # the command quotes (B5), is one argument (Codex's recheck of
+        # 116ce00c, 2026-12-15: the unquoted text was compared until then).
+        exports = [words for words in self._printed_commands(out) if words[0] == "export"]
+        assert exports == [["export", f"{WORKSPACES_ROOT_ENV}={workspace.resolve().parent}"]], \
+            exports
 
         monkeypatch.setenv(WORKSPACES_ROOT_ENV, str(tmp_dir))
-        configured = printed_step()
+        _out, configured = printed_step()
         assert (f"takes the GPU lock {tmp_dir.resolve() / '.shepherd-gpu.lock'}, in the "
                 f"workspaces folder set by {WORKSPACES_ROOT_ENV} here") in configured
         assert "Refused" not in configured and "export" not in configured
