@@ -556,8 +556,9 @@ def test_the_data_flow_passes_and_its_report_names_no_path_or_host(data_flow, tm
     download's receipt and the import folder's, each job's progress says how
     it ended (published, or the number fields its refusal is about), and
     nothing in the report names a directory, the loopback host or a port.
-    Outside the work directory, HOME holds only the loader's empty default
-    cache folder (T08 review R4)."""
+    Outside the work directory, HOME holds nothing: until 2026-12-15 it held
+    the loader's empty default cache folder (T08 review R4), which a build
+    naming every file no longer makes (Codex's review of 4b0e5b83, B4)."""
     probe, work = data_flow
     ran = _run_data_flow(probe, work)
 
@@ -588,8 +589,7 @@ def test_the_data_flow_passes_and_its_report_names_no_path_or_host(data_flow, tm
     assert sorted(p.name for p in (work / "k").glob("*.progress.json")) == sorted(
         f"{job}.progress.json" for job in probe.DATA_FLOW_JOBS.values())
     home = tmp_path / "home"
-    assert sorted(str(p.relative_to(home)) for p in home.rglob("*")) == [
-        ".shepherd", ".shepherd/ontologies"]
+    assert sorted(str(p.relative_to(home)) for p in home.rglob("*")) == []
 
 
 def _store_file(work, role):

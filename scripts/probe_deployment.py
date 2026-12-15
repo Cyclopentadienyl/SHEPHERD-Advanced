@@ -9581,13 +9581,13 @@ def phase_data_flow(report: Report, work: Path) -> None:
       exactly the number fields the refusal is about (none, none, the train
       budget, with its words), which the page names by their labels.
 
-    The builds (K3, and those of K4 that get past their first checks)
-    create ``~/.shepherd/ontologies`` in the HOME they run with when it is
-    missing, as a product build job does: the ontology loader makes its
-    default cache folder (`src.ontology.loader.default_cache_dir`) even when
-    every file is named, and the job's arguments name no other. It is the one
-    folder phase K makes outside `<work>/k`, and it stays empty: nothing is
-    read from it or written into it (T08 review R4, 2026-11-30).
+    The builds (K3, and those of K4 that get past their first checks) make
+    no folder outside `<work>/k`: every file is named, so the ontology loader
+    downloads nothing and makes no cache folder. *Until 2026-12-15 they
+    created an empty ``~/.shepherd/ontologies`` in the HOME they ran with, as
+    a product build job did: the loader made its default cache folder
+    (`src.ontology.loader.default_cache_dir`) even when every file was named
+    (T08 review R4, 2026-11-30; Codex's review of 4b0e5b83, B4).*
 
     Functional only: no network but loopback, no official release, no
     device. The official sources are phase G's and the round's A21. (A file

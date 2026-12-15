@@ -874,3 +874,29 @@ def test_an_empty_workspace_name_or_path_is_refused_before_any_workspace_is_read
     with pytest.raises(ValueError, match="name the workspace twice"):
         measure_scorer._named_workspace(measure_scorer.parse_args(
             [*measuring, "--workspace", "ws1", "--data-dir", "."]))
+
+
+def test_a_build_naming_every_source_leaves_the_ontology_cache_alone(store, tmp_path,
+                                                                     monkeypatch):
+    """B4: with all four sources named by digest, the build made the ontology
+    loader's default cache, an empty ``~/.shepherd/ontologies``, and failed
+    (a FileExistsError traceback) where a plain file stood at that path. Now
+    it builds with that path missing or a file, and leaves it as it was. (The
+    documented fallback that downloads into the cache when MONDO or HPO is
+    not named is `test_ontology_selection_cli`'s, its network stood in for.)"""
+    sources = [arg for role, digest in store.items() for arg in ("--source", f"{role}={digest}")]
+    for case in ("fresh", "occupied"):
+        home = tmp_path / case
+        (home / ".shepherd").mkdir(parents=True)
+        if case == "occupied":
+            (home / ".shepherd" / "ontologies").write_text("unused cache placeholder")
+        monkeypatch.setenv("HOME", str(home))
+        done = _run(BUILD, tmp_path, "--workspace", str(tmp_path / f"ws-{case}"), *sources,
+                    *NUMBERS)
+        assert done.returncode == 0, done.output[-3000:]
+        assert (tmp_path / f"ws-{case}" / "split_manifest.json").is_file()
+        if case == "fresh":
+            assert _tree(home) == [".shepherd"]
+        else:
+            assert _tree(home) == [".shepherd", ".shepherd/ontologies"]
+            assert (home / ".shepherd" / "ontologies").read_text() == "unused cache placeholder"

@@ -596,6 +596,41 @@ class TestVerifyThenPublish:
         assert old.read_bytes() == before, "a refused download replaced a working release"
         assert not [p.name for p in cache.iterdir() if p.name.endswith(".staged")]
 
+    def test_the_cache_folder_is_made_only_for_a_download_into_it(self, tmp_path, select,
+                                                                    fresh, monkeypatch):
+        """B4 (Codex's review of 4b0e5b83, 2026-12-15): a loader made its cache
+        folder when it was constructed, so a build naming every file created
+        an empty ``~/.shepherd/ontologies`` and failed where a file stood at
+        that path. Now a loader makes no folder; a file named by path, and a
+        root's candidate, load with the cache missing or a file at its path,
+        which is left as it was; and the documented fallback, no file found and
+        a source configured, still downloads into the cache, made for it (the
+        network stood in for)."""
+        import src.ontology.settings as settings_module
+
+        named = obo(tmp_path / "named" / "mondo.obo")
+        occupied = tmp_path / "occupied"
+        occupied.write_bytes(b"not a folder")
+        mirror = settings_module.load_ontology_settings
+        rooted, _ = _config(tmp_path, "ontology:\n  sources:\n    mondo: []\n    hpo: []\n"
+                                      "    go: []\n    mp: []\n"
+                                      f"paths:\n  ontology_roots:\n    - {named.parent}\n")
+        monkeypatch.setattr(settings_module, "load_ontology_settings",
+                            lambda config_path=None: _genuine_settings(rooted))
+        for cache in (tmp_path / "missing", occupied):
+            loader = OntologyLoader(cache_dir=cache)
+            assert select(explicit_path=named, loader=loader).source_path == named
+            assert select(loader=loader).source_path == named  # the cache a root beside it
+        assert not (tmp_path / "missing").exists()
+        assert occupied.read_bytes() == b"not a folder"
+
+        monkeypatch.setattr(settings_module, "load_ontology_settings", mirror)
+        calls = fresh(MONDO_NEW)
+        cache = tmp_path / "first" / "cache"
+        loaded = select(loader=OntologyLoader(cache_dir=cache))
+        assert calls and loaded.source_path == cache / "mondo.obo"
+        assert (cache / "mondo.obo").read_bytes() == MONDO_NEW
+
     def test_a_fresh_copy_that_declares_an_import_leaves_the_old_one(self, tmp_path, select, fresh):
         from src.ontology.loader import OntologyImportError
 
