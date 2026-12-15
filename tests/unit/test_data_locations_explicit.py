@@ -340,10 +340,14 @@ def saved(tmp_path, monkeypatch):
     """The five data folders saved and applied in Settings › Data locations by
     the dashboard's own writer (`settings_store`), and no SHEPHERD_* location
     variable: what a shell of the service's account reads. Resolved, by key."""
+    return _save_folders(tmp_path / "SHEPHERD-data", monkeypatch)
+
+
+def _save_folders(root: Path, monkeypatch) -> dict:
+    """`saved`'s folders, made under `root` (a name with a space, say)."""
     from src.utils import settings_store
 
     _no_location_variables(monkeypatch)
-    root = tmp_path / "SHEPHERD-data"
     folders = {key: root / name for key, name in FOLDERS.items()}
     for folder in folders.values():
         folder.mkdir(parents=True)
@@ -400,21 +404,30 @@ def test_a_command_with_no_folder_named_and_none_set_is_refused_naming_both(tmp_
         import_package._request(args)
 
 
-def test_import_cohort_takes_the_saved_registry_and_names_its_workspace(saved, monkeypatch):
+@pytest.mark.parametrize("data_root", ["SHEPHERD-data", "SHEPHERD data"])
+def test_import_cohort_takes_the_saved_registry_and_names_its_workspace(data_root, tmp_path,
+                                                                        monkeypatch):
     """``--registry`` left out is the results registry in effect; the
     workspace is named as train_model.py names one (``--workspace NAME`` in the
     workspaces folder in effect, or ``--data-dir PATH``). The commit command
-    printed names both folders as the preview read them."""
+    printed names both folders as the preview read them, each one argument
+    of a POSIX shell, with a space in its path or without (B5, 2026-12-15:
+    the words are compared as the shell parses them, since the command quotes
+    a path with a space, which an unquoted comparison read as a failure)."""
+    import shlex
+
     import import_cohort
 
+    saved = _save_folders(tmp_path / data_root, monkeypatch)
     (saved["workspaces_root"] / "ws1").mkdir()
     argv = ["--kind", "generated", "--label", "gen-val", "--role", "val"]
     args = import_cohort.parse_args([*argv, "--workspace", "ws1"])
     import_cohort._named_locations(args)
     assert (args.registry, args.data_dir) == (saved["registry"], saved["workspaces_root"] / "ws1")
-    command = import_cohort._commit_command(args, "0" * 16)
-    assert f"--registry {saved['registry']} --data-dir {saved['workspaces_root'] / 'ws1'}" \
-        in command
+    words = shlex.split(import_cohort._commit_command(args, "0" * 16))
+    at = words.index("--registry")
+    assert words[at:at + 4] == ["--registry", str(saved["registry"]), "--data-dir",
+                                str(saved["workspaces_root"] / "ws1")], words
     for given, words in (([], r"An import names its workspace: --workspace NAME"),
                          (["--workspace", "ws1", "--data-dir", "x"], r"name the workspace twice"),
                          (["--workspace", "nope"], r"--workspace: 'nope' is not a workspace")):
@@ -789,3 +802,297 @@ def test_a_setup_texts_folder_step_run_as_written_lets_the_next_steps_run(name, 
         cwd=REPO, env=child, capture_output=True, text=True, timeout=120)
     assert target.returncode == 0, target.stderr[-2000:]
     assert Path(target.stdout.strip()) == Path(folders["SHEPHERD_WORKSPACES_ROOT"]) / "main"
+
+
+# =========================================================================== checkpoint B
+# Codex's review of 4b0e5b83 (2026-12-15, REVIEW_zh.md): each test below fails there.
+#: Text that names no folder: empty, and spaces only.
+EMPTY_TEXTS = ("", " ", "\t ")
+
+
+def test_an_empty_workspace_name_or_path_is_refused_before_any_workspace_is_read(
+        tmp_path, monkeypatch, capsys):
+    """B2: ``--data-dir ""`` was read as the current folder: argparse made it
+    ``Path("")``, which is ``Path(".")``, before the shared rule saw it, so an
+    import run inside a workspace previewed that workspace (the same preview
+    as ``.``) and a measurement resolved ``.``. Now an empty or blank name or
+    path, by flag or as the configuration file's ``data_dir``, is refused by
+    the shared rule before anything is read, with the current folder a valid
+    workspace. An explicit ``.``, a name and a path with spaces are kept as
+    given; a name and a path together are still refused."""
+    import import_cohort
+    import measure_scorer
+    import train_model
+
+    root = tmp_path / "root"
+    (root / "ws1").mkdir(parents=True)
+    monkeypatch.setenv("SHEPHERD_WORKSPACES_ROOT", str(root))
+    monkeypatch.chdir(root / "ws1")
+    importing = ["--kind", "generated", "--label", "gen-val", "--role", "val",
+                 "--registry", str(tmp_path)]
+    measuring = ["--mode", "disease", "--checkpoint", "c.pt", "--split", "val",
+                 "--output", str(tmp_path / "out.json")]
+    monkeypatch.setattr(import_cohort, "prepare_version",
+                        lambda *a, **k: pytest.fail("an empty workspace was read"))
+    for value in EMPTY_TEXTS:
+        for flag in ("--data-dir", "--workspace"):
+            with pytest.raises(ValueError, match=rf"^An import names its workspace, and {flag} "
+                                                 r"is empty.*current folder is not assumed"):
+                import_cohort._named_locations(import_cohort.parse_args([*importing, flag, value]))
+            assert import_cohort.main([*importing, flag, value]) == 1
+            said = capsys.readouterr().err
+            assert f"and {flag} is empty" in said and "Nothing was written." in said, said
+            with pytest.raises(ValueError,
+                               match=rf"^A measurement names its workspace, and {flag} is empty"):
+                measure_scorer._named_workspace(measure_scorer.parse_args([*measuring, flag,
+                                                                           value]))
+            monkeypatch.setattr(sys, "argv", ["train_model.py", "--stage", "base", flag, value])
+            with pytest.raises(ValueError, match=rf"^A run names its workspace, and {flag} is "
+                                                 "empty"):
+                train_model.load_config_with_explicit(train_model.parse_args())
+        config = tmp_path / "run.yaml"
+        config.write_text(json.dumps({"data_dir": value}))
+        monkeypatch.setattr(sys, "argv", ["train_model.py", "--stage", "base", "--config",
+                                          str(config)])
+        with pytest.raises(ValueError, match=r"^A run names its workspace, and data_dir "
+                                             r"\(--config\) is empty"):
+            train_model.load_config_with_explicit(train_model.parse_args())
+
+    # Kept as given: an explicit ".", a relative path, one with spaces at its ends.
+    for given in (".", "ws1", " spaced name "):
+        args = import_cohort.parse_args([*importing, "--data-dir", given])
+        import_cohort._named_locations(args)
+        assert str(args.data_dir) == given
+        args = measure_scorer.parse_args([*measuring, "--data-dir", given])
+        assert str(measure_scorer._named_workspace(args)) == given
+        monkeypatch.setattr(sys, "argv", ["train_model.py", "--stage", "base", "--data-dir",
+                                          given])
+        assert train_model.load_config_with_explicit(train_model.parse_args())[0].data_dir \
+            == given
+    assert measure_scorer._named_workspace(measure_scorer.parse_args(
+        [*measuring, "--workspace", "ws1"])) == (root / "ws1").resolve()
+    with pytest.raises(ValueError, match="name the workspace twice"):
+        measure_scorer._named_workspace(measure_scorer.parse_args(
+            [*measuring, "--workspace", "ws1", "--data-dir", "."]))
+
+
+def test_a_build_naming_every_source_leaves_the_ontology_cache_alone(store, tmp_path,
+                                                                     monkeypatch):
+    """B4: with all four sources named by digest, the build made the ontology
+    loader's default cache, an empty ``~/.shepherd/ontologies``, and failed
+    (a FileExistsError traceback) where a plain file stood at that path. Now
+    it builds with that path missing or a file, and leaves it as it was. (The
+    documented fallback that downloads into the cache when MONDO or HPO is
+    not named is `test_ontology_selection_cli`'s, its network stood in for.)"""
+    sources = [arg for role, digest in store.items() for arg in ("--source", f"{role}={digest}")]
+    for case in ("fresh", "occupied"):
+        home = tmp_path / case
+        (home / ".shepherd").mkdir(parents=True)
+        if case == "occupied":
+            (home / ".shepherd" / "ontologies").write_text("unused cache placeholder")
+        monkeypatch.setenv("HOME", str(home))
+        done = _run(BUILD, tmp_path, "--workspace", str(tmp_path / f"ws-{case}"), *sources,
+                    *NUMBERS)
+        assert done.returncode == 0, done.output[-3000:]
+        assert (tmp_path / f"ws-{case}" / "split_manifest.json").is_file()
+        if case == "fresh":
+            assert _tree(home) == [".shepherd"]
+        else:
+            assert _tree(home) == [".shepherd", ".shepherd/ontologies"]
+            assert (home / ".shepherd" / "ontologies").read_text() == "unused cache placeholder"
+
+
+def test_the_folders_a_command_uses_are_kept_apart_as_settings_keep_them(tmp_path,
+                                                                        monkeypatch):
+    """B3: a folder named by its flag was checked alone, so ``--sources-dir``
+    or ``--transfer-dir`` naming the workspaces folder in effect, which
+    Settings refuses, put source files or a package there (listed as
+    workspaces with no fingerprint), and an import's ``--sources-dir`` naming
+    the Workspaces in effect added them beside the new workspace. Now the
+    folders a command uses, named, in effect or both, are kept apart by
+    `KEPT_APART` before anything is written: the same folder, one inside the
+    other, a link to it. Separate folders still work, and a job the service
+    started compares only the folders it is given, reading no setting."""
+    import acquire_sources
+    import export_package
+    import import_package
+
+    from src.config import server_settings
+
+    _no_location_variables(monkeypatch)
+    monkeypatch.setenv("SHEPHERD_SETTINGS_FILE", str(tmp_path / "none.json"))
+    root, sources, registry, transfer, other, package = (
+        tmp_path / name for name in ("Workspaces", "sources", "registry", "transfer", "other",
+                                     "package"))
+    for folder in (root / "ws1", root / "inner", sources / "inner", registry, transfer,
+                   other, package):
+        folder.mkdir(parents=True)
+    link = tmp_path / "link"
+    link.symlink_to(root, target_is_directory=True)
+    monkeypatch.setenv("SHEPHERD_WORKSPACES_ROOT", str(root))
+    before = _tree(tmp_path)
+
+    def acquire(folder, **runner):
+        return acquire_sources._arguments(argparse.Namespace(
+            sources_dir=folder, job_id="sources-1", allowed_host=[],
+            items=[f"hpo={FIXTURE / FILES['hpo']}"], **runner))
+
+    def export(*extra):
+        return export_package._request(export_package._parser().parse_args(
+            ["--device", "1", "--name", "p", "--contents", "workspace", "--workspace-name",
+             "ws1", "--fingerprint", "a" * 64, "--job-id", "package_export-1", *extra]))
+
+    def import_(*extra):
+        return import_package._request(import_package._parser().parse_args(
+            ["--package-dir", str(package), "--manifest-sha256", "a" * 64, "--name", "second",
+             "--job-id", "package_import-1", *extra]))
+
+    over = r"(is|lies inside|contains)"
+    for folder in (root, root / "inner", link, tmp_path):
+        with pytest.raises(acquire_sources.UsageError, match=(
+                rf"^the source files folder .+ \(--sources-dir\) {over} the workspaces folder "
+                rf".+ \(in effect\)\. The source files folder is kept apart")):
+            acquire(folder)
+        with pytest.raises(export_package.UsageError, match=(
+                rf"^the transfer folder .+ \(--transfer-dir\) {over} the workspaces folder "
+                rf".+ \(in effect\)\. The transfer folder is kept apart")):
+            export("--transfer-dir", str(folder))
+        with pytest.raises(import_package.UsageError, match=(
+                rf"^the source files folder .+ \(--sources-dir\) {over} the workspaces folder "
+                rf".+ \(in effect\)\. The source files folder is kept apart")):
+            import_("--sources-dir", str(folder))
+    # Mixed and named: the transfer folder in effect and a source files folder
+    # named, a registry named inside a source files folder named, the two
+    # folders of an import named by flag.
+    monkeypatch.setenv("SHEPHERD_TRANSFER_DIR", str(transfer))
+    with pytest.raises(export_package.UsageError, match=(
+            r"^the transfer folder .+ \(in effect\) is the source files folder .+ "
+            r"\(--sources-dir\)")):
+        export("--sources-dir", str(transfer), "--source", f"hpo={'b' * 64}")
+    with pytest.raises(import_package.UsageError, match=(
+            r"^the source files folder .+ \(--sources-dir\) contains the results registry .+ "
+            r"\(--registry\)")):
+        import_("--sources-dir", str(sources), "--registry", str(sources / "inner"))
+    with pytest.raises(import_package.UsageError, match=(
+            r"^the source files folder .+ \(--sources-dir\) is the workspaces folder .+ "
+            r"\(--workspaces-root\)")):
+        import_("--workspaces-root", str(other), "--sources-dir", str(other))
+    assert _tree(tmp_path) == before
+
+    # Folders kept apart still work, named or in effect.
+    assert acquire(sources)[0] == sources.resolve()
+    request = export("--sources-dir", str(sources), "--source", f"hpo={'b' * 64}", "--results",
+                     "--registry", str(registry))
+    assert (request.transfer_dir, request.workspace_dir, request.sources_dir) == (
+        transfer.resolve(), (root / "ws1").resolve(), sources.resolve())
+    request = import_("--sources-dir", str(sources), "--registry", str(registry))
+    assert (request.workspaces_root, request.sources_dir, request.registry) == (
+        root.resolve(), sources.resolve(), registry.resolve())
+    assert _tree(tmp_path) == before
+
+    # A job the service started (--progress-file) reads no setting: the service
+    # kept its folders apart when it started it. The folders it is given are
+    # still kept apart from each other.
+    read = []
+    for key, reader in list(server_settings._READERS.items()):
+        monkeypatch.setitem(server_settings._READERS, key,
+                            lambda environ=None, key=key, reader=reader:
+                            read.append(key) or reader(environ))
+    progress = ["--progress-file", str(tmp_path / "job.progress.json")]
+    assert acquire(sources, progress_file=Path(progress[1]))[0] == sources.resolve()
+    assert export("--transfer-dir", str(transfer), "--workspace-dir", str(root / "ws1"),
+                  *progress).transfer_dir == transfer.resolve()
+    assert import_("--workspaces-root", str(root), "--sources-dir", str(sources),
+                   *progress).sources_dir == sources.resolve()
+    assert read == []
+    with pytest.raises(import_package.UsageError, match=r"\(--sources-dir\) is the workspaces"):
+        import_("--workspaces-root", str(root), "--sources-dir", str(root), *progress)
+    with pytest.raises(export_package.UsageError, match=r"\(--transfer-dir\) is the source"):
+        export("--transfer-dir", str(transfer), "--workspace-dir", str(root / "ws1"),
+               "--sources-dir", str(transfer), "--source", f"hpo={'b' * 64}", *progress)
+    assert read == []
+
+
+def test_acquire_sources_into_the_workspaces_folder_is_refused_and_writes_nothing(tmp_path,
+                                                                                 monkeypatch):
+    """B3, as Codex ran it: ``acquire_sources.py --sources-dir`` naming the
+    workspaces folder in effect kept the file there (an ``hpo`` entry the
+    workspaces list showed with no fingerprint). Now it is refused (exit 2)
+    and nothing is written: no folder, no staging, no receipt."""
+    _no_location_variables(monkeypatch)
+    monkeypatch.setenv("SHEPHERD_SETTINGS_FILE", str(tmp_path / "none.json"))
+    root = tmp_path / "Workspaces"
+    (root / "demo").mkdir(parents=True)
+    monkeypatch.setenv("SHEPHERD_WORKSPACES_ROOT", str(root))
+    before = _tree(tmp_path)
+    done = _run(ACQUIRE, tmp_path, "--sources-dir", str(root), f"hpo={FIXTURE / FILES['hpo']}")
+    assert done.returncode == 2, done.output[-3000:]
+    assert "(--sources-dir) is the workspaces folder" in done.output
+    assert done.output.rstrip().endswith("Nothing was done."), done.output[-500:]
+    assert _tree(tmp_path) == before
+
+
+def test_an_import_given_a_registry_holds_it_to_the_registry_rule(tmp_path, monkeypatch):
+    """B6 (O-R2-2): ``import_package.py --registry`` was checked only for
+    being absolute, so a folder inside the repository, or one that is not
+    there, was taken and the import went on to skip its results. Now it is
+    held to the registry's own rule, as the one in Settings is, and refused
+    before the import starts; left out, no registry is opened, whatever is
+    in effect."""
+    import re
+
+    import import_package
+
+    _no_location_variables(monkeypatch)
+    monkeypatch.setenv("SHEPHERD_SETTINGS_FILE", str(tmp_path / "none.json"))
+    root, registry, package = tmp_path / "root", tmp_path / "registry", tmp_path / "package"
+    for folder in (root, registry, package):
+        folder.mkdir()
+    monkeypatch.setenv("SHEPHERD_REGISTRY", str(registry))
+
+    def import_(*extra):
+        return import_package._request(import_package._parser().parse_args(
+            ["--package-dir", str(package), "--manifest-sha256", "a" * 64, "--name", "w",
+             "--workspaces-root", str(root), "--job-id", "package_import-1", *extra]))
+
+    for given, words in ((REPO / "tests", "inside the repository"),
+                         (tmp_path / "absent", "does not exist or is not a directory")):
+        with pytest.raises(import_package.UsageError,
+                           match=rf"^--registry {re.escape(str(given))}: .*{words}"):
+            import_("--registry", str(given))
+    assert import_("--registry", str(registry)).registry == registry.resolve()
+    assert import_().registry is None
+    with pytest.raises(import_package.UsageError, match=r"is not an absolute path"):
+        import_("--registry", "relative")
+
+
+def test_an_http_start_that_names_no_workspace_is_an_invalid_request_on_both_routes(
+        monkeypatch):
+    """Codex's answer 4 (2026-12-15): an empty ``data_dir`` answered 422 from
+    POST /training/start and 409 from POST /training/finetune. It is an
+    invalid request on both (422); 409 stays for a conflict with a job's
+    state. Nothing is started."""
+    pytest.importorskip("fastapi")
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+
+    from src.api.routes.training import router
+    from src.api.services import training_manager as tm
+    from tests.fixtures.operator_access import OPERATOR_BASE_URL, operator_mode
+
+    monkeypatch.setattr(tm.TrainingManager, "_spawn_locked",
+                        lambda *a, **k: pytest.fail("a start without a workspace spawned"))
+    monkeypatch.setattr("src.api.routes.training.training_manager", tm.TrainingManager())
+    operator_mode(monkeypatch)
+    app = FastAPI()
+    app.include_router(router, prefix="/api/v1")
+    http = TestClient(app, base_url=OPERATOR_BASE_URL)
+    for data_dir in ("", "  "):
+        for path, body in (("/api/v1/training/start",
+                            {"data_dir": data_dir, "learning_stage": "base"}),
+                           ("/api/v1/training/finetune",
+                            {"data_dir": data_dir, "finetune_from": "x.pt",
+                             "tasks": ["disease"]})):
+            answer = http.post(path, json=body)
+            assert answer.status_code == 422, (path, answer.text)
+            assert answer.json()["detail"].startswith(tm.NO_WORKSPACE), answer.text

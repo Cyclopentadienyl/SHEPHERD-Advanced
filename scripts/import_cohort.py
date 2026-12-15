@@ -126,7 +126,10 @@ def parse_args(argv: Optional[Sequence[str]] = None) -> argparse.Namespace:
                              "patient-level data. Omitted, the results registry in effect "
                              "(Settings › Data locations, or SHEPHERD_REGISTRY set for this "
                              "command); with neither the import is refused.")
-    parser.add_argument("--data-dir", type=Path, default=None, metavar="PATH",
+    # Text, not a Path, until the shared workspace rule has read it
+    # (`server_lists.command_workspace`): Path("") is Path("."), so an empty
+    # value would read the current folder (B2, 2026-12-15).
+    parser.add_argument("--data-dir", default=None, metavar="PATH",
                         help="The workspace whose graph the cases are mapped to, whose "
                              "graph the KG edge set is taken from, or whose generated split "
                              "is kept, by its path. An import names its workspace by this "
@@ -421,13 +424,15 @@ def _named_locations(args: argparse.Namespace) -> None:
     registry in effect (`server_settings.command_folder`: SHEPHERD_REGISTRY set
     for this command, else the one saved in Settings › Data locations);
     ``--workspace NAME`` or ``--data-dir PATH`` as train_model.py names a
-    workspace (`server_lists.command_workspace`). Both are set on `args`, so
+    workspace (`server_lists.command_workspace`, which refuses an empty one: the
+    path is a Path only once it has read the text). Both are set on `args`, so
     the commit command printed names the very folders the preview read.
 
     Raises:
         ValueError: no registry is set and none is named, the one set is
-            refused, or the workspace is named twice, not at all, or by a
-            name the server does not list. Nothing was read or written.
+            refused, or the workspace is named twice, not at all, by an empty
+            name or path, or by a name the server does not list. Nothing was
+            read or written.
     """
     from src.api.services.server_lists import command_workspace
     from src.config.deployment_settings import KEY_REGISTRY

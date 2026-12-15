@@ -22,7 +22,10 @@ with neither, refused (exit 2) naming the setting and the flag. ``--sources-dir`
 and ``--registry`` keep their meaning: left out, nothing of that kind is added
 (the service leaves them out for an unticked box or no usable folder). A
 ``--sources-dir`` given is checked by the source files folder's own rule
-(absolute, existing, outside the repository, as the server's).
+(absolute, existing, outside the repository, as the server's), and since
+2026-12-15 a ``--registry`` given by the registry's (B6). The folders an
+import uses are kept apart as Settings keeps them (`KEPT_APART`, B3,
+2026-12-15): an overlap is refused (exit 2) before anything is written.
 
 ``--name`` makes a new workspace of that name; ``--into`` adds to the
 workspace of that name, which holds the same dataset. Without
@@ -79,6 +82,7 @@ if str(project_root) not in sys.path:
     sys.path.insert(0, str(project_root))
 
 from src.config.deployment_settings import (  # noqa: E402 - after the path is set
+    KEY_REGISTRY,
     KEY_SOURCES_DIR,
     KEY_WORKSPACES_ROOT,
 )
@@ -148,6 +152,13 @@ def _request(args: argparse.Namespace):
                    if args.sources_dir is not None else None)
     if args.registry is not None and not args.registry.is_absolute():
         raise UsageError(f"--registry {args.registry} is not an absolute path")
+    # The registry named is held to the registry's own rule, as the one in
+    # Settings is (B6, O-R2-2, 2026-12-15): until then only its being absolute
+    # was checked, and one inside the repository was taken.
+    registry = (_named_folder(KEY_REGISTRY, args.registry, "--registry")
+                if args.registry is not None else None)
+    _kept_apart(args, {KEY_WORKSPACES_ROOT: workspaces_root, KEY_SOURCES_DIR: sources_dir,
+                       KEY_REGISTRY: registry})
     if not _DIGEST.fullmatch(args.manifest_sha256):
         raise UsageError("--manifest-sha256 is not a SHA-256 (64 lowercase hex digits)")
     if args.job_id is None:
@@ -161,18 +172,19 @@ def _request(args: argparse.Namespace):
     return ImportRequest(package_dir=args.package_dir, manifest_sha256=args.manifest_sha256,
                          device=args.device, workspaces_root=workspaces_root,
                          name=args.name, into=args.into, sources_dir=sources_dir,
-                         job_id=job_id, registry=args.registry)
+                         job_id=job_id, registry=registry)
 
 
 def _named_folder(key: str, given: Optional[Path], flag: str) -> Path:
     """**A data folder of this import** (DLU round 2, 2026-12-09), by the
     shared resolution (`server_settings.command_folder`): the folder `flag`
-    names, checked by that folder's own rule (the source files folder outside
-    the repository, as the server's), else the one in effect (its SHEPHERD_*
-    variable set for this command, else the one saved in Settings › Data
-    locations) -- for ``--workspaces-root`` only: a ``--sources-dir`` left out
-    adds no source file. The service always passes the flags it means, so a
-    job's child reads no setting.
+    names, checked by that folder's own rule (the source files folder and,
+    since 2026-12-15, the registry outside the repository, as the server's),
+    else the one in effect (its SHEPHERD_* variable set for this command,
+    else the one saved in Settings › Data locations) -- for
+    ``--workspaces-root`` only: a ``--sources-dir`` or ``--registry`` left out
+    adds nothing of its kind. The service always passes the flags it means,
+    so a job's child reads no setting.
 
     Raises:
         UsageError: the folder named is refused, or none is named and none
@@ -185,6 +197,33 @@ def _named_folder(key: str, given: Optional[Path], flag: str) -> Path:
     except DirectoryRefused as exc:
         said = str(exc).rstrip().rstrip(".")
         raise UsageError(f"{flag} {given}: {said}" if given is not None else said) from None
+
+
+def _kept_apart(args: argparse.Namespace, folders: dict) -> None:
+    """**This import's folders kept apart as Settings keeps them** (Codex's
+    review of 4b0e5b83, B3, 2026-12-15; `server_settings.command_folders_apart`):
+    the source files folder from the workspaces folder (named or in effect)
+    and the registry (named, else the one in effect), so ``--sources-dir``
+    naming the workspaces folder no longer adds its files there as a
+    workspace. A job the service started (``--progress-file``) compares the
+    folders it is given and reads no setting: the service kept them apart
+    when it started it.
+
+    Raises:
+        UsageError: two of them overlap; nothing was done.
+    """
+    from src.config.server_settings import DirectoryRefused, command_folders_apart
+
+    given = {KEY_WORKSPACES_ROOT: ("--workspaces-root", args.workspaces_root),
+             KEY_SOURCES_DIR: ("--sources-dir", args.sources_dir),
+             KEY_REGISTRY: ("--registry", args.registry)}
+    try:
+        command_folders_apart(
+            folders, flags={key: flag for key, (flag, value) in given.items()
+                            if value is not None},
+            in_effect=args.progress_file is None)
+    except DirectoryRefused as exc:
+        raise UsageError(str(exc).rstrip().rstrip(".")) from None
 
 
 def _said(result) -> list:

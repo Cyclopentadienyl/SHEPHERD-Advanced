@@ -45,7 +45,8 @@ fields its refusal is about, and a third case, `budget` (a train budget of 3 for
 training), is refused for `num_train`: K4 is `taken`, `not_chosen` and `budget`, each `{"exit": 1, "written":
 false, "refused_fields": [...]}`, `[]`, `[]` and `["num_train"]`. **Outside the work directory** (R4): the builds
 make an empty `~/.shepherd/ontologies` in the probe's HOME when it is missing (the ontology loader's default cache,
-as a product build job makes it), and nothing else.
+as a product build job makes it), and nothing else. *(2026-12-15: they make nothing there now; a build that names
+every file no longer makes the loader's cache folder, Codex's review of 4b0e5b83, B4.)*
 
 - **What was verified, and where.** On the CPU in the round's container only: `tests/unit/test_probe_m2_phase.py`
   runs the demo phase end to end and checks every new probe's facts against the disk

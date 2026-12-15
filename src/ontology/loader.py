@@ -46,8 +46,9 @@ def default_cache_dir() -> Path:
     """Where an `OntologyLoader` given no `cache_dir` keeps its files.
 
     A function rather than a constant so it follows the home directory at call
-    time, and so a caller can name the place without constructing a loader —
-    which creates it.
+    time, and so a caller can name the place without constructing a loader.
+    Nothing creates it but a download into it (`OntologyLoader._download_ontology`;
+    until 2026-12-15 constructing a loader did).
     """
     return Path.home() / '.shepherd' / 'ontologies'
 
@@ -276,9 +277,15 @@ class OntologyLoader:
         snapshot INTERFACE_SPEC §2.8 planned is not taken: no caller had one
         to give. A build makes one loader and reads its settings through it,
         once (`settings`).
+
+        **The cache folder is made only for a download into it**
+        (`_download_ontology`; Codex's review of 4b0e5b83, B4, 2026-12-15).
+        Read as a root, a cache that is not there, or a file at its path,
+        offers nothing. Until then this made it, so a build that named every
+        file created an empty ``~/.shepherd/ontologies`` and failed when a
+        file stood there.
         """
         self.cache_dir = cache_dir or default_cache_dir()
-        self.cache_dir.mkdir(parents=True, exist_ok=True)
 
         self._loaded_ontologies: Dict[str, 'Ontology'] = {}
         self._ontology_settings: Optional["OntologySettings"] = None
@@ -644,6 +651,8 @@ class OntologyLoader:
                 )
 
         policy = DestinationPolicy(allowed_hosts=settings.allowed_hosts)
+        # The one write into the cache: its folder is made here, for it (B4).
+        self.cache_dir.mkdir(parents=True, exist_ok=True)
         try:
             delivered = download_first(ontology_name, urls, target_for, policy=policy)
         except OntologyFetchError as exc:

@@ -21,7 +21,11 @@ set for this command, else the one saved in Settings › Data locations
 (`server_settings.command_folder`, the server's own reader). With neither the
 command is refused (exit 2), naming the setting and the flag; no folder is
 assumed. The service always passes the flag, so a job's child reads no
-setting for it.
+setting for it. Since 2026-12-15 (B3) a folder named is also kept apart from
+the workspaces folder and the results registry in effect, as Settings keeps
+it (`server_settings.command_folders_apart`): an overlap is refused (exit 2)
+before anything is written; a job the service started keeps the service's
+check and reads no setting.
 
 SOURCE is
 
@@ -305,6 +309,29 @@ def _folder(given: Optional[Path]) -> Path:
             from None
 
 
+def _kept_apart(root: Path, args: argparse.Namespace) -> None:
+    """**The source files folder kept apart as Settings keeps it** (Codex's
+    review of 4b0e5b83, B3, 2026-12-15; `server_settings.command_folders_apart`):
+    from the workspaces folder and the results registry in effect, so
+    ``--sources-dir`` naming the workspaces folder no longer lists its files
+    as a workspace. A job the service started (``--progress-file``) reads no
+    setting: the service kept its folder apart when it started it.
+
+    Raises:
+        UsageError: it overlaps one of them; nothing was done.
+    """
+    from src.config.deployment_settings import KEY_SOURCES_DIR
+    from src.config.server_settings import DirectoryRefused, command_folders_apart
+
+    try:
+        command_folders_apart(
+            {KEY_SOURCES_DIR: root},
+            flags={KEY_SOURCES_DIR: "--sources-dir"} if args.sources_dir is not None else {},
+            in_effect=getattr(args, "progress_file", None) is None)
+    except DirectoryRefused as exc:
+        raise UsageError(str(exc).rstrip().rstrip(".")) from None
+
+
 def _arguments(args: argparse.Namespace) -> Tuple[Path, str, list, Tuple[str, ...]]:
     """The folder, the job id, the batch and the allowed hosts the command
     line names, the ``default`` roles' URLs read once from the settings.
@@ -317,6 +344,7 @@ def _arguments(args: argparse.Namespace) -> Tuple[Path, str, list, Tuple[str, ..
     if root is not None and (not root.is_absolute() or not root.is_dir()):
         raise UsageError(f"--sources-dir {root} is not an absolute path to a folder")
     root = _folder(root)
+    _kept_apart(root, args)
     if args.job_id is None:
         from src.api.services.training_manager import training_manager
 

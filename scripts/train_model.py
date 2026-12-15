@@ -535,7 +535,8 @@ _FLAG_FIELDS = {"epochs": "num_epochs", "lr": "learning_rate",
                 "grad_accum": "gradient_accumulation_steps", "resume": "resume_from",
                 "no_amp": "use_amp", "stage": "learning_stage", "workspace": "data_dir"}
 
-def named_workspace(args: argparse.Namespace, config: TrainConfig) -> str:
+def named_workspace(args: argparse.Namespace, config: TrainConfig,
+                    named: Optional[bool] = None) -> str:
     """**The workspace this run names**, or a ValueError saying why there is
     none to use (DLU, 2026-12-09), by the one rule of every command line that
     names a workspace (`server_lists.command_workspace`; since round 2 of
@@ -545,11 +546,22 @@ def named_workspace(args: argparse.Namespace, config: TrainConfig) -> str:
     dashboard's starts use: only a listed name resolves, inside that folder);
     ``--data-dir`` or the configuration file's ``data_dir`` is a path, taken
     as given. Naming it twice is refused, and so is naming none: no directory
-    is assumed."""
+    is assumed.
+
+    `named` says whether ``--data-dir`` or the configuration file set
+    ``data_dir`` (None: whether it is not empty, `TrainConfig`'s unset value
+    being ``""``). A value set is passed to the rule as its text, so one that
+    is empty or only spaces is refused there, never read as the current
+    folder (Codex's review of 4b0e5b83, B2, 2026-12-15)."""
     from src.api.services.server_lists import command_workspace
 
-    return str(command_workspace(getattr(args, "workspace", None), config.data_dir or None,
-                                 what="A run"))
+    if named is None:
+        named = bool(config.data_dir)
+    from_flag = getattr(args, "data_dir", None) is not None
+    return str(command_workspace(getattr(args, "workspace", None),
+                                 config.data_dir if named else None, what="A run",
+                                 path_flag="--data-dir" if from_flag or not named
+                                 else "data_dir (--config)"))
 
 
 def load_config_with_explicit(args: argparse.Namespace) -> Tuple[TrainConfig, Set[str]]:
@@ -590,7 +602,8 @@ def load_config_with_explicit(args: argparse.Namespace) -> Tuple[TrainConfig, Se
     # Override with command-line arguments (only if explicitly provided)
     if args.data_dir is not None:
         config.data_dir = args.data_dir
-    config.data_dir = named_workspace(args, config)
+    config.data_dir = named_workspace(
+        args, config, named=args.data_dir is not None or "data_dir" in explicit)
     if args.run_name is not None:
         config.run_name = args.run_name
     if args.run_dir is not None:
