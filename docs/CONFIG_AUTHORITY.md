@@ -171,6 +171,13 @@ concern — a modularity violation. Removing it **serves** the principle.
   precedence stays: a variable set for the process, else the saved value, else a plain refusal. The
   folders, a workspace's inner structure and the command lines are in the deployment guides §4.12
   ("One set of data locations for every entry point").
+- *Note (2026-12-15, the owner's decision):* **the registry, import, source files and transfer folders
+  stay refused inside the repository**, as `check_operator_directory` refuses them (after `resolve()`,
+  so a symlink into the tree is caught). The owner weighed it: the registry and the import folder hold
+  patient-level data that one `git add -A` would put in the history, an update, a clean checkout or the
+  other A/B slot would lose or strand what the tree holds, and one set of locations outside the tree is
+  the DLU goal; the cost is choosing folders outside the tree once. The workspaces folder keeps its
+  exception: inside the repository only when named.
 - *Note (2026-12-01, review P2R-1):* a transfer folder not there now carries one neutral sentence as
   its problem (`server_settings.TRANSFER_DIR_NOT_THERE`, from the missing notice's parts), never a
   refusal's words, so `scripts/deployment_settings.py show`, the settings route (paths shown or
