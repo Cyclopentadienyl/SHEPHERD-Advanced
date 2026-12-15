@@ -2216,6 +2216,11 @@ shared rule or a page's item in LR4, never by a page override.
   that fits its cell broke at 2560 × 1440 and 1440 × 2560), and a read-only row's phrase under Check and Save gives
   back the group's gap (rows 8 px apart since `82fcfe0b`); the walk reads Chromium 158's `flow-end`; a browser test
   moved to `82fcfe0b`'s phrase after Create; Datasets' building-read_only empty details, intermittent, root open.)*
+  *(2026-12-15, Codex's review of checkpoint B (`4b0e5b83`), its answer 2: Fix 5 accepted. A read-only Data locations
+  row says its reason phrase once, after the last control it names (after Create where Create is offered); every
+  locked control of the group, its box included, is described by it (`aria-describedby`) and comes before it in the
+  reading order with no other control between (the row-locks browser test reads both since this date). The rule of
+  2026-11-19, the phrase "within one button's height of each locked button", is retired.)*
 - **Pass condition:** for each page, LR1's gate zero under the conditions its change touches, its visual-review report
   delivered, its listed special cases gone, and no page override left for a rule a component holds.
 - **Not verified, at the end of the programme unless done:** whole pages and flows against every AA criterion (so no

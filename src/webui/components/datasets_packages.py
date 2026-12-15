@@ -859,16 +859,19 @@ def draw(view: Any, data: Mapping[str, Any], place: Any, job: Optional[Mapping[s
          slot: Optional[Mapping[str, Any]], read: Optional[Mapping[str, Any]],
          values: Mapping[str, Any], touched: Sequence[str], access: Mapping[str, Any],
          said: Optional[Mapping[str, Any]], selected: Any, *, fill: bool) -> List[Any]:
-    """**Every component the panel writes**, in `DRAWN`'s order, from what was read: the
-    details panel and this panel (on the Workspaces view only), the header, the lead (an
-    ended job's outcome, the packages or what always goes), the import's fields and their
-    notes, the export's, what follows them, the footer's buttons and line, the two openers
-    and their lines, and what was drawn (`Drawn`). A field's value is written only when
-    `fill` (a fresh form or a record's); otherwise only whether it can change."""
+    """**What the panel holds**, in `DRAWN`'s order, from what was read: the header, the lead
+    (an ended job's outcome, the packages or what always goes), the import's fields and their
+    notes, the export's, what follows them, the footer's buttons and line, and what was drawn
+    (`Drawn`). A field's value is written only when `fill` (a fresh form or a record's);
+    otherwise only whether it can change. Written only while the Workspaces view is shown and
+    its place is the panel's: an answer for another place leaves the panel as it is (an
+    answer that arrives after the place changed must not clear what a newer one drew, the
+    checkpoint B review's B1). Which panel shows (`shows`) and the two openers with their
+    lines (`import_state`, `export_state`) are not this answer's: the page draws them in one
+    step from the latest place (`datasets_page.column_updates`)."""
     data = data or {}
     access = access or {}
     allowed = bool(access.get("allowed"))
-    shown = view == bf.VIEW
     values = dict(values or {})
     read = read or {}
     head = lead = rest = ""
@@ -1021,18 +1024,14 @@ def draw(view: Any, data: Mapping[str, Any], place: Any, job: Optional[Mapping[s
         foot = r.marked_line(said.get("kind") or "error", said["words"])
     if place == PACKAGE_JOB and not running and not close:
         close = True
-    import_update, import_line = import_state(data, slot, access)
-    export_update, export_line = export_state(data, selected, slot, place, job, access)
     drawn = Drawn(kind=kind, job_id=(job or {}).get("job_id") if place == PACKAGE_JOB else None,
                   go=bool(usable and kind), package=package, manifest_sha256=manifest, into=into,
                   workspace=str(workspace) if exp and workspace else None, values=dict(values),
                   marked=_marked(place),
                   shown=pp.shown_key(job) if place == PACKAGE_JOB else None)
-    on = place in PLACES and (running or ended or kind is not None)
+    if view != bf.VIEW or place not in PLACES:
+        return [gr.update()] * (DRAWN - 1) + [drawn._asdict()]
     return [
-        gr.update(visible=place == bf.DETAILS or (place in PLACES and not on)) if shown
-        else gr.update(),
-        gr.update(visible=on) if shown else gr.update(),
         head,
         lead,
         gr.update(visible=imp),
@@ -1052,10 +1051,6 @@ def draw(view: Any, data: Mapping[str, Any], place: Any, job: Optional[Mapping[s
         gr.update(**cancel),
         gr.update(visible=close),
         foot,
-        gr.update(**import_update),
-        import_line,
-        gr.update(**export_update),
-        export_line,
         drawn._asdict(),
     ]
 
@@ -1068,7 +1063,18 @@ def _text_update(value: Any, *, visible: bool, allowed: bool, fill: bool) -> Dic
 
 
 #: How many components `draw` writes.
-DRAWN = 25
+DRAWN = 19
+
+
+def shows(place: Any, job: Optional[Mapping[str, Any]], access: Mapping[str, Any]) -> bool:
+    """**Whether the panel holds something in the details' place** (`draw`'s cases): a package
+    job running, or ended and drawn (one that did not publish, or an export that wrote its
+    package), or a form an operator may fill. A package place with none of these shows the
+    selected workspace's details instead."""
+    if place == PACKAGE_JOB:
+        return bool(pp.busy(job) or pp.unfinished(job) or (
+            pp.published(job) and (job or {}).get("kind") != pp.IMPORT_KIND))
+    return place in (IMPORT_FORM, EXPORT_FORM) and bool((access or {}).get("allowed"))
 
 
 # ---------------------------------------------------------------------------
@@ -1107,17 +1113,18 @@ def _touched(drawn: Mapping[str, Any], values: Mapping[str, Any],
 class PackageHost(NamedTuple):
     """What the Datasets page gives the package panel: D8's answer for the session, the view
     switch, the page's data (`datasets_page.read_datasets`, with ``transfer_notice``), the
-    keyword arguments of the page's one selection group, the details panel it takes the
-    place of, the shared place (`build_form.BuildView.place`), the workspace selected, the
-    two openers and their lines, New workspace…'s line (its "Show it ›" for a package job),
-    and the workspaces table with the function that draws it (the row unmarked while the
-    import form or a job holds the place, I.12 item 16) and this tab's Training run bar."""
+    keyword arguments of the page's one selection group, the shared place
+    (`build_form.BuildView.place`), the workspace selected, the two openers and their lines
+    (the page draws them and which panel shows, `datasets_page.column_updates`; the panel
+    opens its forms and offers its job from them), New workspace…'s line (its "Show it ›"
+    for a package job), and the workspaces table with the function that draws it (the row
+    unmarked while the import form or a job holds the place, I.12 item 16) and this tab's
+    Training run bar."""
 
     access: Any
     view: Any
     data: Any
     selection: Dict[str, Any]
-    details: Any
     place: Any
     selected: Any
     import_button: Any
@@ -1207,10 +1214,9 @@ def create_package_panel(ctx: Any, host: PackageHost) -> PackageView:
                                   scale=0)
 
     fields = [target, results, sources, name]
-    drawn_outputs = [host.details, panel, head, lead, import_fields, target, target_note,
-                     results, results_note, export_fields, sources, sources_note, size, name,
-                     name_note, rest, go, cancel, close, foot, host.import_button,
-                     host.import_note, host.export_button, host.export_note, drawn]
+    drawn_outputs = [head, lead, import_fields, target, target_note, results, results_note,
+                     export_fields, sources, sources_note, size, name, name_note, rest, go, cancel,
+                     close, foot, drawn]
     assert len(drawn_outputs) == DRAWN
 
     def _table(view, data, place_, selected, run_bar):
@@ -1547,14 +1553,21 @@ element.addEventListener('keydown', function (e) {
 #: body): the opener the panel's header names (``data-opener``: Import package… or Export…),
 #: noted as Close is pressed (`CLOSE_FROM_JS`), once the details are drawn again; a dimmed
 #: opener cannot take it (a job still holds the data slot), so its line's "Show it ›" does, else
-#: the list's selected row.
+#: the list's selected row. The details come back in the page's next drawing of the place
+#: (`datasets_page.column_updates`, after this chain's redraw): the focus waits for the panel
+#: to leave, a frame at a time, never a fixed time, and gives up after five seconds.
 CLOSE_FROM_JS = """() => {
   var hd = document.querySelector('#shep-ds-pkg-hd [data-opener]');
   window.shepPkgOpener = hd ? hd.getAttribute('data-opener') : null;
 }"""
 CLOSE_TO_JS = """() => {
   var id = window.shepPkgOpener; window.shepPkgOpener = null;
+  var from = Date.now();
   var go = function () {
+    var panel = document.getElementById('shep-ds-pkg-panel');
+    if (panel && panel.getClientRects().length && Date.now() - from < 5000) {
+      requestAnimationFrame(go); return;
+    }
     var b = id ? document.getElementById(id) : null;
     var target = (b && !b.disabled && b.getClientRects().length) ? b : null;
     if (!target) {

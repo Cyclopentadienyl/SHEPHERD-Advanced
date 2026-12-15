@@ -18,6 +18,14 @@ action.
   the read after an import) runs in one queued group of one
   (`DATASETS_SELECTION`, ``trigger_mode="multiple"``), so a slow read never
   writes back a selection it started from over one chosen meanwhile (G4).
+- **The details' place is drawn in one step** (`column_updates`; the checkpoint B review's
+  B1, 2026-12-15): which of Workspaces' right panels shows (the selected workspace's
+  details, the build's panel, the package panel; the one ``place``) and the openers' lines
+  that depend on it ("Show it ›") are written by one listener, on every change of what they
+  are drawn from, each read when it runs. The build's and the package panel's answers draw
+  only what their panel holds, for their own place: an answer of the tick read before the
+  page's opening moved the place, delivered after the opening's, switched the panels back
+  and left none shown.
 - **A view asked by another page** (`PageContext.datasets_view`:
   ``{"view", "workspace", "return_to"}``) is taken, and cleared, by the page's
   next opening: Test's "Import a version…" opens Evaluation data on its
@@ -783,18 +791,41 @@ element.addEventListener('keydown', function (e) {
 """
 
 
-def view_updates(view: Any, form_open: Any, place: Any = bf.DETAILS) -> List[Any]:
-    """The panels the view shows (Workspaces' list and, in its details' place, the
-    selected workspace, the build or a package form or job, the one `place`,
-    `build_form`'s; Evaluation data's list and its details or its form), in
-    `create_datasets_page`'s ``panels`` order."""
+def view_updates(view: Any, form_open: Any) -> List[Any]:
+    """The panels the view shows (Workspaces' list; Evaluation data's list and its details
+    or its form), in `create_datasets_page`'s ``panels`` order. Workspaces' details' place is
+    `column_updates`' alone."""
     workspaces, evaluation = view not in (SOURCES, EVALUATION), view == EVALUATION
-    details = place not in (bf.FORM, bf.JOB, *bf.PACKAGE_PLACES)
-    return [gr.update(visible=workspaces), gr.update(visible=workspaces and details),
-            gr.update(visible=workspaces and place in (bf.FORM, bf.JOB)),
-            gr.update(visible=evaluation), gr.update(visible=evaluation and not form_open),
-            gr.update(visible=evaluation and bool(form_open)),
-            gr.update(visible=workspaces and place in bf.PACKAGE_PLACES)]
+    return [gr.update(visible=workspaces), gr.update(visible=evaluation),
+            gr.update(visible=evaluation and not form_open),
+            gr.update(visible=evaluation and bool(form_open))]
+
+
+def column_updates(view: Any, place: Any, data: Mapping[str, Any],
+                   build_job: Optional[Mapping[str, Any]],
+                   package_job: Optional[Mapping[str, Any]], slot: Optional[Mapping[str, Any]],
+                   access: Mapping[str, Any], selected: Any) -> List[Any]:
+    """**What the details' place decides, drawn in one step from the latest state** (the
+    checkpoint B review's B1), in ``column`` order: which of Workspaces' right panels shows
+    (the selected workspace's details, the build's panel for its form or job, the package
+    panel for its form or job, `datasets_packages.shows`; none on another view), then the
+    openers and their lines, whose "Show it ›" depends on the place: New workspace… with its
+    line or the line it shares with Import package… (`build_form.new_lines`), Import
+    package… (`datasets_packages.import_state`), Export… (`datasets_packages.export_state`).
+    The build's and the package panel's own answers draw only what their panel holds: an
+    answer read before the place changed and delivered after it (the tick's, while the page
+    opened) switched the panels back and left none drawn."""
+    data, access = data or {}, access or {}
+    workspaces = view not in (SOURCES, EVALUATION)
+    build = place in (bf.FORM, bf.JOB)
+    package = place in bf.PACKAGE_PLACES and dp.shows(place, package_job, access)
+    new_update, new_line, shared = bf.new_lines(data, build_job, slot, place, access)
+    import_update, import_line = dp.import_state(data, slot, access)
+    export_update, export_line = dp.export_state(data, selected, slot, place, package_job, access)
+    return [gr.update(visible=workspaces and not (build or package)),
+            gr.update(visible=workspaces and build), gr.update(visible=workspaces and package),
+            gr.update(**new_update), "" if shared else new_line, new_line if shared else "",
+            gr.update(**import_update), import_line, gr.update(**export_update), export_line]
 
 
 def sources_updates(view: Any) -> List[Any]:
@@ -918,10 +949,10 @@ def create_datasets_page(ctx: Any) -> None:
                     shared_note = plain_html(shared, elem_id=SHARED_NOTE_ID,
                                              elem_classes=["shep-bar-note"])
             build = bf.create_build_view(ctx, bf.BuildHost(
-                access=access, view=view, data=data_state, selection=SELECTION, details=ws_side,
+                access=access, view=view, data=data_state, selection=SELECTION,
                 new_button=new_button, new_note=new_note, both_note=both_note))
             packages_view = dp.create_package_panel(ctx, dp.PackageHost(
-                access=access, view=view, data=data_state, selection=SELECTION, details=ws_side,
+                access=access, view=view, data=data_state, selection=SELECTION,
                 place=build.place, selected=selected, import_button=import_button,
                 import_note=import_note, export_button=export_button, export_note=export_note,
                 new_note=new_note, both_note=both_note, table=table, table_html=table_html,
@@ -944,8 +975,28 @@ def create_datasets_page(ctx: Any) -> None:
                         outputs=[sources.seen, sources.handoff, build.seen, build.handoff,
                                  packages_view.seen, packages_view.handoff, marks],
                         queue=False, show_progress="hidden")
-    panels = [ws_main, ws_side, build.panel, evaluation.main, evaluation.side, evaluation.form,
-              packages_view.panel]
+    # **The details' place, drawn in one step from the latest state** (`column_updates`; the
+    # checkpoint B review's B1): which right panel shows and the openers' lines, redrawn on
+    # every change of what they are drawn from (the place, the view, the page's data, D8's
+    # answer, the selection, a job's sight after a redraw, the tick's hand-offs), each read
+    # when the step runs, so a late answer of another step neither switches the panels nor
+    # leaves none shown. One listener ("always_last"): the page sends its next drawing only
+    # once the one before is answered, so drawings land in the order they read (Models'
+    # one drawing, `model_list`'s G07 note). No other answer writes these components.
+    column = [ws_side, build.panel, packages_view.panel, new_button, new_note, both_note,
+              import_button, import_note, export_button, export_note]
+
+    def _column(shown, place, data, name, request: gr.Request):
+        decision = operator_access(request)
+        return column_updates(shown, place, data, bf.read_job(), pp.read_job(), sv.data_slot(),
+                              {"allowed": decision.allowed, "reason": decision.reason}, name)
+
+    gr.on([build.place.change, view.change, data_state.change, access.change, selected.change,
+           build.seen.change, packages_view.seen.change, build.handoff.change,
+           packages_view.handoff.change],
+          _column, inputs=[view, build.place, data_state, selected], outputs=column,
+          show_progress="hidden", trigger_mode="always_last", **SELECTION)
+    panels = [ws_main, evaluation.main, evaluation.side, evaluation.form]
     source_panels = [sources.main, sources.side, sources.form, sources.form_open]
     workspaces_outputs = [header, table, details, use, use_note, shared_note]
 
@@ -967,7 +1018,7 @@ def create_datasets_page(ctx: Any) -> None:
         decision = operator_access(request)
         allowed = {"allowed": decision.allowed, "reason": decision.reason}
         opened = bool(form_open) and shown == EVALUATION
-        return [data, chosen, allowed, back, None, shown, *view_updates(shown, opened, place),
+        return [data, chosen, allowed, back, None, shown, *view_updates(shown, opened),
                 *_workspaces(data, chosen, run_bar, allowed, new, place),
                 *evaluation.draw(data, chosen, label, allowed, back), *sources_updates(shown)]
 
@@ -996,28 +1047,25 @@ def create_datasets_page(ctx: Any) -> None:
         return [name, back, *_workspaces(data, name, run_bar, allowed, new),
                 *evaluation.draw(data, name, label, allowed, back)]
 
-    def _select(shown, data, current, run_bar, label, allowed, back, evt: gr.EventData,
+    def _select(_shown, data, current, run_bar, label, allowed, back, evt: gr.EventData,
                 new=None):
         """A row chosen: its workspace's details in the details' place (the form or
         a build there gives way; a running build is offered again beside New
-        workspace…, `build_form`). The panels are written only while Workspaces is the
-        view (`shown`, as the click asked; `view_updates`' rule): a row clicked on the
-        list still drawn while another view's switch waited showed the details in that
-        view (the fix stage's F2)."""
+        workspace…, `build_form`): the place only, whose change draws the panels in
+        one step for the view then shown (`column_updates`; a row clicked on the list
+        still drawn while another view's switch waited showed the details in that view,
+        the fix stage's F2)."""
         raw = getattr(evt, "_data", None)
         key = raw.get("key") if isinstance(raw, Mapping) else None
         chosen = _chosen(data, key, current, run_bar, label, allowed, back, new)
         if key not in [x["name"] for x in data.get("rows") or []]:
-            return chosen + [gr.update()] * 4
-        if shown in (SOURCES, EVALUATION):
-            return chosen + [bf.DETAILS, gr.update(), gr.update(), gr.update()]
-        return chosen + [bf.DETAILS, gr.update(visible=True), gr.update(visible=False),
-                         gr.update(visible=False)]
+            return chosen + [gr.update()]
+        return chosen + [bf.DETAILS]
 
     select_outputs = [selected, return_to, *workspaces_outputs, *evaluation.outputs]
     table.click(_select, inputs=[view, data_state, selected, ctx.training_workspace,
                                  evaluation.version, access, return_to, fresh],
-                outputs=[*select_outputs, build.place, ws_side, build.panel, packages_view.panel],
+                outputs=[*select_outputs, build.place],
                 show_progress="hidden", **SELECTION, **EVERY_ONE) \
         .then(**build.redraw).then(**packages_view.redraw)
 
@@ -1034,8 +1082,9 @@ def create_datasets_page(ctx: Any) -> None:
     def _switch(data, name, run_bar, shown, label, allowed, back, form_open, place=bf.DETAILS,
                 new=None):
         """A view chosen: its panels, each drawn from the data read (a read after an
-        import included), the selection kept."""
-        return [*view_updates(shown, form_open, place),
+        import included), the selection kept (Workspaces' details' place: `column_updates`,
+        on the view's change)."""
+        return [*view_updates(shown, form_open),
                 *_workspaces(data, name, run_bar, allowed, new, place),
                 *evaluation.draw(data, name, label, allowed, back), *sources_updates(shown)]
 
@@ -1289,6 +1338,7 @@ __all__ = [
     "USE_NOTE",
     "USE_FOR_TRAINING",
     "VIEWS",
+    "column_updates",
     "comparison_html",
     "create_datasets_page",
     "data_job_marks",

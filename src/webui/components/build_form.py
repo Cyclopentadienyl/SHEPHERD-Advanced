@@ -35,7 +35,10 @@ page, switch of view and tick reads the runner's latest build again
 (`TrainingManager.last_job`): a refresh, another page and back or a restart reattach
 to the same job id (A08). While the view is shown the shell's fast timer asks whether
 the data slot or the build moved (`sources_view.data_job_poll`) and hands a change to
-one redraw in the Datasets selection group.
+one redraw in the Datasets selection group. A redraw draws the build's panel only while its
+place is the form or the build; which panel the details' place shows, and the line beside
+New workspace…, the page draws in one step from the latest place
+(`datasets_page.column_updates`; the checkpoint B review's B1, 2026-12-15).
 
 **How a build ends:**
 
@@ -706,16 +709,18 @@ def draw(view: Any, data: Mapping[str, Any], job: Optional[Mapping[str, Any]],
          slot: Optional[Mapping[str, Any]], place: str, values: Mapping[str, Any],
          touched: Sequence[str], access: Mapping[str, Any], said: Optional[Mapping[str, Any]],
          *, fill: bool) -> List[Any]:
-    """**Every component the view writes**, in `DRAWN`'s order, from the data read: the
-    details panel and this place's panel (shown only on the Workspaces view), its header
+    """**What the build's panel holds**, in `DRAWN`'s order, from the data read: its header
     and lead, the form (its fields written only when `fill`: a fresh form or a record's;
     otherwise only their choices and whether they can change), each field's note, Build,
-    Cancel build, Close and the footer's line, New workspace… with its own line and the line
-    of a cause it shares with Import package… (`new_lines`), and what was drawn (`Drawn`)."""
+    Cancel build, Close and the footer's line, and what was drawn (`Drawn`). Written only
+    while the Workspaces view is shown and its place is the form or the build: an answer for
+    another place leaves the panel as it is (an answer that arrives after the place changed
+    must not clear what a newer one drew, the checkpoint B review's B1). Which panel shows
+    and the list's footer (New workspace… and its lines, `new_lines`) are not this answer's:
+    the page draws them in one step from the latest place (`datasets_page.column_updates`)."""
     data = data or {}
     access = access or {}
     allowed = bool(access.get("allowed"))
-    shown = view == VIEW
     running = place == JOB and _busy(job)
     ended = place == JOB and _unbuilt(job)
     form_shown = place == FORM or ended
@@ -748,14 +753,13 @@ def draw(view: Any, data: Mapping[str, Any], job: Optional[Mapping[str, Any]],
     else:
         foot = line if form_shown else ""
         cancel = {"visible": False}
-    new_update, new_line, shared = new_lines(data, job, slot, place, access)
     build_update = {"visible": form_shown,
                     **gated(BUILD_AGAIN if ended else BUILD, allowed, interactive=usable)}
     drawn = Drawn(job_id=(job or {}).get("job_id") if place == JOB else None,
                   build=bool(usable and form_shown), values=dict(values))
+    if view != VIEW or place not in (FORM, JOB):
+        return [gr.update()] * (DRAWN - 1) + [drawn._asdict()]
     return [
-        gr.update(visible=place == DETAILS) if shown else gr.update(),
-        gr.update(visible=place in (FORM, JOB)) if shown else gr.update(),
         head,
         lead,
         gr.update(visible=form_shown),
@@ -768,15 +772,12 @@ def draw(view: Any, data: Mapping[str, Any], job: Optional[Mapping[str, Any]],
         gr.update(**cancel),
         gr.update(visible=form_shown),
         foot,
-        gr.update(**new_update),
-        "" if shared else new_line,
-        new_line if shared else "",
         drawn._asdict(),
     ]
 
 
 #: How many components `draw` writes.
-DRAWN = 5 + len(FIELDS) + 1 + len(SOURCE_ROLES) + 1 + 4 + 3 + 1
+DRAWN = 3 + len(FIELDS) + 1 + len(SOURCE_ROLES) + 1 + 4 + 1
 
 
 # ---------------------------------------------------------------------------
@@ -890,14 +891,14 @@ def _on_show(evt: gr.EventData) -> Any:
 class BuildHost(NamedTuple):
     """What the Datasets page gives the build: D8's answer for the session, the view switch,
     the page's data (`datasets_page.read_datasets`), the keyword arguments of the page's
-    one selection group, the details panel it takes the place of, and New workspace…, its
-    own line and the line of a cause it shares with Import package… in the list's footer."""
+    one selection group, and New workspace…, its own line and the line of a cause it shares
+    with Import package… in the list's footer (the page draws them and which panel shows,
+    `datasets_page.column_updates`; the build opens its form and offers its job from them)."""
 
     access: Any
     view: Any
     data: Any
     selection: Dict[str, Any]
-    details: Any
     new_button: Any
     new_note: Any
     both_note: Any
@@ -972,9 +973,8 @@ def create_build_view(ctx: Any, host: BuildHost) -> BuildView:
                 close = gr.Button(CLOSE, variant="secondary", elem_id=CLOSE_ID, scale=0)
 
     fields = [name, *picks, *numbers]
-    drawn_outputs = [host.details, panel, head, lead, box, *fields, name_note, *pick_notes,
-                     samples_note, build, cancel, close, foot, host.new_button, host.new_note,
-                     host.both_note, drawn]
+    drawn_outputs = [head, lead, box, *fields, name_note, *pick_notes, samples_note, build,
+                     cancel, close, foot, drawn]
     assert len(drawn_outputs) == DRAWN
 
     def _redraw(view, data, place_, mine_, closed_, touched_, access, said_, drawn_, *values,
