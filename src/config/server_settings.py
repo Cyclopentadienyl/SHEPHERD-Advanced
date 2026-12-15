@@ -228,6 +228,7 @@ __all__ = [
     "ENV_WORKSPACES_ROOT",
     "FIELD_NAMES",
     "GPU_LOCK_FILE_NAME",
+    "IN_EFFECT",
     "GPU_LOCK_GUIDE",
     "GPU_LOCK_NOT_CONFIGURED",
     "GPU_LOCK_NOTICE",
@@ -280,6 +281,7 @@ __all__ = [
     "check_registry_root",
     "cohort_registry",
     "command_folder",
+    "command_folders_apart",
     "configured",
     "deployment_mode",
     "deployment_registry_refusal",
@@ -1146,10 +1148,18 @@ def _as_resolved(value: Any) -> Optional[Path]:
 
 
 def _apart_refusal(key: str, resolved: Path,
-                   beside: Mapping[str, Iterable[Any]]) -> Optional[str]:
+                   beside: Mapping[str, Iterable[Any]],
+                   origins: Optional[Mapping[str, str]] = None) -> Optional[str]:
     """Why `resolved`, a folder `key` is to be set to, is not apart from a
     folder `KEPT_APART` keeps it from, as `beside` sets those (key -> every
-    value it is set to); None when it is apart from each."""
+    value it is set to); None when it is apart from each. `origins` (key ->
+    where that folder came from, "--sources-dir", "in effect") follows each
+    path it names, for a command's refusal (`command_folders_apart`)."""
+    origins = origins or {}
+
+    def said(name: str, path: Path, of: str) -> str:
+        return f"{name} {path}" + (f" ({origins[of]})" if of in origins else "")
+
     for other in KEPT_APART.get(key, ()):
         for value in beside.get(other, ()) or ():
             there = _as_resolved(value)
@@ -1163,8 +1173,9 @@ def _apart_refusal(key: str, resolved: Path,
                 relation = "contains"
             else:
                 continue
-            return (f"{_FIELDS[SAVED_VARIABLES[key]].name} {resolved} {relation} "
-                    f"{FIELD_NAMES[other]} {there}. {APART_WHY[_newer(key, other)]}")
+            return (f"{said(_FIELDS[SAVED_VARIABLES[key]].name, resolved, key)} {relation} "
+                    f"{said(FIELD_NAMES[other], there, other)}. "
+                    f"{APART_WHY[_newer(key, other)]}")
     return None
 
 
@@ -1458,7 +1469,9 @@ def command_folder(key: str, given: Any = None, *, flag: str,
       by: absolute, an existing directory, and for the results registry and
       the import, source files and transfer folders outside the repository
       after `resolve()`, as the server checks its own). The flag wins, as a
-      variable set for the command does, and no setting is read for it;
+      variable set for the command does, and no setting is read for it (the
+      folders a command uses are then kept apart together,
+      `command_folders_apart`, B3, 2026-12-15);
     - else the folder in effect, read by the server's own reader of `key`
       (`_READERS`: the variable set for this command, else the folder saved
       in Settings › Data locations), with every check that reader applies
@@ -1487,6 +1500,63 @@ def command_folder(key: str, given: Any = None, *, flag: str,
     said = setting.problem.rstrip()
     raise DirectoryRefused(f"{said}{'' if said.endswith('.') else '.'} Or name the folder with "
                            f"{flag} DIR.")
+
+
+#: Where a folder a command uses came from, when no flag named it.
+IN_EFFECT = "in effect"
+
+
+def command_folders_apart(folders: Mapping[str, Any], *, flags: Mapping[str, str],
+                          in_effect: bool = True,
+                          environ: Optional[Mapping[str, str]] = None) -> None:
+    """**The folders one command uses are kept apart as Settings keeps them**
+    (`KEPT_APART`; Codex's review of 4b0e5b83, B3, 2026-12-15). Until then a
+    folder named by its flag was checked alone (`command_folder`), so
+    ``--sources-dir`` or ``--transfer-dir`` naming the workspaces folder in
+    effect put source files or a package among the workspaces, where Settings
+    refuses the same folder.
+
+    `folders` maps each data location key the command uses to the folder it
+    resolved (`command_folder`: named by its flag, else the one in effect;
+    None for one it does not use); `flags` maps the keys a flag named to that
+    flag, which a refusal says. Each folder is checked against each older
+    folder `KEPT_APART` keeps it from (`_newer`: of two that overlap, the
+    newer is refused, as a read refuses it, `_apart_in_effect`): the
+    command's own for that key, else, with `in_effect`, the one in effect now,
+    read by its own reader. The same folder, either inside the other, and a
+    link that resolves to the other are refused, the paths compared resolved,
+    as a save and a read compare them. A combination Settings allows is
+    allowed. Called once every folder is resolved and before anything is
+    written.
+
+    `in_effect` is False for a job the service started (its runner gives it
+    ``--progress-file``): the service read every folder once and its readers
+    kept them apart before it started the job, and passed each by flag
+    (`TrainingManager.start_data_job`), so the job compares the folders it is
+    given and reads no setting: one changed since does not change its choice.
+
+    Raises:
+        DirectoryRefused: two folders overlap, in `_apart_refusal`'s words,
+            each path followed by its flag or "in effect".
+    """
+    own = {key: Path(value) for key, value in folders.items() if value is not None}
+    for key in PATH_KEYS:
+        if key not in own:
+            continue
+        beside: Dict[str, Tuple[Any, ...]] = {}
+        for other in KEPT_APART.get(key, ()):
+            if _newer(key, other) != key:
+                continue
+            if other in own:
+                beside[other] = (own[other],)
+            elif in_effect:
+                value = _READERS[other](environ).value
+                beside[other] = () if value is None else (value,)
+        origins = {other: flags.get(other, IN_EFFECT) if other in own else IN_EFFECT
+                   for other in (key, *beside)}
+        refusal = _apart_refusal(key, own[key], beside, origins)
+        if refusal is not None:
+            raise DirectoryRefused(refusal)
 
 
 # ---------------------------------------------------------------------------

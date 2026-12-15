@@ -31,7 +31,12 @@ command, else the folder saved in Settings › Data locations) --
 (`server_lists.resolve_workspace`). A folder named is checked by its own rule
 (the transfer and source files folders outside the repository, as the
 server's). Nothing set and nothing named: refused (exit 2), naming the setting
-and the flag; no folder is assumed.
+and the flag; no folder is assumed. Since 2026-12-15 (B3) the folders an
+export uses, named or in effect, are kept apart as Settings keeps them
+(`server_settings.command_folders_apart`; the transfer folder from the
+workspaces folder in effect too): an overlap is refused (exit 2) before
+anything is written. A job the service started keeps the service's check and
+reads no setting.
 
 ``--lineage`` (a model package, SPEC I.2.4) is the runs the model was trained
 from that do not travel, base first, as compact JSON
@@ -224,6 +229,8 @@ def _request(args: argparse.Namespace):
     registry = args.registry
     if args.results and registry is None:
         registry = _folder(KEY_REGISTRY, None, "--registry")
+    _kept_apart(args, {KEY_TRANSFER_DIR: transfer_dir, KEY_SOURCES_DIR: sources_dir,
+                       KEY_REGISTRY: registry})
     if args.job_id is None:
         from src.api.services.training_manager import training_manager
 
@@ -261,6 +268,34 @@ def _folder(key: str, given: Optional[Path], flag: str) -> Path:
     except DirectoryRefused as exc:
         said = str(exc).rstrip().rstrip(".")
         raise UsageError(f"{flag} {given}: {said}" if given is not None else said) from None
+
+
+def _kept_apart(args: argparse.Namespace, folders: Dict[str, Optional[Path]]) -> None:
+    """**This export's folders kept apart as Settings keeps them** (Codex's
+    review of 4b0e5b83, B3, 2026-12-15; `server_settings.command_folders_apart`):
+    the transfer folder from the source files folder and the registry it
+    reads, and from the workspaces, import, source files and registry folders
+    in effect; the source files folder from the registry, and from the
+    workspaces folder in effect. So ``--transfer-dir`` naming the workspaces
+    folder no longer lists the package as a workspace. A job the service
+    started (``--progress-file``) compares the folders it is given and reads
+    no setting: the service kept them apart when it started it.
+
+    Raises:
+        UsageError: two of them overlap; nothing was done.
+    """
+    from src.config.server_settings import DirectoryRefused, command_folders_apart
+
+    given = {KEY_TRANSFER_DIR: ("--transfer-dir", args.transfer_dir),
+             KEY_SOURCES_DIR: ("--sources-dir", args.sources_dir),
+             KEY_REGISTRY: ("--registry", args.registry)}
+    try:
+        command_folders_apart(
+            folders, flags={key: flag for key, (flag, value) in given.items()
+                            if value is not None},
+            in_effect=args.progress_file is None)
+    except DirectoryRefused as exc:
+        raise UsageError(str(exc).rstrip().rstrip(".")) from None
 
 
 def _listed_workspace(name: str) -> Path:

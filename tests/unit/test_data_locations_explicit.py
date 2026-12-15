@@ -900,3 +900,167 @@ def test_a_build_naming_every_source_leaves_the_ontology_cache_alone(store, tmp_
         else:
             assert _tree(home) == [".shepherd", ".shepherd/ontologies"]
             assert (home / ".shepherd" / "ontologies").read_text() == "unused cache placeholder"
+
+
+def test_the_folders_a_command_uses_are_kept_apart_as_settings_keep_them(tmp_path,
+                                                                        monkeypatch):
+    """B3: a folder named by its flag was checked alone, so ``--sources-dir``
+    or ``--transfer-dir`` naming the workspaces folder in effect, which
+    Settings refuses, put source files or a package there (listed as
+    workspaces with no fingerprint), and an import's ``--sources-dir`` naming
+    the Workspaces in effect added them beside the new workspace. Now the
+    folders a command uses, named, in effect or both, are kept apart by
+    `KEPT_APART` before anything is written: the same folder, one inside the
+    other, a link to it. Separate folders still work, and a job the service
+    started compares only the folders it is given, reading no setting."""
+    import acquire_sources
+    import export_package
+    import import_package
+
+    from src.config import server_settings
+
+    _no_location_variables(monkeypatch)
+    monkeypatch.setenv("SHEPHERD_SETTINGS_FILE", str(tmp_path / "none.json"))
+    root, sources, registry, transfer, other, package = (
+        tmp_path / name for name in ("Workspaces", "sources", "registry", "transfer", "other",
+                                     "package"))
+    for folder in (root / "ws1", root / "inner", sources / "inner", registry, transfer,
+                   other, package):
+        folder.mkdir(parents=True)
+    link = tmp_path / "link"
+    link.symlink_to(root, target_is_directory=True)
+    monkeypatch.setenv("SHEPHERD_WORKSPACES_ROOT", str(root))
+    before = _tree(tmp_path)
+
+    def acquire(folder, **runner):
+        return acquire_sources._arguments(argparse.Namespace(
+            sources_dir=folder, job_id="sources-1", allowed_host=[],
+            items=[f"hpo={FIXTURE / FILES['hpo']}"], **runner))
+
+    def export(*extra):
+        return export_package._request(export_package._parser().parse_args(
+            ["--device", "1", "--name", "p", "--contents", "workspace", "--workspace-name",
+             "ws1", "--fingerprint", "a" * 64, "--job-id", "package_export-1", *extra]))
+
+    def import_(*extra):
+        return import_package._request(import_package._parser().parse_args(
+            ["--package-dir", str(package), "--manifest-sha256", "a" * 64, "--name", "second",
+             "--job-id", "package_import-1", *extra]))
+
+    over = r"(is|lies inside|contains)"
+    for folder in (root, root / "inner", link, tmp_path):
+        with pytest.raises(acquire_sources.UsageError, match=(
+                rf"^the source files folder .+ \(--sources-dir\) {over} the workspaces folder "
+                rf".+ \(in effect\)\. The source files folder is kept apart")):
+            acquire(folder)
+        with pytest.raises(export_package.UsageError, match=(
+                rf"^the transfer folder .+ \(--transfer-dir\) {over} the workspaces folder "
+                rf".+ \(in effect\)\. The transfer folder is kept apart")):
+            export("--transfer-dir", str(folder))
+        with pytest.raises(import_package.UsageError, match=(
+                rf"^the source files folder .+ \(--sources-dir\) {over} the workspaces folder "
+                rf".+ \(in effect\)\. The source files folder is kept apart")):
+            import_("--sources-dir", str(folder))
+    # Mixed and named: the transfer folder in effect and a source files folder
+    # named, a registry named inside a source files folder named, the two
+    # folders of an import named by flag.
+    monkeypatch.setenv("SHEPHERD_TRANSFER_DIR", str(transfer))
+    with pytest.raises(export_package.UsageError, match=(
+            r"^the transfer folder .+ \(in effect\) is the source files folder .+ "
+            r"\(--sources-dir\)")):
+        export("--sources-dir", str(transfer), "--source", f"hpo={'b' * 64}")
+    with pytest.raises(import_package.UsageError, match=(
+            r"^the source files folder .+ \(--sources-dir\) contains the results registry .+ "
+            r"\(--registry\)")):
+        import_("--sources-dir", str(sources), "--registry", str(sources / "inner"))
+    with pytest.raises(import_package.UsageError, match=(
+            r"^the source files folder .+ \(--sources-dir\) is the workspaces folder .+ "
+            r"\(--workspaces-root\)")):
+        import_("--workspaces-root", str(other), "--sources-dir", str(other))
+    assert _tree(tmp_path) == before
+
+    # Folders kept apart still work, named or in effect.
+    assert acquire(sources)[0] == sources.resolve()
+    request = export("--sources-dir", str(sources), "--source", f"hpo={'b' * 64}", "--results",
+                     "--registry", str(registry))
+    assert (request.transfer_dir, request.workspace_dir, request.sources_dir) == (
+        transfer.resolve(), (root / "ws1").resolve(), sources.resolve())
+    request = import_("--sources-dir", str(sources), "--registry", str(registry))
+    assert (request.workspaces_root, request.sources_dir, request.registry) == (
+        root.resolve(), sources.resolve(), registry.resolve())
+    assert _tree(tmp_path) == before
+
+    # A job the service started (--progress-file) reads no setting: the service
+    # kept its folders apart when it started it. The folders it is given are
+    # still kept apart from each other.
+    read = []
+    for key, reader in list(server_settings._READERS.items()):
+        monkeypatch.setitem(server_settings._READERS, key,
+                            lambda environ=None, key=key, reader=reader:
+                            read.append(key) or reader(environ))
+    progress = ["--progress-file", str(tmp_path / "job.progress.json")]
+    assert acquire(sources, progress_file=Path(progress[1]))[0] == sources.resolve()
+    assert export("--transfer-dir", str(transfer), "--workspace-dir", str(root / "ws1"),
+                  *progress).transfer_dir == transfer.resolve()
+    assert import_("--workspaces-root", str(root), "--sources-dir", str(sources),
+                   *progress).sources_dir == sources.resolve()
+    assert read == []
+    with pytest.raises(import_package.UsageError, match=r"\(--sources-dir\) is the workspaces"):
+        import_("--workspaces-root", str(root), "--sources-dir", str(root), *progress)
+    with pytest.raises(export_package.UsageError, match=r"\(--transfer-dir\) is the source"):
+        export("--transfer-dir", str(transfer), "--workspace-dir", str(root / "ws1"),
+               "--sources-dir", str(transfer), "--source", f"hpo={'b' * 64}", *progress)
+    assert read == []
+
+
+def test_acquire_sources_into_the_workspaces_folder_is_refused_and_writes_nothing(tmp_path,
+                                                                                 monkeypatch):
+    """B3, as Codex ran it: ``acquire_sources.py --sources-dir`` naming the
+    workspaces folder in effect kept the file there (an ``hpo`` entry the
+    workspaces list showed with no fingerprint). Now it is refused (exit 2)
+    and nothing is written: no folder, no staging, no receipt."""
+    _no_location_variables(monkeypatch)
+    monkeypatch.setenv("SHEPHERD_SETTINGS_FILE", str(tmp_path / "none.json"))
+    root = tmp_path / "Workspaces"
+    (root / "demo").mkdir(parents=True)
+    monkeypatch.setenv("SHEPHERD_WORKSPACES_ROOT", str(root))
+    before = _tree(tmp_path)
+    done = _run(ACQUIRE, tmp_path, "--sources-dir", str(root), f"hpo={FIXTURE / FILES['hpo']}")
+    assert done.returncode == 2, done.output[-3000:]
+    assert "(--sources-dir) is the workspaces folder" in done.output
+    assert done.output.rstrip().endswith("Nothing was done."), done.output[-500:]
+    assert _tree(tmp_path) == before
+
+
+def test_an_import_given_a_registry_holds_it_to_the_registry_rule(tmp_path, monkeypatch):
+    """B6 (O-R2-2): ``import_package.py --registry`` was checked only for
+    being absolute, so a folder inside the repository, or one that is not
+    there, was taken and the import went on to skip its results. Now it is
+    held to the registry's own rule, as the one in Settings is, and refused
+    before the import starts; left out, no registry is opened, whatever is
+    in effect."""
+    import re
+
+    import import_package
+
+    _no_location_variables(monkeypatch)
+    monkeypatch.setenv("SHEPHERD_SETTINGS_FILE", str(tmp_path / "none.json"))
+    root, registry, package = tmp_path / "root", tmp_path / "registry", tmp_path / "package"
+    for folder in (root, registry, package):
+        folder.mkdir()
+    monkeypatch.setenv("SHEPHERD_REGISTRY", str(registry))
+
+    def import_(*extra):
+        return import_package._request(import_package._parser().parse_args(
+            ["--package-dir", str(package), "--manifest-sha256", "a" * 64, "--name", "w",
+             "--workspaces-root", str(root), "--job-id", "package_import-1", *extra]))
+
+    for given, words in ((REPO / "tests", "inside the repository"),
+                         (tmp_path / "absent", "does not exist or is not a directory")):
+        with pytest.raises(import_package.UsageError,
+                           match=rf"^--registry {re.escape(str(given))}: .*{words}"):
+            import_("--registry", str(given))
+    assert import_("--registry", str(registry)).registry == registry.resolve()
+    assert import_().registry is None
+    with pytest.raises(import_package.UsageError, match=r"is not an absolute path"):
+        import_("--registry", "relative")
