@@ -54,12 +54,15 @@ from tests.fixtures import package_states as ps  # noqa: E402
 ODD = "<img src=x onerror=1>"
 OPERATOR = {"allowed": True, "reason": None}
 READ_ONLY = {"allowed": False, "reason": "forwarded by a proxy"}
-#: `datasets_packages.draw`'s components by name, in its order.
-DRAWN = ("details", "panel", "head", "lead", "imp", "target", "target_note", "results",
-         "results_note", "exp", "sources", "sources_note", "size", "name", "name_note", "rest",
-         "go", "cancel", "close", "foot", "import", "import_note", "export", "export_note",
-         "drawn")
+#: `datasets_packages.draw`'s components by name, in its order (which panel shows and the
+#: openers are the page's one step, `datasets_page.column_updates`).
+DRAWN = ("head", "lead", "imp", "target", "target_note", "results", "results_note", "exp",
+         "sources", "sources_note", "size", "name", "name_note", "rest", "go", "cancel", "close",
+         "foot", "drawn")
 assert len(DRAWN) == dp.DRAWN
+#: `datasets_page.column_updates`' components by name, in its order.
+COLUMN = ("details", "build", "panel", "new", "new_note", "both_note", "import", "import_note",
+          "export", "export_note")
 
 
 #: Tags that end a block of words (a line, a cell, a row's key or value, a button).
@@ -795,7 +798,15 @@ def test_the_build_leaves_the_package_places_alone_but_a_running_build_takes_the
         assert bf.settle(place, published, "b", None, opening=False) == (place, None)
     out = bf.draw(bf.VIEW, dsp.read_datasets(), None, None, dp.IMPORT_FORM, bf.fresh_values({}),
                   [], OPERATOR, None, fill=False)
-    assert out[0] == gr.update(visible=False) and out[1] == gr.update(visible=False)
+    # The build's answer for a package place leaves its panel as it is; which panel shows is
+    # the page's one step from the place (checkpoint B's B1): neither the details nor the
+    # build's panel, the package panel.
+    assert out[:-1] == [gr.update()] * (bf.DRAWN - 1)
+    column = dict(zip(COLUMN, dsp.column_updates(bf.VIEW, dp.IMPORT_FORM, dsp.read_datasets(),
+                                                 None, None, None, OPERATOR, "demo"), strict=True))
+    assert column["details"] == gr.update(visible=False) and column["build"] == gr.update(
+        visible=False)
+    assert column["panel"] == gr.update(visible=True)
 
 
 def test_a_running_job_draws_its_stages_and_cancel_with_its_note(world):
@@ -965,8 +976,14 @@ def test_every_package_handler_asks_d8_first_and_a_refused_one_reads_and_starts_
                  None, "", False, False, "", request=refused)
     assert out[0] == bf.DETAILS and called == []
     drawn = dict(zip(DRAWN, out[7:], strict=True))
-    assert drawn["panel"] == gr.update(visible=False) and drawn["imp"] == gr.update(visible=False)
-    assert "🔒" in drawn["import"]["value"] and "🔒" in drawn["export"]["value"]
+    # No form drawn: the details' place is the workspace's, so the panel is left as it is, and
+    # the page's one step for that place (checkpoint B's B1) hides it and locks both openers.
+    assert drawn["imp"] == gr.update() and drawn["target"] == gr.update()
+    step = next(fn.fn for fn in page.fns.values() if fn.name == "_column")
+    column = dict(zip(COLUMN, step(bf.VIEW, out[0], data, "demo", request=refused), strict=True))
+    assert column["panel"] == gr.update(visible=False) and column["details"] == gr.update(
+        visible=True)
+    assert "🔒" in column["import"]["value"] and "🔒" in column["export"]["value"]
 
 
 def test_the_list_mark_follows_the_place_whichever_act_moved_it(world, page, monkeypatch):

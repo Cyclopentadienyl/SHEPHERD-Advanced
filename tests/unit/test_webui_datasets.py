@@ -490,8 +490,9 @@ def test_the_page_refreshes_when_opened_and_rows_select_their_details(root, monk
     answer = refresh.fn(None, None, dsp.WORKSPACES, None, None, False,
                         operator_request(monkeypatch))
     data, chosen, allowed, back, handed, shown = answer[:6]
-    # After the six writes and the seven panels (the package panel's the seventh, lane P5-D).
-    header, table, details, use, note = answer[13:18]
+    # After the six writes and the four panels of the views (Workspaces' details' place is the
+    # page's one step from the place, `column_updates`; checkpoint B's B1).
+    header, table, details, use, note = answer[10:15]
     assert allowed["allowed"] is True and back is None and handed is None
     assert shown == dsp.WORKSPACES
     assert chosen == data["rows"][0]["name"]
@@ -518,8 +519,10 @@ def test_the_page_refreshes_when_opened_and_rows_select_their_details(root, monk
     class Forged:
         _data = {"key": "../../etc"}
 
+    # A key no row has writes nothing: every output, the place included (checkpoint B's B1:
+    # the panels are no longer a row's, `column_updates`).
     assert select.fn(dsp.WORKSPACES, data, chosen, None, None, allowed, None,
-                     Forged()) == [gr.update()] * 24
+                     Forged()) == [gr.update()] * len(select.outputs) == [gr.update()] * 21
 
 
 def test_the_reason_beside_use_for_training_is_escaped_and_names_no_path(root, monkeypatch):
@@ -1624,9 +1627,14 @@ def test_a_view_another_page_asks_for_is_taken_once_as_the_page_opens(root, monk
                         operator_request(monkeypatch))
     _data, chosen, _allowed, back, cleared, shown = answer[:6]
     assert (chosen, back, cleared, shown) == ("resampled", "test", None, dsp.EVALUATION)
-    ws_main, ws_side, build_panel, ev_main, ev_side, ev_form = answer[6:12]
+    ws_main, ev_main, ev_side, ev_form = answer[6:10]
     assert ws_main["visible"] is False and ev_main["visible"] is True
+    # Workspaces' details' place is the page's one step, on the view's change (checkpoint B's
+    # B1): none of its panels on the view asked.
+    ws_side, build_panel, pkg_panel = dsp.column_updates(shown, bf.DETAILS, _data, None, None,
+                                                         None, _allowed, chosen)[:3]
     assert ws_side["visible"] is False and build_panel["visible"] is False
+    assert pkg_panel["visible"] is False
     assert ev_side["visible"] is True and ev_form["visible"] is False
     # IE-8: the page opened again with no request (the reader left Datasets another way and
     # came back) keeps its view and workspace, and the return ended with the visit Test
@@ -1845,11 +1853,14 @@ def _text(markup) -> str:
 
 
 #: `build_form.draw`'s components by name, in its order.
-_DRAWN = ("details", "panel", "head", "lead", "fields", *bf.FIELDS, "name_note",
+_DRAWN = ("head", "lead", "fields", *bf.FIELDS, "name_note",
           *[f"note_{role}" for role in ("mondo", "hpo", "phenotype_hpoa", "genes_to_phenotype")],
-          "samples_note", "build", "cancel", "close", "foot", "new", "new_note", "both_note",
-          "drawn")
+          "samples_note", "build", "cancel", "close", "foot", "drawn")
 assert len(_DRAWN) == bf.DRAWN
+#: `datasets_page.column_updates`' components by name, in its order: which panel shows and the
+#: list's openers, the page's one step from the place (checkpoint B's B1).
+_COLUMN = ("details", "panel", "pkg_panel", "new", "new_note", "both_note", "import",
+           "import_note", "export", "export_note")
 
 OPERATOR_ACCESS = {"allowed": True, "reason": None}
 READ_ONLY_ACCESS = {"allowed": False, "reason": "forwarded by a proxy"}
@@ -1857,9 +1868,14 @@ READ_ONLY_ACCESS = {"allowed": False, "reason": "forwarded by a proxy"}
 
 def _draw(data, job=None, slot=None, place=bf.FORM, values=None, touched=(), access=None,
           said=None, fill=True):
+    """What the page draws of the build's state: its panel (`build_form.draw`) and, from the
+    same state, which panel shows and the list's openers (`datasets_page.column_updates`, the
+    page's one step for the place)."""
     out = bf.draw(dsp.WORKSPACES, data, job, slot, place, values or bf.fresh_values(data),
                   list(touched), access or OPERATOR_ACCESS, said, fill=fill)
-    return dict(zip(_DRAWN, out))
+    column = dsp.column_updates(dsp.WORKSPACES, place, data, job, None, slot,
+                                access or OPERATOR_ACCESS, None)
+    return {**dict(zip(_COLUMN, column, strict=True)), **dict(zip(_DRAWN, out, strict=True))}
 
 
 def test_the_cli_build_words_are_retired_and_the_empty_states_keep_one_next_step(built):
@@ -2880,9 +2896,18 @@ def test_every_writer_of_a_views_panels_reads_the_view_in_the_selection_group():
              or view not in fn.inputs]
     assert blind == [], blind
     names = {f"{fn.fn.__module__.rsplit('.', 1)[-1]}.{fn.name}" for fn in writers}
-    assert {"datasets_page._refresh", "datasets_page._switch", "datasets_page._select",
+    assert {"datasets_page._refresh", "datasets_page._switch", "datasets_page._column",
             "evaluation_import._panels", "sources_view._close", "sources_view._on_details_act",
-            "build_form._redraw", "build_form._on_new"} <= names, names
+            } <= names, names
+    # Workspaces' details' place has one writer, the page's one step from the latest place
+    # (checkpoint B's B1: a row, the build's and the package panel's answers each wrote it, and
+    # one read before the page opened, delivered late, switched it back and left none shown).
+    place = {b for b in demo.blocks.values()
+             if getattr(b, "elem_id", None) in ("shep-ds-ws-side", "shep-ds-build-panel",
+                                                "shep-ds-pkg-panel")}
+    assert len(place) == 3
+    assert [fn.name for fn in demo.fns.values()
+            if fn.fn is not None and place & set(fn.outputs)] == ["_column"]
 
 
 def test_a_views_act_asked_after_another_view_was_chosen_shows_none_of_its_panels(root,
@@ -2903,10 +2928,15 @@ def test_a_views_act_asked_after_another_view_was_chosen_shows_none_of_its_panel
         _data = {"key": data["rows"][0]["name"]}
 
     allowed = {"allowed": True, "reason": None}
+    # A row writes the place only; the page's one step draws the panels for the view shown
+    # when it runs (checkpoint B's B1), the details on Workspaces only.
+    side = _elem(demo, "shep-ds-ws-side")
+    assert side not in fns["_select"].outputs and side in fns["_column"].outputs
     for shown, visible in ((dsp.SOURCES, False), (dsp.WORKSPACES, True)):
         out = fns["_select"].fn(shown, data, None, None, None, allowed, None, Row())
-        side = out[fns["_select"].outputs.index(_elem(demo, "shep-ds-ws-side"))]
-        assert (side == gr.update()) is not visible, shown
+        assert out[-1] == bf.DETAILS     # the place
+        column = dsp.column_updates(shown, bf.DETAILS, data, None, None, None, allowed, None)
+        assert column[fns["_column"].outputs.index(side)]["visible"] is visible, shown
     assert ev._panels(dsp.SOURCES, True) == [gr.update(), gr.update()]
     side, form = ev._panels(dsp.EVALUATION, True)
     assert (side["visible"], form["visible"]) == (False, True)
