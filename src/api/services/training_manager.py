@@ -2231,7 +2231,10 @@ class TrainingManager:
                     "status": self.get_job_status_word("training")}
 
         if workspace_problem(inputs.data_dir):
-            return refused(NO_WORKSPACE)
+            # A request that names no workspace is invalid, as a base start's
+            # is (422; Codex's review of 4b0e5b83, answer 4, 2026-12-15:
+            # until then this one answered 409, kept for a job-state conflict).
+            return {**refused(NO_WORKSPACE), "invalid_settings": True}
         tasks = tuple(inputs.tasks)
         if not 1 <= len(tasks) <= 3:
             return refused("A Fine-tune start names one to three tasks.")

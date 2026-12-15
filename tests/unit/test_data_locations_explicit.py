@@ -1064,3 +1064,35 @@ def test_an_import_given_a_registry_holds_it_to_the_registry_rule(tmp_path, monk
     assert import_().registry is None
     with pytest.raises(import_package.UsageError, match=r"is not an absolute path"):
         import_("--registry", "relative")
+
+
+def test_an_http_start_that_names_no_workspace_is_an_invalid_request_on_both_routes(
+        monkeypatch):
+    """Codex's answer 4 (2026-12-15): an empty ``data_dir`` answered 422 from
+    POST /training/start and 409 from POST /training/finetune. It is an
+    invalid request on both (422); 409 stays for a conflict with a job's
+    state. Nothing is started."""
+    pytest.importorskip("fastapi")
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+
+    from src.api.routes.training import router
+    from src.api.services import training_manager as tm
+    from tests.fixtures.operator_access import OPERATOR_BASE_URL, operator_mode
+
+    monkeypatch.setattr(tm.TrainingManager, "_spawn_locked",
+                        lambda *a, **k: pytest.fail("a start without a workspace spawned"))
+    monkeypatch.setattr("src.api.routes.training.training_manager", tm.TrainingManager())
+    operator_mode(monkeypatch)
+    app = FastAPI()
+    app.include_router(router, prefix="/api/v1")
+    http = TestClient(app, base_url=OPERATOR_BASE_URL)
+    for data_dir in ("", "  "):
+        for path, body in (("/api/v1/training/start",
+                            {"data_dir": data_dir, "learning_stage": "base"}),
+                           ("/api/v1/training/finetune",
+                            {"data_dir": data_dir, "finetune_from": "x.pt",
+                             "tasks": ["disease"]})):
+            answer = http.post(path, json=body)
+            assert answer.status_code == 422, (path, answer.text)
+            assert answer.json()["detail"].startswith(tm.NO_WORKSPACE), answer.text
