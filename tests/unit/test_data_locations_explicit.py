@@ -340,10 +340,14 @@ def saved(tmp_path, monkeypatch):
     """The five data folders saved and applied in Settings › Data locations by
     the dashboard's own writer (`settings_store`), and no SHEPHERD_* location
     variable: what a shell of the service's account reads. Resolved, by key."""
+    return _save_folders(tmp_path / "SHEPHERD-data", monkeypatch)
+
+
+def _save_folders(root: Path, monkeypatch) -> dict:
+    """`saved`'s folders, made under `root` (a name with a space, say)."""
     from src.utils import settings_store
 
     _no_location_variables(monkeypatch)
-    root = tmp_path / "SHEPHERD-data"
     folders = {key: root / name for key, name in FOLDERS.items()}
     for folder in folders.values():
         folder.mkdir(parents=True)
@@ -400,21 +404,30 @@ def test_a_command_with_no_folder_named_and_none_set_is_refused_naming_both(tmp_
         import_package._request(args)
 
 
-def test_import_cohort_takes_the_saved_registry_and_names_its_workspace(saved, monkeypatch):
+@pytest.mark.parametrize("data_root", ["SHEPHERD-data", "SHEPHERD data"])
+def test_import_cohort_takes_the_saved_registry_and_names_its_workspace(data_root, tmp_path,
+                                                                        monkeypatch):
     """``--registry`` left out is the results registry in effect; the
     workspace is named as train_model.py names one (``--workspace NAME`` in the
     workspaces folder in effect, or ``--data-dir PATH``). The commit command
-    printed names both folders as the preview read them."""
+    printed names both folders as the preview read them, each one argument
+    of a POSIX shell, with a space in its path or without (B5, 2026-12-15:
+    the words are compared as the shell parses them, since the command quotes
+    a path with a space, which an unquoted comparison read as a failure)."""
+    import shlex
+
     import import_cohort
 
+    saved = _save_folders(tmp_path / data_root, monkeypatch)
     (saved["workspaces_root"] / "ws1").mkdir()
     argv = ["--kind", "generated", "--label", "gen-val", "--role", "val"]
     args = import_cohort.parse_args([*argv, "--workspace", "ws1"])
     import_cohort._named_locations(args)
     assert (args.registry, args.data_dir) == (saved["registry"], saved["workspaces_root"] / "ws1")
-    command = import_cohort._commit_command(args, "0" * 16)
-    assert f"--registry {saved['registry']} --data-dir {saved['workspaces_root'] / 'ws1'}" \
-        in command
+    words = shlex.split(import_cohort._commit_command(args, "0" * 16))
+    at = words.index("--registry")
+    assert words[at:at + 4] == ["--registry", str(saved["registry"]), "--data-dir",
+                                str(saved["workspaces_root"] / "ws1")], words
     for given, words in (([], r"An import names its workspace: --workspace NAME"),
                          (["--workspace", "ws1", "--data-dir", "x"], r"name the workspace twice"),
                          (["--workspace", "nope"], r"--workspace: 'nope' is not a workspace")):

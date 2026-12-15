@@ -98,6 +98,7 @@ from pathlib import Path
 from typing import Any
 
 from src.config import server_settings
+from src.utils.command_text import shell_word
 from src.utils.file_lock import open_lock_file as _open_lock_file
 from src.utils.file_lock import try_lock as _try_lock
 from src.utils.file_lock import unlock as _unlock
@@ -498,8 +499,10 @@ def training_step_lines(workspace: Path, environ: Mapping[str, str] | None = Non
     lines = [f"  # {line}" for text in said
              for line in textwrap.wrap(text, 86, break_long_words=False, break_on_hyphens=False)]
     if state["unset"]:
+        # One argument however the folder is named (B5, 2026-12-15): cmd's
+        # quoted `set`, or the POSIX shell's quoting (`command_text.shell_word`).
         lines.append(f'  set "{WORKSPACES_ROOT_ENV}={root}"' if sys.platform == "win32"
-                     else f"  export {WORKSPACES_ROOT_ENV}={root}")
+                     else f"  export {WORKSPACES_ROOT_ENV}={shell_word(root, windows=False)}")
     return lines
 
 

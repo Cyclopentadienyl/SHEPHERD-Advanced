@@ -268,6 +268,11 @@ def _print_summary(result: Any, *, workspace: Path, annotations: Mapping[str, Pa
     # model is a base trained on this workspace, then its task models
     # fine-tuned from it; nothing it trains or serves reads a shortest-path
     # table, so precomputing one is not a step of building a model.
+    # **Each path one argument when pasted** (B5, 2026-12-15): quoted for this
+    # platform's shell (`command_text.shell_word`); a path with a space split
+    # into two until then.
+    from src.utils.command_text import shell_word
+
     print("\nNext steps:")
     if generate_samples:
         print("  # Train a base (KG link prediction), then fine-tune its task models")
@@ -275,10 +280,11 @@ def _print_summary(result: Any, *, workspace: Path, annotations: Mapping[str, Pa
 
         for line in training_step_lines(workspace):
             print(line)
-        print(f"  python scripts/train_model.py --data-dir {workspace} --stage base")
+        print(f"  python scripts/train_model.py --data-dir {shell_word(workspace)} --stage base")
         print("  # then, from the base run's checkpoint, on the dashboard's Research >")
         print("  # Prepare > Fine-tune, or one task here (disease, gene or patients_like_me):")
-        print(f"  python scripts/train_model.py --data-dir {workspace} --stage finetune \\")
+        print(f"  python scripts/train_model.py --data-dir {shell_word(workspace)} "
+              "--stage finetune \\")
         print("      --task disease --finetune-from <base run>/checkpoints/last.pt")
     else:
         print("  # Complete the workspace before training. Cohorts cannot be")
@@ -286,14 +292,16 @@ def _print_summary(result: Any, *, workspace: Path, annotations: Mapping[str, Pa
         print("  # the tensors can vouch for their digests -- so this builds another")
         print("  # workspace (a build never replaces one):")
         print("  python scripts/build_knowledge_graph.py --workspace <new workspace> \\")
-        print(f"      --phenotype-hpoa-path {annotations['phenotype_hpoa']} \\")
-        print(f"      --genes-to-phenotype-path {annotations['genes_to_phenotype']} \\")
+        print(f"      --phenotype-hpoa-path {shell_word(annotations['phenotype_hpoa'])} \\")
+        print(f"      --genes-to-phenotype-path {shell_word(annotations['genes_to_phenotype'])} "
+              "\\")
         print("      --generate-samples \\")
         # **The files this build used, named.** Without them the printed
         # command rebuilt from whatever the roots held next time, which after a
         # new release lands is a different ontology under the same command.
         paths = result.ontology_paths
-        print(f"      --mondo-path {paths['mondo']} --hpo-path {paths['hpo']} \\")
+        print(f"      --mondo-path {shell_word(paths['mondo'])} "
+              f"--hpo-path {shell_word(paths['hpo'])} \\")
         print("      --num-train <n> --num-val <n>")
     print("=" * 60)
 

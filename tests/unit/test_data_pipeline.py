@@ -1537,6 +1537,81 @@ class TestBuildPathOrdering:
                 f"workspaces folder set by {WORKSPACES_ROOT_ENV} here") in configured
         assert "Refused" not in configured and "export" not in configured
 
+    @staticmethod
+    def _printed_commands(out: str) -> list:
+        """Each command the next steps print (a line from ``python`` or
+        ``export``, its continuation lines joined), as a POSIX shell parses it."""
+        import shlex
+
+        commands, lines = [], out.splitlines()
+        for i, line in enumerate(lines):
+            if not line.strip().startswith(("python ", "export ")):
+                continue
+            parts = [line]
+            while parts[-1].rstrip().endswith("\\"):
+                parts[-1] = parts[-1].rstrip()[:-1]
+                i += 1
+                parts.append(lines[i])
+            commands.append(shlex.split(" ".join(parts)))
+        return commands
+
+    def test_the_printed_steps_keep_a_path_with_a_space_one_argument(
+        self, monkeypatch, tmp_dir, wide_kg, capsys
+    ):
+        """B5 (Codex's review of 4b0e5b83, 2026-12-15): the next steps printed
+        each path as it is, so a workspace, an annotation file or the GPU lock's
+        folder whose path has a space split into two arguments when pasted into
+        a shell. Each is now quoted for this platform's shell
+        (`command_text.shell_word`) and parses back to its path, with a space
+        or without."""
+        from src.utils.gpu_lock import WORKSPACES_ROOT_ENV
+
+        build = self._stub_build_stages(monkeypatch, wide_kg)
+        eligible = build_eligible_disease_profiles(wide_kg, 2)
+        allocation = allocate_diseases(eligible, 0.15, seed=42)
+        monkeypatch.delenv(WORKSPACES_ROOT_ENV, raising=False)
+        for folder in ("Workspaces Folder", "workspaces"):
+            external = tmp_dir / folder / "source files"
+            external.mkdir(parents=True)
+            self._satisfy_input_validation(external)
+            workspace = tmp_dir / folder / "ws one"
+            build.build_knowledge_graph(
+                external_dir=external, workspace=workspace, generate_samples=True,
+                num_train=max(30, len(allocation.train)),
+                num_val=max(10, len(allocation.val)),
+                val_disease_fraction=0.15, sample_seed=42,
+            )
+            commands = self._printed_commands(capsys.readouterr().out)
+            [export] = [words for words in commands if words[0] == "export"]
+            assert export == ["export", f"{WORKSPACES_ROOT_ENV}={workspace.resolve().parent}"]
+            stages = [words for words in commands if "scripts/train_model.py" in words]
+            assert [words[words.index("--stage") + 1] for words in stages] == ["base", "finetune"]
+            for words in stages:
+                assert words[words.index("--data-dir") + 1] == str(workspace), words
+            build.build_knowledge_graph(
+                external_dir=external, workspace=tmp_dir / folder / "export only",
+                generate_samples=False)
+            [again] = [words for words in self._printed_commands(capsys.readouterr().out)
+                       if "scripts/build_knowledge_graph.py" in words]
+            assert again[again.index("--phenotype-hpoa-path") + 1] == \
+                str(external / "phenotype.hpoa")
+            assert again[again.index("--genes-to-phenotype-path") + 1] == \
+                str(external / "genes_to_phenotype.txt")
+
+    def test_a_printed_word_is_quoted_for_its_platforms_shell(self):
+        """B5: POSIX quoting where the command is for a POSIX shell, the C
+        runtime's double quotes (cmd, PowerShell) where it is for Windows; a
+        word that needs neither is printed as it is."""
+        from src.utils.command_text import shell_command, shell_word
+
+        assert shell_word("/srv/ws", windows=False) == shell_word("/srv/ws", windows=True) \
+            == "/srv/ws"
+        assert shell_word("/srv/My Workspaces/ws", windows=False) == \
+            "'/srv/My Workspaces/ws'"
+        assert shell_word(r"C:\Users\My Name\ws", windows=True) == r'"C:\Users\My Name\ws"'
+        assert shell_command(["python", "x.py", "--data-dir", r"C:\a b"], windows=True) == \
+            r'python x.py --data-dir "C:\a b"'
+
     def test_a_sufficient_build_writes_a_manifest_bound_to_the_graph_it_wrote(
         self, monkeypatch, tmp_dir, wide_kg
     ):
