@@ -1225,6 +1225,31 @@ def test_f9_a_folder_mounted_whole_where_a_cohort_keeps_its_source_copy_is_seen(
     assert (made["R"] / "sources" / f"{plan.source_sha256}.json").is_file()
 
 
+def test_f9_a_folder_mounted_whole_at_the_registry_s_versions_takes_no_test_results(
+        tmp_path, monkeypatch):
+    """F9 at an import's test results: the staging ``R/.incoming/<job>`` was compared,
+    and the commit then renames a version into ``R/versions``, where a transfer folder
+    mounted whole was not seen before anything of the import was published.
+    ``versions/`` is compared with the staging, before it is made; apart, the staging
+    is made and removed."""
+    from src.config import server_settings
+    from src.evaluation import package_results
+    from src.evaluation.cohort_registry import RegistryRefused
+
+    made = _folders(tmp_path, monkeypatch, **APART)
+    monkeypatch.setattr(server_settings, "os", _SecondPath({made["R"] / "versions": made["T"]}))
+    before = _digest(tmp_path)
+    with pytest.raises(RegistryRefused, match=r"^The test results' versions .+ is, by another "
+                       r"path, the transfer folder .+ Nothing was written\.$"):
+        with package_results.owned_staging(made["R"], "package_import-1"):
+            pass
+    assert _digest(tmp_path) == before
+    monkeypatch.setattr(server_settings, "os", os)
+    with package_results.owned_staging(made["R"], "package_import-1") as staging:
+        assert staging.is_dir()
+    assert not staging.exists()
+
+
 def test_f9_a_folder_mounted_whole_where_the_source_store_writes_is_seen(tmp_path,
                                                                          monkeypatch):
     """F9 at the source store: checked at its root only, a transfer folder mounted

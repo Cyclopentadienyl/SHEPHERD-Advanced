@@ -738,6 +738,11 @@ def owned_staging(registry: Path, job_id: str) -> Iterator[Path]:
 
     try:
         job_write_apart(KEY_REGISTRY, incoming, what="The test results' staging")
+        # *Fix round 2 of the write rule, F9 (2026-12-16):* and ``versions/``, where
+        # the commit renames a new version and adds a run to one here, before the
+        # staging is made: a folder mounted whole there is seen before anything of
+        # the import is published, not only when a run's report store is made.
+        job_write_apart(KEY_REGISTRY, root / VERSIONS_DIR, what="The test results' versions")
     except DirectoryRefused as exc:
         raise RegistryRefused(f"{exc} Nothing was written.") from None
     try:
