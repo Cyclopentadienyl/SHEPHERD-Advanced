@@ -595,8 +595,19 @@ def main():
     # written, and keeps it until training ends (src/utils/gpu_lock.py).
     gpu_lock = None
     if args.train_model:
+        from src.config.deployment_settings import KEY_WORKSPACES_ROOT
+        from src.config.server_settings import DirectoryRefused, write_apart
         from src.utils.gpu_lock import GpuLockMisconfigured, take_gpu_lock
 
+        # **The write rule before the lock** (fix round 1 of the write rule, F2):
+        # the demo's workspace is checked as its publish checks it
+        # (`write_and_publish`), before the lock file is made, so a demo refused
+        # there leaves no lock file either.
+        try:
+            write_apart(KEY_WORKSPACES_ROOT, output_dir, what="The workspace")
+        except DirectoryRefused as exc:
+            logger.error("setup_demo: refused: %s Nothing was written.", exc)
+            return 1
         try:
             gpu_lock = take_gpu_lock("training", "setup_demo.py --train-model", log=logger)
         except (OSError, GpuLockMisconfigured) as exc:  # GpuLockBusy is an OSError

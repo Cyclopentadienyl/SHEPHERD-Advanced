@@ -547,11 +547,17 @@ class AppState:
         if not _on_cuda(device):
             return
         from src.api.services.training_manager import training_manager
-        from src.config.server_settings import ENV_WORKSPACES_ROOT
+        from src.config.server_settings import (
+            DATA_LOCATIONS,
+            ENV_WORKSPACES_ROOT,
+            FIELD_NAMES,
+            SAVED_VARIABLES,
+        )
         from src.utils.gpu_lock import (
             SERVING_COMMAND,
             SERVING_JOB_TYPE,
             GpuLockBusy,
+            GpuLockKeptApart,
             GpuLockMisconfigured,
             GpuLockNotConfigured,
             take_gpu_lock,
@@ -566,6 +572,16 @@ class AppState:
                 lock = take_gpu_lock(SERVING_JOB_TYPE, SERVING_COMMAND, log=logger)
             except GpuLockNotConfigured as exc:
                 raise ServingRefused(f"CUDA inference is refused: {exc}") from exc
+            except GpuLockKeptApart as exc:
+                # The write rule (2026-12-16, D2): which two folders overlap, in
+                # words that name no path (the record of a refusal keeps them).
+                logger.error("CUDA inference is refused: %s", exc)
+                raise ServingRefused(
+                    "CUDA inference is refused: the GPU lock is not taken in the workspaces "
+                    f"folder while it overlaps {FIELD_NAMES[exc.other]} set, and nothing runs "
+                    "on the GPU without excluding the others. Correct one of the two in "
+                    f"{DATA_LOCATIONS}. Ref: {ENV_WORKSPACES_ROOT}, "
+                    f"{SAVED_VARIABLES[exc.other]}") from exc
             except GpuLockMisconfigured as exc:
                 logger.error("CUDA inference is refused: %s", exc)
                 raise ServingRefused(

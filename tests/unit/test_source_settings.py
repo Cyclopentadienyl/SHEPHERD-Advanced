@@ -1126,7 +1126,7 @@ def _data_job(manager, monkeypatch, tmp_path):
                       "scripts/deployment_settings.py", "cancelled", resource=tm.DATA)
     monkeypatch.setitem(tm.JOB_TYPES, "probe", kind)
     started = manager.start_data_job("probe", job_id=manager.new_job_id("probe"), args=["show"],
-                                     inputs={}, owned_paths=[])
+                                     inputs={}, owned_paths=[], folders={})
     assert started["success"], started
     return started
 

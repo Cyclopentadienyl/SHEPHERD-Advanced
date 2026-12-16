@@ -990,15 +990,16 @@ def test_the_folders_a_command_uses_are_kept_apart_as_settings_keep_them(tmp_pat
         root.resolve(), sources.resolve(), registry.resolve())
     assert _tree(tmp_path) == before
 
-    # A job the service started (--progress-file) reads no setting: the service
-    # kept its folders apart when it started it. The folders it is given are
-    # still kept apart from each other.
+    # A job the runner started (its record and its parent prove it, D3) reads no
+    # setting: the service kept its folders apart when it started it. The folders
+    # it is given are still kept apart from each other. A --progress-file given by
+    # hand proves nothing (BACKLOG 107; test_write_rule.py).
+    progress = ["--progress-file", _runner_child(monkeypatch)]
     read = []
     for key, reader in list(server_settings._READERS.items()):
         monkeypatch.setitem(server_settings._READERS, key,
                             lambda environ=None, key=key, reader=reader:
                             read.append(key) or reader(environ))
-    progress = ["--progress-file", str(tmp_path / "job.progress.json")]
     assert acquire(sources, progress_file=Path(progress[1]))[0] == sources.resolve()
     assert export("--transfer-dir", str(transfer), "--workspace-dir", str(root / "ws1"),
                   *progress).transfer_dir == transfer.resolve()
@@ -1057,6 +1058,26 @@ def _import_request(package: Path, *extra):
     return import_package._request(import_package._parser().parse_args(
         ["--package-dir", str(package), "--manifest-sha256", "a" * 64, "--name", "second",
          "--job-id", "package_import-1", *extra]))
+
+
+def _runner_child(monkeypatch) -> str:
+    """**This process as a data job's child the runner started** (the owner's
+    decision D3, 2026-12-16; `job_progress.started_by_runner`): the runner's pid,
+    this process's parent, in OWNER_ENV, and its open record, owned by that pid,
+    beside the progress file returned, as the runner writes it before the child
+    starts. A ``--progress-file`` alone proves nothing (BACKLOG 107)."""
+    from src.utils import job_progress
+
+    records = job_progress.job_records_directory()
+    job_id = "sources-20261216-000000-abcdef"
+    records.mkdir(parents=True, exist_ok=True)
+    job_progress.record_path(records, job_id).write_text(json.dumps({
+        "format": job_progress.RECORD_FORMAT, "job_id": job_id, "kind": "sources",
+        "resource": "data", "status": "starting", "owner_pid": os.getppid(),
+        "owner_identity": None, "pid": None, "started": "2026-12-16T00:00:00Z", "ended": None,
+        "exit_code": None, "error_message": None, "inputs": {}, "owned_paths": []}))
+    monkeypatch.setenv(job_progress.OWNER_ENV, str(os.getppid()))
+    return str(job_progress.progress_file(records, job_id))
 
 
 def _apart_words(newer: str, newer_at: Path, newer_from: str, relation: str, older: str,
@@ -1166,10 +1187,12 @@ def test_a_commands_folder_is_kept_apart_from_a_newer_one_in_effect_too(tmp_path
 
 def test_a_job_the_service_started_keeps_its_folders_when_the_settings_change(tmp_path,
                                                                              monkeypatch):
-    """A job the service started (``--progress-file``) keeps the folders the
-    service resolved and kept apart when it started it, and reads no setting,
-    the reverse pairs of Codex's recheck of 116ce00c included: settings changed
-    since, which refuse the same command run by hand, do not change its choice."""
+    """A job the runner started (its record and its parent prove it: D3,
+    2026-12-16) keeps the folders the service resolved and kept apart when it
+    started it, and reads no setting, the reverse pairs of Codex's recheck of
+    116ce00c included: settings changed since, which refuse the same command run
+    by hand, do not change its choice. By hand, with ``--progress-file`` or not,
+    the same commands are refused (BACKLOG 107)."""
     import acquire_sources
     import export_package
     import import_package
@@ -1200,12 +1223,14 @@ def test_a_job_the_service_started_keeps_its_folders_when_the_settings_change(tm
     for refused, run in by_hand:
         with pytest.raises(refused, match=r"kept apart"):
             run()
+        with pytest.raises(refused, match=r"kept apart"):
+            run("--progress-file", str(tmp_path / "job.progress.json"))
+    progress = ("--progress-file", _runner_child(monkeypatch))
     read = []
     for key, reader in list(server_settings._READERS.items()):
         monkeypatch.setitem(server_settings._READERS, key,
                             lambda environ=None, key=key, reader=reader:
                             read.append(key) or reader(environ))
-    progress = ("--progress-file", str(tmp_path / "job.progress.json"))
     imported, acquired, exported = (run(*progress) for _refused, run in by_hand)
     assert (imported.workspaces_root, imported.sources_dir, imported.registry) == (
         root.resolve(), None, None)
@@ -1437,18 +1462,27 @@ def test_a_folder_set_that_its_own_reader_refuses_is_still_kept_apart(tmp_path, 
             with pytest.raises(import_package.UsageError, match=_apart_words(
                     newer, at, set_, "is", "workspaces folder", at, origin)):
                 _import_request(package, *extra)
-        with pytest.raises(SystemExit, match=(
-                r"is a name, so the workspace is built in the workspaces folder in effect\. The "
-                + _apart_words(newer, at, set_, "is", "workspaces folder", at, "in effect")[5:])):
-            _target("newws")
-    done = _run(BUILD, tmp_path, "--workspace", "newws", "--mondo-path",
-                str(FIXTURE / FILES["mondo"]), "--hpo-path", str(FIXTURE / FILES["hpo"]),
-                "--phenotype-hpoa-path", str(FIXTURE / FILES["phenotype_hpoa"]),
-                "--genes-to-phenotype-path", str(FIXTURE / FILES["genes_to_phenotype"]),
-                *NUMBERS)
-    assert done.returncode == 1, done.output[-3000:]
-    assert f"The transfer folder {t} (set, not in effect) is the workspaces folder {t} " \
-           "(in effect)" in done.stderr, done.stderr[-1500:]
+        # A name is a place in the workspaces folder in effect; where a workspace
+        # may be written is the build's one publish's decision, for a name and a
+        # path alike (the write rule, 2026-12-16; `write_and_publish`).
+        target = _target("newws")
+        assert target == at / "newws"
+        with pytest.raises(server_settings.KeptApart) as raised:
+            server_settings.write_apart("workspaces_root", target, what="The workspace")
+        assert str(raised.value).startswith(
+            f"The workspace {at / 'newws'} would be written in the workspaces folder {at} (in "
+            f"effect), which is the {newer} {at} ({set_}). ")
+    words = (f"The workspace {t / 'newws'} would be written in the workspaces folder {t} (in "
+             f"effect), which is the transfer folder {t} (set, not in effect). ")
+    for named in ("newws", str(t / "newws")):
+        done = _run(BUILD, tmp_path, "--workspace", named, "--mondo-path",
+                    str(FIXTURE / FILES["mondo"]), "--hpo-path", str(FIXTURE / FILES["hpo"]),
+                    "--phenotype-hpoa-path", str(FIXTURE / FILES["phenotype_hpoa"]),
+                    "--genes-to-phenotype-path", str(FIXTURE / FILES["genes_to_phenotype"]),
+                    *NUMBERS)
+        assert done.returncode == 1, done.output[-3000:]
+        assert words in done.stderr, done.stderr[-1500:]
+        assert "A path builds where it names instead" not in done.stderr
     monkeypatch.delenv("SHEPHERD_WORKSPACES_ROOT")
 
     # The registry set for the command to the source files folder applied:

@@ -3011,40 +3011,57 @@ A **workspace** is one directory in the Workspaces folder: its graph export (`kg
   kept as given. Over HTTP an empty `data_dir` is an invalid request on `POST /training/start`
   and `POST /training/finetune` alike (422; the second answered 409 until then); 409 stays for
   a conflict with a job's state.
-- **The folders one command uses are kept apart as Settings keeps them** (2026-12-15; B3, B6):
-  `acquire_sources.py --sources-dir`, `export_package.py --transfer-dir`, `--sources-dir` and
-  `--registry`, and `import_package.py --workspaces-root`, `--sources-dir` and `--registry`,
-  each named or in effect, are checked together before anything is written: the same folder,
-  one inside the other, or a link to it is refused (exit 2), as Settings refuses the source
-  files folder inside the workspaces folder. A job the service starts keeps the folders the
-  service checked when it started it and reads no setting. `import_package.py --registry` is
-  held to the registry's own rule (an existing folder outside the repository) and refused before
-  the import starts. *Until then a folder named by its flag was checked alone, so a source file
-  or a package written into the Workspaces folder was listed there as a workspace with no
-  fingerprint, and an import's `--registry` was only checked to be absolute.*
-  *(2026-12-15, Codex's recheck of `116ce00c`: each pair is checked whichever of its two
-  folders the command uses, so a folder named is also kept apart from a newer one in effect:
-  `import_package.py --workspaces-root` naming the source files or transfer folder in effect,
-  and `acquire_sources.py --sources-dir` or `import_package.py --sources-dir` naming the
-  transfer folder in effect, are refused (exit 2); a folder in effect read for the check adds
-  nothing the command was not asked to add. `export_package.py` also keeps its transfer folder
-  apart from the workspace it exports, `--workspace-dir` or the one listed as
-  `--workspace-name`: the same folder, either inside the other, or a link to it, is refused
-  before anything is written, while a folder beside a workspace named by its path is not taken
-  for a workspaces folder. Until then a pair was checked only when the command's own folder was
-  the newer of the two, and an export's workspace not at all, so a workspace published among
-  the source files, a source file kept in the transfer folder and a package written inside the
-  workspace it carries went through.)*
-  *(2026-12-15, Codex's recheck of `116ce00c`, round 2: a folder named by its flag is also
-  kept apart from the other folder in effect when the command names that one elsewhere, so
-  `import_package.py --workspaces-root S --sources-dir O`, S the source files folder in effect,
-  is refused as it is without `--sources-dir`. The folder set is compared even when its own
-  check refuses it for overlapping another (a variable set for the command, or two folders saved
-  at one path): the refusal names it "set, not in effect". `import_cohort.py`'s registry and the
-  Workspaces folder of `build_knowledge_graph.py --workspace NAME` are kept apart the same way
-  (exit 1, as these two exit for their other folder refusals). The same folder reached by another
-  path that is not a link, a bind mount or a drive mounted twice, is refused too, by the commands
-  and by Settings, the words saying "by another path". Until then each of these went through.)*
+- **Every write into a data folder keeps the folders apart as Settings keeps them** (2026-12-16;
+  Codex's rule, which the owner forwarded for this round and confirms at its review;
+  `docs/CONFIG_AUTHORITY.md`, the note of that date). A new workspace, a run, the GPU lock, an
+  evaluation record or a gene fixture in the Workspaces folder, a cohort version, a report, a usage
+  or note entry in the Results registry, a source file in the Source files folder and a package in
+  the Transfer folder are each refused before anything is written when that place is, holds or lies
+  in a folder Settings keeps it apart from: one in effect, one named by a flag, or one set but not
+  in effect (a variable set at start, or a hand-written settings file); a link to the folder, or
+  another path to it (a bind mount of the folder, a drive mounted twice), counts as the folder. The
+  same settings and the same place give the same answer from every entry: `build_knowledge_graph.py --workspace` by name
+  or by path, `setup_demo.py`, `train_model.py`, `measure_scorer.py`, `record_evaluation.py`,
+  `import_cohort.py`, `acquire_sources.py`, `export_package.py`, `import_package.py`,
+  `derive_task_fixture.py`, the service's jobs and the pages that write. A package is also kept
+  apart from the workspace it exports, and `import_package.py --registry` is held to the registry's
+  own rule (an existing folder outside the repository). A job the service starts keeps the folders
+  the service checked when it started it and reads no setting; a command given `--progress-file` by
+  hand is compared with the settings as without it. *2026-12-16, fix round 1:* a folder
+  bind-mounted whole inside another data folder counts as itself there too; a workspace named by
+  its path is judged by its own directory for its runs, its gene fixture and the evaluation
+  records beside its checkpoints alike; Create suggested folder never makes a folder the Save after
+  it would refuse; and Settings' Apply never makes a GPU lock file where the rule refuses it.
+  *2026-12-16, fix round 2:* a path is judged where it lands (`X/lnk/..` is the parent of the
+  folder `lnk` links to, as Settings reads it); each write is judged at its own place, not only at
+  its folder, so a folder mounted whole at `sources/` of the registry, at a role's folder of the
+  Source files folder, at `.incoming` or at a workspace's `runs/` is seen there, by a command and
+  by a job the service starts; a folder above a run's layout is taken for a workspace only when it
+  holds its `split_manifest.json`; and an export the rule refuses removes no staging an earlier
+  export left.
+- **What a refusal says** (2026-12-16): both places, where each came from ("in effect", "set, not
+  in effect", or the flag), why the two are kept apart, and the fix: name another folder or a place
+  outside it, or correct the folders in Settings › Data locations, with the variables to look at (a
+  variable set at start wins over Settings). Nothing is moved, overwritten or removed. A command
+  exits with the code it uses for its other folder refusals (2 from `acquire_sources.py`,
+  `export_package.py` and `import_package.py`, 1 from the others; the known issue below), a start
+  from the service says "Nothing was started.", and CUDA inference is refused naming the two folders.
+  While the Workspaces folder overlaps a Source files or Transfer folder set, the GPU lock cannot be
+  taken there, so every GPU job and CUDA serving are refused until the folders are corrected.
+- *Known limits (2026-12-16):* a second path to a subfolder of a kept-apart folder (a bind mount of
+  a folder inside the Transfer folder, say) is not seen (BACKLOG 112), so keep one mount per data
+  folder; a report file the operator
+  names (`--output` of the audits, `export_results.py`, `build_index.py`,
+  `measure_scorer.py --split --output`, `measure_scorer.py --outcome`) is not a data-folder write
+  and is not checked; a folder set but refused for another reason (a relative path, a drive not
+  there, a folder inside the repository) protects nothing until it is corrected. The check that
+  the service started a job guards against mistakes and is not a security boundary: a command run
+  by hand with the job owner variable set to its parent's pid and an open job record planted for it
+  skips the comparison. A training refused once it holds the GPU lock leaves the empty lock file in
+  its own Workspaces folder (BACKLOG 103). A folder mounted whole deeper inside a job's folders than
+  the service can name when it starts the job (a stored file's digest folder already there, the
+  test results' versions an import adds) is seen by the command run by hand, not by that job
+  (2026-12-16).
 - *Known issue (2026-12-15):* a command refused because nothing is set and no flag names the
   folder exits with status 2 from `acquire_sources.py`, `export_package.py`,
   `import_package.py` and `export_results.py`, and with status 1 from

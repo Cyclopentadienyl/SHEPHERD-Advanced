@@ -159,11 +159,23 @@ from typing import (
 import yaml
 
 from src.api.services.response_models import UNEXPECTED_IN_LOG
-from src.config import deployment_settings
+from src.config import deployment_settings, server_settings
+from src.config.deployment_settings import KEY_REGISTRY, KEY_TRANSFER_DIR
 from src.config.atomic_json import ensure_directory, write_json_atomic
 from src.config.serving_device import requested_serving_device
 from src.utils.gpu_lock import STOP_INFERENCE, held_by_inference, lock_state
-from src.utils.job_progress import OWNER_ENV, PUBLISHED, progress_file, read_progress
+from src.utils.job_progress import (
+    OPEN_STATUSES,
+    OWNER_ENV,
+    PUBLISHED,
+    RECORD_FORMAT,
+    job_records_directory,
+    progress_file,
+    read_progress,
+)
+from src.utils.job_progress import job_id_kind as _job_id_kind
+from src.utils.job_progress import read_record as _read_record
+from src.utils.job_progress import record_path as _record_path
 from src.utils.logger import TRACEBACK_MARK
 from src.utils.training_device import DEVELOPMENT_DEVICE_REF, NO_USABLE_GPU
 
@@ -186,11 +198,12 @@ _SLOT_WORDS = {GPU: "the GPU slot", DATA: "the data slot"}
 #: still runs until its process has ended.
 BUSY_STATUSES = ("running", "stopping")
 
-#: A data job's record format (`open_records`), compared exactly.
-RECORD_FORMAT = "shepherd-job-record/1"
-#: The record statuses a service that died can leave: the job was submitted
-#: (written before its process was started), running, or being stopped.
-OPEN_STATUSES = ("starting", *BUSY_STATUSES)
+# A data job's record format (`RECORD_FORMAT`, `open_records`) and the statuses
+# a service that died can leave (`OPEN_STATUSES`: ``starting`` and the busy
+# ones) are `src.utils.job_progress`'s, with the record's one reader
+# (`_read_record`) and its directory (`job_records_directory`): a data job's
+# child reads its record too (`job_progress.started_by_runner`), and `src.utils`
+# may not import this module.
 #: The newest records kept per job type (§4.2): enough for a restart, never a history.
 RECORDS_KEPT = 50
 #: A record's mode, and its directory's: they name server paths.
@@ -212,8 +225,6 @@ SETTINGS_APPLIED_MEANWHILE = ("Settings were applied while this job was being pr
                               "what it read is no longer in use. Start it again. "
                               "Nothing was started.")
 READING_ATTEMPTS = 3
-#: A job id: ``<type>-<YYYYmmdd>-<HHMMSS>-<6 hex>`` (`new_job_id`).
-_JOB_ID = re.compile(r"(?P<kind>[a-z][a-z0-9_]*)-\d{8}-\d{6}-[0-9a-f]{6}")
 #: What a data job's status says when its service stopped while it ran.
 INTERRUPTED = "Interrupted when the service stopped."
 INTERRUPTED_AFTER_PUBLISH = ("Interrupted when the service stopped, after its result was "
@@ -461,6 +472,10 @@ JOB_TYPES: Dict[str, JobType] = {
     "package_import": JobType("package_import", "A package import", "No package import is running",
                               "scripts/import_package.py", "cancelled", resource=DATA),
 }
+#: **The data location a data job's staging is written for**, by kind, for the
+#: kinds whose ended jobs' staging `TrainingManager.remove_leftovers` sweeps: the
+#: write rule judges each removal by it (fix round 1, F5).
+LEFTOVER_KEYS: Dict[str, str] = {"package_export": KEY_TRANSFER_DIR}
 
 #: A line a job's own program prints, which ends a traceback the interpreter
 #: printed, after its exception line (a message on more lines, a note;
@@ -573,77 +588,12 @@ def _new_job_id(kind: str) -> str:
     return f"{kind}-{datetime.now(timezone.utc):%Y%m%d-%H%M%S}-{secrets.token_hex(3)}"
 
 
-def _job_id_kind(job_id: Any) -> Optional[str]:
-    """The job type a well-formed job id names, or None: an id that is not
-    one is never joined to a path."""
-    if not isinstance(job_id, str):
-        return None
-    match = _JOB_ID.fullmatch(job_id)
-    return match.group("kind") if match else None
-
-
 def _utc(moment: Optional[datetime]) -> Optional[str]:
     """A time as a record and a data job's status give it (``…Z``); a naive
     time is this host's local time, as `datetime.now()` gives it."""
     if moment is None:
         return None
     return moment.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-
-
-def job_records_directory(environ: Optional[Mapping[str, str]] = None) -> Optional[Path]:
-    """**Where this service keeps its data jobs' records**:
-    ``<state directory>/jobs/<instance key>``, the state directory and the
-    key of one configuration as the launcher names them
-    (`launch_instance.state_directory`, `instance_key` of the repository root
-    and the saved settings file), so an A/B slot with its own settings file
-    keeps its own records. None when there is no state directory (no HOME):
-    the service then keeps no records, and a restart has none to recover."""
-    from src.config.deployment_settings import settings_location
-    from src.utils.launch_instance import instance_key, state_directory
-
-    state = state_directory(environ)
-    if state is None:
-        return None
-    return state / "jobs" / instance_key(PROJECT_ROOT, settings_location(environ).path)
-
-
-def _record_path(directory: Path, job_id: str) -> Path:
-    return Path(directory) / f"{job_id}.json"
-
-
-def _read_record(path: Path) -> Optional[Dict[str, Any]]:
-    """The job record at `path`, or None when it is absent or is not one (not
-    JSON, another format, a job id that is not well formed or not its file's
-    name, or not plain data): such a file says nothing about a job. Never a
-    provenance input.
-
-    **What it holds is plain data** (`checkpoint_paths.plain_data`, the one
-    rule for a value read from a file that an answer carries; review fix
-    DS-R1, 2026-12-01): `job_status` and `last_job` carry its error message
-    and inputs to every page that shows the job, and JSON's escapes let a file
-    hold a lone surrogate (``"\\ud800"``), which no answer can encode. One in
-    a build's error message or its workspace name made Workspaces' build view
-    fail at every drawing after a restart. This service never writes one
-    (`write_json_atomic` refuses it), so such a record was not written by it."""
-    from src.utils.checkpoint_paths import plain_data_problem
-
-    try:
-        record = json.loads(Path(path).read_bytes().decode("utf-8"))
-    except (OSError, ValueError, RecursionError):
-        return None
-    # The rule first and alone (review fix R12S-R3-N2, 2026-12-01), as every
-    # reader of a file an answer carries applies it.
-    if plain_data_problem(record) is not None:
-        return None
-    if not isinstance(record, dict) or record.get("format") != RECORD_FORMAT:
-        return None
-    job_id = record.get("job_id")
-    if _job_id_kind(job_id) is None or Path(path).name != f"{job_id}.json":
-        return None
-    if not isinstance(record.get("inputs"), dict) or not isinstance(record.get("owned_paths"),
-                                                                     list):
-        return None
-    return record
 
 
 def _write_record(path: Path, record: Mapping[str, Any]) -> None:
@@ -861,7 +811,9 @@ class TestRunInputs:
                 line's refusal of `--training-evidence`, said before a process
                 is started), a digest that is not a full SHA-256, a path that
                 is not absolute, or a registry or label the registry's rules
-                refuse.
+                refuse; or the report, or with `record` the evaluation record,
+                would be written where Settings would not allow its folder (the
+                write rule, `server_settings.KeptApart`).
         """
         from src.evaluation import cohort_registry, protocols
 
@@ -886,7 +838,16 @@ class TestRunInputs:
                                  "server's lists give it.")
         root = cohort_registry.validate_registry(self.registry)
         label = cohort_registry.validate_label(self.version_label)
-        return root / cohort_registry.VERSIONS_DIR / label / cohort_registry.REPORTS_DIR
+        reports = root / cohort_registry.VERSIONS_DIR / label / cohort_registry.REPORTS_DIR
+        # The write rule (2026-12-16), before a process is started: the report in
+        # the registry, and with `record` the evaluation record beside the
+        # checkpoint, only where Settings would allow their folders (BACKLOG 109).
+        server_settings.write_apart(KEY_REGISTRY, reports, what="The test report")
+        if self.record:
+            from src.utils.checkpoint_paths import run_file_apart
+
+            run_file_apart(self.checkpoint, what="The evaluation record beside the checkpoint")
+        return reports
 
     def summary(self) -> Dict[str, Any]:
         """The inputs as a status shows them."""
@@ -2539,7 +2500,10 @@ class TrainingManager:
 
     def start_data_job(self, kind: str, *, job_id: str, args: Sequence[str],
                        inputs: Mapping[str, Any],
-                       owned_paths: Sequence[Path]) -> Dict[str, Any]:
+                       owned_paths: Sequence[Path],
+                       folders: Mapping[str, Path],
+                       workspace: Path | None = None,
+                       writes: Sequence[tuple[str, Path, str]] = ()) -> Dict[str, Any]:
         """**Start a data job** (a source download batch, a workspace build):
         the script its `JOB_TYPES` row names, with `args`, and the runner's own
         ``--job-id <job_id> --progress-file <file>`` appended, in the data
@@ -2556,11 +2520,31 @@ class TrainingManager:
         (`_owned_path_problem`: its name carries the job id, in an
         `INCOMING` directory or directly in that recorded root).
 
+        **The job's folders are kept apart here, once** (the write rule,
+        2026-12-16): `folders` holds the data folders the job's arguments pass,
+        by data location key, as the caller read them in its one reading, and
+        `workspace` the one workspace an export reads. They are compared with
+        each other and with every folder set, in effect or set and not in
+        effect (`server_settings.command_folders_apart`, ``in_effect`` True),
+        before the record is written and the child started; a write inside one
+        of them is the folder's own decision (the anchor rule). *(Fix round 2 of
+        the write rule, F9:)* so are the places the job writes below them, in
+        the same comparison (`command_folders_apart`'s ``writes``): each owned
+        path, for the folder of `folders` it lies in, and `writes`, the places
+        the caller knows its child writes (``(key, place, words)``: a run's
+        place in the workspace an import adds to, a role's folder); a folder
+        mounted whole at one of them is seen there, which the folders alone
+        never show. So the child,
+        which the runner proves it started (`job_progress.started_by_runner`),
+        keeps the places it was given and reads no setting, and a Settings
+        change since does not change its choice.
+
         **Refused, nothing started and nothing removed**, when: `kind` is not
         a data job type; `job_id` is not this kind's or was used before;
         `args` already carry the runner's own flags; `inputs` are not plain
-        data; an owned path breaks the rule; the slots are closed; or the data
-        slot is busy (named by the running job's noun). The GPU lock is never
+        data; an owned path breaks the rule; its folders overlap a folder they
+        are kept apart from; the slots are closed; or the data slot is busy
+        (named by the running job's noun). The GPU lock is never
         read: a data job needs no CUDA and no workspaces root of the runner's.
         **A refusal's status is job `job_id`'s own**, as `job_status` reads
         it: ``idle`` for a job that never started, never the status of
@@ -2610,6 +2594,19 @@ class TrainingManager:
             problem = _owned_path_problem(path, job_id, plain)
             if problem:
                 return refused(f"The job may not own that path: {problem}.")
+        staged = [(key, Path(path), "The job's staging") for path in owned
+                  if isinstance(path, Path)
+                  for key, folder in folders.items()
+                  if folder is not None and Path(folder) in path.parents]
+        try:
+            server_settings.command_folders_apart(
+                folders, flags={},
+                workspace=(workspace, server_settings.IN_EFFECT) if workspace else None,
+                writes=[*staged, *writes])
+        except server_settings.DirectoryRefused as exc:
+            # The command's words start lowercase ("the transfer folder ..."); a
+            # service answer is a sentence of its own.
+            return refused(f"{str(exc)[:1].upper()}{str(exc)[1:]}")
 
         with self._lock:
             error = self._data_start_locked(kind_row, job_id, args, plain, owned)
@@ -2893,12 +2890,23 @@ class TrainingManager:
         a path the rule does not admit is left, and said. Without records,
         nothing is known and 0 is returned.
 
+        **A removal keeps the write rule** (fix round 1 of the write rule, F5;
+        `server_settings.write_apart`): each leftover is removed only where
+        Settings would allow the folder its kind stages in (`LEFTOVER_KEYS`: a
+        package's, the transfer folder); one in a place the rule refuses is left,
+        and said. *(Fix round 2, F11:)* an export's start makes the rule's
+        comparison of all its folders before it calls this
+        (`packages._export_kept_apart`), so a start the rule refuses, for
+        whichever folder, has removed nothing.
+
         Raises:
-            ValueError: `kind` is not a data job type.
+            ValueError: `kind` is not a data job type whose staging is swept.
         """
         kind_row = JOB_TYPES.get(kind)
-        if kind_row is None or kind_row.resource != DATA:
-            raise ValueError(f"{kind!r} is not a data job type of this runner.")
+        key = LEFTOVER_KEYS.get(kind)
+        if kind_row is None or kind_row.resource != DATA or key is None:
+            raise ValueError(f"{kind!r} is not a data job type of this runner whose "
+                             "staging is swept.")
         with self._lock:
             records = self._records
         if records is None:
@@ -2907,8 +2915,17 @@ class TrainingManager:
         for record in self._records_of(records, kind):
             if record.get("status") in OPEN_STATUSES:
                 continue
-            there = [path for path in record.get("owned_paths") or []
-                     if isinstance(path, str) and os.path.lexists(path)]
+            there = []
+            for path in record.get("owned_paths") or []:
+                if not (isinstance(path, str) and os.path.lexists(path)):
+                    continue
+                try:
+                    server_settings.write_apart(key, path, what="An ended job's staging")
+                except server_settings.DirectoryRefused as exc:
+                    logger.warning("Job %s: an owned path is not removed: %s",
+                                   record["job_id"], exc)
+                    continue
+                there.append(path)
             if not there:
                 continue
             _remove_owned(there, record["job_id"], record.get("inputs") or {})

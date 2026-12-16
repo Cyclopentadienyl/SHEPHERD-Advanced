@@ -263,12 +263,21 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             print(f"acquire_sources: {exc}. Nothing was done.", file=sys.stderr)
             return EXIT_USAGE
 
+        from src.config.server_settings import DirectoryRefused
         from src.kg.acquire import acquire
         from src.ontology.download import DestinationPolicy
 
         print(f"Getting {len(items)} source file(s) into {root} (job {job_id}).", flush=True)
-        results = acquire(root, items, job_id=job_id,
-                          policy=DestinationPolicy(allowed_hosts=allowed), progress=progress)
+        try:
+            results = acquire(root, items, job_id=job_id,
+                              policy=DestinationPolicy(allowed_hosts=allowed), progress=progress)
+        except DirectoryRefused as exc:
+            # The write rule at the places the batch writes, its staging and each
+            # role's folder (fix round 2 of the write rule, F9, 2026-12-16): refused
+            # before anything is made, in the rule's words, exit 2 as the folder's.
+            print(f"acquire_sources: {str(exc).rstrip().rstrip('.')}. Nothing was done.",
+                  file=sys.stderr)
+            return EXIT_USAGE
         # The batch is over: nothing more can be published, so a cancel from
         # here on changes nothing (the runner reads this exit as it is).
         signal.signal(signal.SIGINT, signal.SIG_IGN)
@@ -317,20 +326,26 @@ def _kept_apart(root: Path, args: argparse.Namespace) -> None:
     ``--sources-dir`` naming the workspaces folder no longer lists its files
     as a workspace, and (Codex's recheck of 116ce00c, 2026-12-15) from the
     transfer folder in effect, so ``--sources-dir`` naming it keeps no file
-    among the packages. A job the service started (``--progress-file``) reads
-    no setting: the service kept its folder apart when it started it.
+    among the packages. A job the runner started reads no setting: the service
+    kept its folder apart when it started it (`start_data_job`). **Only the
+    runner's proof counts** (`job_progress.started_by_runner`: its pid is this
+    process's parent, beside an open record it owns; the owner's decision D3,
+    2026-12-16): a ``--progress-file`` given by hand proves nothing and is
+    compared in effect, exit 2 as without it (BACKLOG 107).
 
     Raises:
         UsageError: it overlaps one of them; nothing was done.
     """
     from src.config.deployment_settings import KEY_SOURCES_DIR
     from src.config.server_settings import DirectoryRefused, command_folders_apart
+    from src.utils.job_progress import started_by_runner
 
+    progress_file = getattr(args, "progress_file", None)
     try:
         command_folders_apart(
             {KEY_SOURCES_DIR: root},
             flags={KEY_SOURCES_DIR: "--sources-dir"} if args.sources_dir is not None else {},
-            in_effect=getattr(args, "progress_file", None) is None)
+            in_effect=not (progress_file is not None and started_by_runner(progress_file)))
     except DirectoryRefused as exc:
         raise UsageError(str(exc).rstrip().rstrip(".")) from None
 

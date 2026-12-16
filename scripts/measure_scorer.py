@@ -2032,6 +2032,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     _check_outcome_target(args.outcome)
     _check_generated_targets(args.output)
     registry = _refuse_another_registry(args)
+    _refuse_a_record_kept_apart(args)
     # **One managed GPU job at a time** (M5): the deployment's GPU lock, taken
     # before the device is resolved or anything is read, and held until this
     # returns; the kernel releases it however the process ends. A busy lock is
@@ -2080,7 +2081,11 @@ def _refuse_another_registry(args: argparse.Namespace) -> Optional[Path]:
     root, never through `--registry` resolved again: a link named there and
     retargeted after this check, while the lock is taken or the device comes up,
     cannot move the measurement, its report or its usage history into another
-    directory."""
+    directory.
+
+    **The report keeps the write rule** (2026-12-16): its place in the registry is
+    refused when the registry overlaps the source files or transfer folder set
+    (BACKLOG 109), before the GPU lock."""
     if args.cohort is None:
         return None
     from src.config.deployment_settings import KEY_REGISTRY
@@ -2098,7 +2103,37 @@ def _refuse_another_registry(args: argparse.Namespace) -> Optional[Path]:
             "run on a cohort version belongs in its usage history, the deployment registry's "
             "(D4, D7), and only a report kept there can be registered. Nothing was read or "
             "written.")
+    # **The write rule** (2026-12-16; BACKLOG 109): the report is written in the
+    # registry only where Settings would allow it, refused here, before the GPU
+    # lock and the scoring, not after them (the report store's own check).
+    from src.config.server_settings import DirectoryRefused, write_apart
+    from src.evaluation.cohort_registry import VERSIONS_DIR
+
+    try:
+        write_apart(KEY_REGISTRY, root / VERSIONS_DIR / args.cohort, what="--cohort's report")
+    except DirectoryRefused as exc:
+        raise ValueError(f"{exc} Nothing was read or written.") from None
     return root
+
+
+def _refuse_a_record_kept_apart(args: argparse.Namespace) -> None:
+    """**`--record` keeps the write rule before the run** (2026-12-16): the ledger
+    beside the checkpoint is written only where Settings would allow the workspaces
+    folder (a checkpoint inside a package in the transfer folder, or in a workspaces
+    folder that is the transfer folder, is not), refused before the GPU lock and the
+    scoring; the registration's own check would refuse it only after the report is
+    kept. The one check the registration makes (`checkpoint_paths.run_file_apart`:
+    the workspace whose run holds the checkpoint too). A ValueError, exit 1."""
+    if not args.record:
+        return
+    from src.config.server_settings import DirectoryRefused
+    from src.utils.checkpoint_paths import run_file_apart
+
+    try:
+        run_file_apart(Path(args.checkpoint),
+                       what="The evaluation record beside the checkpoint")
+    except DirectoryRefused as exc:
+        raise ValueError(f"{exc} Nothing was read or written.") from None
 
 
 def _run(args: argparse.Namespace, *, registry: Optional[Path]) -> int:

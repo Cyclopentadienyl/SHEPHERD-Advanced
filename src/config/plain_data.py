@@ -149,7 +149,7 @@ def plain_data(value: Any, name: str = "", *, depth: Optional[int] = None,
     each row of the results service (`src.api.services.results`) and, since
     review fix DS-R1 (2026-12-01), a stored source file's receipt
     (`src.kg.source_store.read_receipt`) and a data job's record and progress
-    file (`training_manager._read_record`, `job_progress.read_progress`);
+    file (`job_progress.read_record`, `job_progress.read_progress`);
     since the review of that fix (R12S-1, R12S-2, 2026-12-01), a workspace's
     dataset record (`src.kg.provenance.validate_record`, which its writer
     applies too) and the saved settings file

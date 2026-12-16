@@ -718,7 +718,9 @@ def owned_staging(registry: Path, job_id: str) -> Iterator[Path]:
     Raises:
         ValueError: `job_id` is not a plain name.
         RegistryRefused: the registry, or its ``.incoming``, is refused (a link,
-            or something that is not a folder: a file, a link leading nowhere).
+            or something that is not a folder: a file, a link leading nowhere),
+            or overlaps a folder the registry is kept apart from (the write
+            rule).
         FileExistsError: the staging is there already (only then); it is not
             touched.
     """
@@ -727,6 +729,22 @@ def owned_staging(registry: Path, job_id: str) -> Iterator[Path]:
         raise ValueError(f"the job id is not a plain name: {problem}")
     root = validate_registry(registry)
     incoming = root / INCOMING
+    # The write rule (2026-12-16; `job_progress.job_write_apart`), before the
+    # staging is made: a registry that overlaps the source files or transfer
+    # folder set takes no test results.
+    from src.config.deployment_settings import KEY_REGISTRY
+    from src.config.server_settings import DirectoryRefused
+    from src.utils.job_progress import job_write_apart
+
+    try:
+        job_write_apart(KEY_REGISTRY, incoming, what="The test results' staging")
+        # *Fix round 2 of the write rule, F9 (2026-12-16):* and ``versions/``, where
+        # the commit renames a new version and adds a run to one here, before the
+        # staging is made: a folder mounted whole there is seen before anything of
+        # the import is published, not only when a run's report store is made.
+        job_write_apart(KEY_REGISTRY, root / VERSIONS_DIR, what="The test results' versions")
+    except DirectoryRefused as exc:
+        raise RegistryRefused(f"{exc} Nothing was written.") from None
     try:
         incoming.mkdir(exist_ok=True)
     except FileExistsError:

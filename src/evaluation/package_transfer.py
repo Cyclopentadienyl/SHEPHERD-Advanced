@@ -164,7 +164,9 @@ from typing import (
     Tuple,
 )
 
+from src.config.deployment_settings import KEY_SOURCES_DIR, KEY_TRANSFER_DIR, KEY_WORKSPACES_ROOT
 from src.config.kg_sources import SOURCE_ROLES
+from src.config.server_settings import DirectoryRefused
 from src.evaluation.workspace_check import verify_workspace
 from src.kg import source_store
 from src.kg.acquire import NOT_RECEIVED, ROLE_WORDS, AcquireItem, acquire
@@ -237,6 +239,7 @@ from src.utils.fingerprint import (
     stat_identity,
     verify_training_record,
 )
+from src.utils.job_progress import job_write_apart
 
 logger = logging.getLogger(__name__)
 
@@ -293,6 +296,7 @@ REFUSAL_REASONS = (
     "run",              # a run fails its checks
     "run_conflict",     # another run of the same name is here
     "results",          # the package's test results fail their own checks
+    "kept_apart",       # the write rule: the place overlaps a folder kept apart from its own
 )
 #: The roles every model records, whatever its stage: the four graph roles and
 #: the split manifest (`check_resume_parent`'s roles, train_model.py).
@@ -1071,9 +1075,13 @@ def export_package(request: ExportRequest, *, progress: Optional[Any]) -> Export
         The package published.
 
     Raises:
-        TransferRefused: what was asked fails a check, or the drive or the
-            copy failed; nothing was published, and the job's staging is
-            removed (unless the drive is gone).
+        TransferRefused: what was asked fails a check (the transfer folder
+            overlapping a folder it is kept apart from among them: the write
+            rule, ``kept_apart``, checked first, at the folder and at the job's
+            staging ``<transfer>/.incoming/<job_id>``, where a folder mounted
+            whole at ``.incoming`` is seen: fix round 2, F9), or the drive or the copy
+            failed; nothing was published, and the job's staging is removed
+            (unless the drive is gone).
         OSError: a failure the table of words does not name, after the same
             cleanup.
         BaseException: a cancel (`KeyboardInterrupt`) or an orphaned job
@@ -1082,6 +1090,9 @@ def export_package(request: ExportRequest, *, progress: Optional[Any]) -> Export
     _check_export_request(request)
     transfer = Path(request.transfer_dir)
     _stage(progress, "checking")
+    _write_apart(KEY_TRANSFER_DIR, transfer, "The package", "checking", _export_refused)
+    _write_apart(KEY_TRANSFER_DIR, transfer / source_store.INCOMING / request.job_id,
+                 "The package's staging", "checking", _export_refused)
     if not _same_device(transfer, request.device):
         raise _export_refused("the drive was removed or replaced.", "drive_gone", "checking")
     final = transfer / request.name
@@ -1342,6 +1353,24 @@ def _import_refused(words: str, reason: str, stage: str) -> TransferRefused:
     return TransferRefused(words, reason=reason, stage=stage)
 
 
+def _write_apart(key: str, place: Path, what: str, stage: str,
+                 refused: Callable[[str, str, str], TransferRefused]) -> None:
+    """**A package job's writes keep the write rule** (2026-12-16;
+    `job_progress.job_write_apart`): `place`, written for the data location
+    `key` (a package in the transfer folder, an imported workspace), only where
+    Settings would allow that folder, before anything is written there. A data
+    job the runner started had its folders kept apart when it was started, and is
+    not checked again.
+
+    Raises:
+        TransferRefused: ``kept_apart``, in the write rule's words, whole (never
+            cut: they name both folders and the fix)."""
+    try:
+        job_write_apart(key, place, what=what)
+    except DirectoryRefused as exc:
+        raise refused(" ".join(str(exc).split()), "kept_apart", stage) from None
+
+
 def _read_package(request: ImportRequest) -> Tuple[Path, Manifest]:
     """Stage ``reading``: the drive bound, the package folder not a link, its
     record read and scanned whole, and the record's digest the preview's."""
@@ -1501,6 +1530,41 @@ def _run_prefix(run: RunEntry) -> str:
     return f"{RUNS_DIRNAME}/{run.layout}/{run.name}/"
 
 
+def _sources_apart(request: ImportRequest, roles: Sequence[str]) -> None:
+    """**The write rule at the source places an import writes** (fix round 2 of the
+    write rule, F9; probe 3, F13; `_write_apart`): the acquisition's staging and the
+    folder of each role in `roles`, the roles the store does not keep yet. Reads
+    the settings and the paths' links only.
+
+    Raises:
+        TransferRefused: reason ``kept_apart``, stage ``checking``."""
+    if not roles:
+        return
+    root = Path(str(request.sources_dir))
+    _write_apart(KEY_SOURCES_DIR, root / source_store.INCOMING / request.job_id,
+                 "The source files' staging", "checking", _import_refused)
+    for role in roles:
+        _write_apart(KEY_SOURCES_DIR, root / role, f"The {role} files' folder",
+                     "checking", _import_refused)
+
+
+def _sources_to_add(manifest: Manifest, request: ImportRequest) -> list[str]:
+    """The roles of the package's source files the store here does not keep yet,
+    in role order, as step 5 finds them; none when the source files folder is not
+    usable here (step 5 then keeps none). Reads the store's listing only: nothing
+    is hashed."""
+    root = Path(request.sources_dir) if request.sources_dir is not None else None
+    if not manifest.sources or root is None or not root.is_absolute() or not root.is_dir():
+        return []
+    roles = []
+    for source in sorted(manifest.sources, key=lambda s: SOURCE_ROLES.index(s.role)):
+        try:
+            source_store.resolve(root, source.role, source.sha256)
+        except SourceRefused:
+            roles.append(source.role)
+    return roles
+
+
 def _import_sources(manifest: Manifest, package: Path, request: ImportRequest,
                     progress: Any) -> List[Tuple[str, str, str, Optional[str]]]:
     """Step 5: the source files the store does not keep yet, through the one
@@ -1513,8 +1577,17 @@ def _import_sources(manifest: Manifest, package: Path, request: ImportRequest,
     (review Q3-R1, 2026-12-02: one batch acquired every later file too, and
     the words called them added before it stopped).
 
+    **The write rule at the places it writes** (fix round 2 of the write rule,
+    F9, 2026-12-16; `_write_apart`): the acquisition's staging and the folder of
+    each role it adds, all before the first file is acquired, so a folder mounted
+    whole at ``<sources>/hpo`` refuses the import with no source added, rather
+    than the acquisition's own check stopping it after the roles before it.
+    `import_package` compares the same places before either workspace step
+    (`_sources_apart`; probe 3, F13); here they are compared again where written.
+
     Raises:
-        TransferRefused: reason ``differs``, naming the source's path."""
+        TransferRefused: reason ``differs``, naming the source's path; reason
+            ``kept_apart``, a place the write rule refuses."""
     out: List[Tuple[str, str, str, Optional[str]]] = []
     if not manifest.sources:
         return out
@@ -1540,6 +1613,7 @@ def _import_sources(manifest: Manifest, package: Path, request: ImportRequest,
         out.append((source.role, source.sha256, "already_kept", None))
         if progress is not None:
             progress.item(source.role, "already_kept", sha256=source.sha256)
+    _sources_apart(request, [item.role for item in items])
     try:
         for item in items:
             (result,) = acquire(root, [item], job_id=request.job_id, policy=None,
@@ -1953,6 +2027,10 @@ def _new_workspace(request: ImportRequest, package: Path, manifest: Manifest,
                                   "replaced.", "name_taken", "workspace") from None
         if exc.reason == "no_space":
             raise _import_refused(_said(exc), "no_space", "workspace") from None
+        if exc.reason == "kept_apart":
+            # The write rule's words whole: they name both folders and the fix.
+            raise _import_refused(" ".join(str(exc).split()), "kept_apart",
+                                  "workspace") from None
         raise
     _item(progress, "workspace", "added")
     if manifest.gene_fixture:
@@ -1989,11 +2067,21 @@ def _reused_workspace(request: ImportRequest, package: Path, manifest: Manifest,
     **A fixture here is the package's only by its three digests** (C.2): one
     that differs, or that cannot be read here, is neither written nor said to
     be here (``none``); a gene or patients-like-me run is then refused by its
-    fixture roles, by name (review P3-R3)."""
+    fixture roles, by name (review P3-R3).
+
+    **The write rule first** (2026-12-16; `_write_apart`): the workspace is
+    written into only where Settings would allow the workspaces folder, checked
+    before it is read. *(Fix round 2, F9:)* then each place it is written at,
+    before the staging is made: the staging ``<ws>/.incoming/<job_id>``, the
+    fixture's folder when one is added, and each added run's place
+    ``<ws>/runs/<layout>/<run>``, so a folder mounted whole at ``<ws>/runs`` is
+    seen there, where the workspace alone was judged and the import left a
+    layout folder in it."""
     root = Path(request.workspaces_root)
     into = str(request.into)
     workspace = root / into
     _stage(progress, "workspace")
+    _write_apart(KEY_WORKSPACES_ROOT, workspace, "The workspace", "workspace", _import_refused)
     info = _lstat(workspace)
     if info is None or stat.S_ISLNK(info.st_mode) or not stat.S_ISDIR(info.st_mode) \
             or workspace.resolve().parent != root.resolve():
@@ -2035,6 +2123,12 @@ def _reused_workspace(request: ImportRequest, package: Path, manifest: Manifest,
                               "there.", "no_space", "workspace")
     incoming = workspace / source_store.INCOMING
     staging = incoming / request.job_id
+    places = [("The import's staging", staging)]
+    if add_fixture:
+        places.append(("The gene fixture", fixture_dir(workspace)))
+    places += [("The run", workspace / RUNS_DIRNAME / run.layout / run.name) for run in adding]
+    for what, place in places:
+        _write_apart(KEY_WORKSPACES_ROOT, place, what, "workspace", _import_refused)
     incoming.mkdir(exist_ok=True)
     staging.mkdir()
     release: Optional[Callable[[], None]] = None
@@ -2208,6 +2302,9 @@ def import_package(request: ImportRequest, *, progress: Optional[Any]) -> Import
     package, manifest = _read_package(request)
     _check_import_record(request, package, manifest)
     _check_members(manifest, package, request.device, progress)
+    # The source places before either workspace step writes (probe 3, F13); step 5
+    # compares the places it then writes again.
+    _sources_apart(request, _sources_to_add(manifest, request))
     into = _new_workspace if request.name is not None else _reused_workspace
     if manifest.results is None:
         return into(request, package, manifest, progress, None)

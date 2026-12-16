@@ -3040,33 +3040,43 @@ export SHEPHERD_INTAKE_DIR=/srv/shepherd/intake
   會把 `--data-dir ""` 當成目前目錄。明確給出的 `.` 照一般路徑處理，含空格的路徑照原樣保留。透過 HTTP，
   空的 `data_dir` 在 `POST /training/start` 與 `POST /training/finetune` 都是無效請求（422；後者之前回
   409）；409 保留給與工作狀態衝突的情況。
-- **同一個命令用到的資料夾，依 Settings 的規則彼此分開**（2026-12-15；B3、B6）：
-  `acquire_sources.py --sources-dir`、`export_package.py --transfer-dir`、`--sources-dir` 與
-  `--registry`，以及 `import_package.py --workspaces-root`、`--sources-dir` 與 `--registry`，不論以參數
-  指定或使用目前生效的設定，都會在寫入任何內容前一起檢查：同一個資料夾、一個在另一個之內，或連結到同一處，
-  一律拒絕（exit 2），與 Settings 拒絕把 source files 資料夾放在 workspaces 資料夾內相同。服務啟動的工作
-  沿用服務啟動時檢查過的資料夾，不另讀設定。`import_package.py --registry` 套用 registry 本身的規則（必須是
-  repository 之外已存在的資料夾），在匯入開始前拒絕。*在此之前以參數指定的資料夾只單獨檢查，寫進
-  Workspaces 資料夾的來源檔或套件會被列成沒有資料指紋的 workspace，匯入的 `--registry` 也只檢查是否為
-  絕對路徑。*
-  *（2026-12-15，Codex 對 `116ce00c` 的複審：每一對規則只要命令用到其中任一個資料夾就會檢查，因此以參數
-  指定的資料夾也要與目前生效、較新的那一個分開：`import_package.py --workspaces-root` 指向目前生效的
-  source files 或 transfer 資料夾，以及 `acquire_sources.py --sources-dir` 或
-  `import_package.py --sources-dir` 指向目前生效的 transfer 資料夾，都會被拒絕（exit 2）；為了檢查而讀取的
-  生效資料夾只用於比對，不會因此加入命令沒有要求的來源檔或測試結果。`export_package.py` 也會讓 transfer
-  資料夾與要匯出的 workspace（`--workspace-dir`，或以 `--workspace-name` 在生效的 workspaces 資料夾中
-  找到的那一個）分開：同一個資料夾、一個在另一個之內，或連結到同一處，都在寫入任何內容前拒絕；以路徑
-  指定的 workspace 旁邊的資料夾不會因此被當成 workspaces 資料夾。在此之前只有命令自己的資料夾是較新的
-  那一個時才會檢查，匯出的 workspace 則完全不檢查，所以 workspace 會被發佈到來源檔之間、來源檔會存進
-  transfer 資料夾、套件會寫進它所攜帶的 workspace 之內。）*
-  *（2026-12-15，Codex 對 `116ce00c` 的第二輪複審：以參數指定的資料夾，在命令把另一邊指定到別處時，
-  也要與另一邊目前生效的資料夾分開，因此 `import_package.py --workspaces-root S --sources-dir O`（S 是
-  目前生效的 source files 資料夾）會和不加 `--sources-dir` 時一樣被拒絕。設定的資料夾即使因為與另一個
-  重疊而被它自己的檢查拒絕（例如只對這個命令設定的變數，或設定檔中兩個資料夾存在同一個路徑），也照樣
-  比對，拒絕訊息稱它為「set, not in effect」。`import_cohort.py` 的 registry 以及
-  `build_knowledge_graph.py --workspace NAME` 所用的 workspaces 資料夾也以同樣方式分開（結束碼 1，
-  與這兩個命令其他資料夾拒絕相同）。以非連結的另一條路徑（bind mount、掛載兩次的磁碟）到達同一個
-  資料夾，命令與 Settings 都會拒絕，訊息會寫「by another path」。在此之前這些情況都會照常寫入。）*
+- **每一筆寫入資料夾的動作，都依 Settings 的規則讓資料夾彼此分開**（2026-12-16；Codex 提出、owner
+  轉交本輪採用並將在本輪審查時確認的規則；見 `docs/CONFIG_AUTHORITY.md` 同日的說明）。寫進 Workspaces
+  資料夾的新 workspace、訓練 run、GPU 鎖、評估紀錄或基因 fixture，寫進 Results registry 的 cohort
+  版本、報告、使用紀錄或備註，寫進 Source files 資料夾的來源檔，以及寫進 Transfer 資料夾的套件，只要
+  寫入位置與 Settings 要求分開的資料夾相同、包含它或位於它之內，都會在寫入任何內容前被拒絕；那個資料夾
+  可以是目前生效的、以參數指定的，或已設定但未生效的（啟動時設定的變數，或手動編輯的設定檔）；連結到
+  該資料夾，或以另一條路徑到達它（該資料夾本身的 bind mount、掛載兩次的磁碟），都視為該資料夾。同樣的
+  設定與同樣的位置，從每個入口得到同樣的結果：`build_knowledge_graph.py --workspace`（名稱或路徑）、
+  `setup_demo.py`、`train_model.py`、`measure_scorer.py`、`record_evaluation.py`、`import_cohort.py`、
+  `acquire_sources.py`、`export_package.py`、`import_package.py`、`derive_task_fixture.py`、服務啟動的
+  工作，以及會寫入的頁面。套件也要與它所匯出的 workspace 分開，`import_package.py --registry` 則套用
+  registry 本身的規則（必須是 repository 之外已存在的資料夾）。服務啟動的工作沿用服務啟動時檢查過的
+  資料夾，不另讀設定；手動加上 `--progress-file` 的命令，與不加時一樣會和設定比對。*2026-12-16，修正第 1
+  輪：* 整個 bind mount 到另一個資料夾之內的資料夾，在那裡同樣視為它本身；以路徑指定的 workspace，其訓練
+  run、基因 fixture 與 checkpoint 旁的評估紀錄，都以 workspace 本身的目錄判斷；「Create suggested folder」
+  不會建立隨後 Save 會拒絕的資料夾；Settings 的 Apply 不會在規則拒絕的位置建立 GPU 鎖檔。*2026-12-16，
+  修正第 2 輪：* 路徑依實際寫入的位置判斷（`X/lnk/..` 是 `lnk` 所連到資料夾的上一層，與 Settings 的讀法
+  相同）；每次寫入都在它自己的位置判斷，而不只判斷它所屬的資料夾，所以整個掛載在 registry 的
+  `sources/`、Source files 資料夾某個 role 的資料夾、`.incoming` 或 workspace 的 `runs/` 的資料夾，命令與
+  服務啟動的工作都會在那裡發現；run 版面上方的資料夾，只有含 `split_manifest.json` 時才視為 workspace；
+  規則拒絕的匯出不會刪除先前匯出留下的暫存。
+- **拒絕訊息的內容**（2026-12-16）：兩個位置、各自的來源（「in effect」、「set, not in effect」或參數名稱）、
+  兩者必須分開的原因，以及修正方式：改用另一個資料夾或其外的位置，或在 Settings › Data locations 修正
+  資料夾，並列出要檢查的變數（啟動時設定的變數優先於 Settings）。不會移動、覆寫或刪除任何內容。命令的
+  結束碼與它其他資料夾拒絕相同（`acquire_sources.py`、`export_package.py` 與 `import_package.py` 為 2，
+  其餘為 1；見下方的已知問題），服務的啟動回覆「Nothing was started.」，CUDA 推論的拒絕會說出是哪兩個
+  資料夾。Workspaces 資料夾與已設定的 Source files 或 Transfer 資料夾重疊時，GPU 鎖無法在其中取得，所以
+  所有 GPU 工作與 CUDA 推論都會被拒絕，直到資料夾修正為止。
+- *已知限制（2026-12-16）：* 以另一條路徑到達被分開資料夾的子資料夾（例如 Transfer 資料夾內某個資料夾
+  的 bind mount）不會被發現（BACKLOG 112），所以每個資料夾請只掛載一次；操作者自己命名的報告檔（各 audit 的
+  `--output`、`export_results.py`、`build_index.py`、`measure_scorer.py --split --output`、
+  `measure_scorer.py --outcome`）不屬於資料資料夾的寫入，不會檢查；已設定但因其他原因被拒絕的資料夾（相對
+  路徑、不存在的磁碟、位於 repository 內的資料夾）在修正前不受保護。確認工作由服務啟動的檢查，是為了防止
+  誤用，不是安全邊界：手動執行的命令若把工作擁有者變數設為其父程序的 pid，並另外放入一份屬於它的未結束
+  工作紀錄，就會略過比對。訓練在取得 GPU 鎖之後才被拒絕時，會在它自己的 Workspaces 資料夾留下空的鎖檔
+  （BACKLOG 103）。整個掛載在工作資料夾內、但比服務啟動工作時能指出的位置更深之處的資料夾（已存在的來源
+  檔 digest 資料夾、匯入加入的測試結果版本），手動執行命令時會發現，服務啟動的工作則不會（2026-12-16）。
 - *已知問題（2026-12-15）：* 因為沒有設定、也沒有參數指定資料夾而被拒絕時，`acquire_sources.py`、
   `export_package.py`、`import_package.py` 與 `export_results.py` 的結束碼為 2，
   `build_knowledge_graph.py`、`train_model.py`、`measure_scorer.py` 與 `import_cohort.py` 則為 1。

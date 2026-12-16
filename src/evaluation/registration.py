@@ -128,6 +128,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable, Dict, Mapping, NamedTuple, Optional, Tuple
 
+from src.config.server_settings import DirectoryRefused
 from src.evaluation.report_store import (
     NotInReportStore,
     NotTheDeploymentRegistry,
@@ -157,6 +158,7 @@ from src.evaluation.sidecar import (
     sequence_problem,
     write_ledger,
 )
+from src.utils.checkpoint_paths import run_file_apart
 from src.utils.file_lock import FileLockBusy
 from src.utils.fingerprint import ReadIdentity
 from src.utils.interrupts import interrupt_deferred
@@ -447,6 +449,14 @@ def register_report(
     ``already_registered``, read without the lock as every reader reads, and
     anything else is refused naming that cause.
 
+    **The ledger keeps the write rule** (2026-12-16;
+    `checkpoint_paths.run_file_apart`): before its lock file is made, the ledger,
+    and the workspace whose run holds it, are allowed only where Settings would
+    allow the workspaces folder, so a checkpoint in a workspaces folder that
+    overlaps the source files or transfer folder set, one inside a package in the
+    transfer folder, or one in a workspace named by its path that holds the
+    source files folder, is refused, nothing written.
+
     Returns the outcome — ``registered`` (this run's own record) or
     ``already_registered`` (this run with these bytes is held; nothing written)
     — the record the ledger holds for this run, the group's differences and the
@@ -694,6 +704,18 @@ def register_report(
             f"({type(exc).__name__}: {exc})."
         )
 
+    # **The write rule** (2026-12-16; `checkpoint_paths.run_file_apart`): the
+    # ledger, and its lock, are written only where Settings would allow the
+    # workspaces folder, checked before the lock file is made: a checkpoint in a
+    # workspaces folder that overlaps the source files or transfer folder set, one
+    # inside a package in the transfer folder, or one in a workspace named by its
+    # path that holds the source files folder (judged by its own directory, as a
+    # run in it is), is not registered there.
+    try:
+        run_file_apart(ledger_path, what="The evaluation record")
+    except DirectoryRefused as exc:
+        raise refused(f"{report_path} is not registered: {exc}") from None
+
     # **One registration at a time per ledger** (K8-6r.1): from the read to the
     # usage-history entry, under the ledger's lock. Only the lock's own failures
     # are mapped here; whatever the section raises keeps its own refusal.
@@ -771,9 +793,15 @@ def register_report(
                 problem = (f"{USAGE_HISTORY_NOT_WRITTEN}: it was busy (another "
                            f"writer held {exc.path} for the {exc.grace:g} s this one "
                            f"waited). The record in {ledger_path} stands")
-            except (OSError, ValueError) as exc:
+            except OSError as exc:
                 problem = (f"{USAGE_HISTORY_NOT_WRITTEN}: {type(exc).__name__}: "
                            f"{exc}. The record in {ledger_path} stands")
+            except ValueError as exc:
+                # A refusal (the registry's, the write rule's: fix round 1, F7b)
+                # in its own words, never its class's name, ended once.
+                said = str(exc).rstrip().rstrip(".")
+                problem = (f"{USAGE_HISTORY_NOT_WRITTEN}: {said}. The record in "
+                           f"{ledger_path} stands")
     # A written registration's clue is read after the ledger's lock is
     # released; an already registered run's, above, under it (reading the usage
     # history takes no lock, so the order ledger, then usage history, holds

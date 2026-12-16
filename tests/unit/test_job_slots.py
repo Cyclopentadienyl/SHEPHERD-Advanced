@@ -104,7 +104,7 @@ def start_probe(manager, action: str, *, staging: Optional[List[Path]] = None, i
     staging = list(staging or ())
     return manager.start_data_job(KIND, job_id=job_id,
                                   args=[action, *(str(path) for path in staging)],
-                                  inputs=dict(inputs or {}), owned_paths=staging)
+                                  inputs=dict(inputs or {}), owned_paths=staging, folders={})
 
 
 def wait_ready(manager, seconds: float = 30.0) -> None:
@@ -881,7 +881,7 @@ def test_the_package_jobs_are_data_jobs_named_by_their_nouns(probe, monkeypatch)
         monkeypatch.setitem(tm.JOB_TYPES, kind, replace(tm.JOB_TYPES[kind], script=probe_script))
         job_id = probe.new_job_id(kind)
         started = probe.start_data_job(kind, job_id=job_id, args=["sleep"], inputs={},
-                                       owned_paths=[])
+                                       owned_paths=[], folders={})
         assert started["success"], started
         deadline = time.monotonic() + 30
         while "READY" not in probe.get_log(kind)["lines"]:

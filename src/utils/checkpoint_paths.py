@@ -197,6 +197,11 @@ def _select_among(pts: List[Path], d: Path, score_fn: Optional[ScoreFn]) -> Opti
 RUNS_DIRNAME = "runs"
 RUN_CHECKPOINTS_DIRNAME = "checkpoints"
 RUN_LOGS_DIRNAME = "logs"
+#: The file every workspace holds, which its consumers read first
+#: (`src.kg.artifacts.MANIFEST_FILENAME`; named here because this layer may not
+#: import `src.kg`): what makes the folder above a run layout a workspace
+#: (`layout_workspace`).
+WORKSPACE_MANIFEST = "split_manifest.json"
 #: Six hex digits. A collision is drawn again, never reused.
 _RUN_ID_BYTES = 3
 _RUN_NAME_LIMIT = 40
@@ -311,14 +316,22 @@ def run_dir_outside(run_dir: PathLike, data_dir: PathLike) -> Optional[str]:
     location the layout does not hold, as before: nothing selects from it
     automatically, and its checkpoints are served by an explicit
     checkpoint_path."""
-    path, base = Path(os.path.abspath(run_dir)), Path(os.path.abspath(data_dir))
+    # Two readings of a ``..`` (fix round 2 of the write rule, F8; probe 3, F12).
+    # Whether the run directory is given under the workspace is read from its
+    # spelling with each ``..`` folded (`os.path.abspath`), as the operator reads
+    # it: ``<workspace>/../run2`` names a place beside the workspace. Where it lands
+    # is the place the system writes: absolute without folding, then resolved, so a
+    # ``..`` after a link is that link's parent, and ``<workspace>/lnk/../run``, with
+    # ``lnk`` a link out of the workspace, lands outside it.
+    path, base = Path(os.fspath(run_dir)).absolute(), Path(os.fspath(data_dir)).absolute()
+    given, named = Path(os.path.abspath(path)), Path(os.path.abspath(base))
     try:
         within = base.resolve()
     except (OSError, RuntimeError) as exc:  # a link loop: RuntimeError before 3.13
-        return (None if base not in path.parents else
+        return (None if named not in given.parents else
                 f"the workspace {base} cannot be resolved ({type(exc).__name__}), so no run "
                 "is written in it")
-    if base not in path.parents and within not in path.parents:
+    if named not in given.parents and within not in given.parents:
         return None
     outside = _outside(path, within)
     if outside is None:
@@ -333,10 +346,93 @@ def run_dir_outside(run_dir: PathLike, data_dir: PathLike) -> Optional[str]:
             "the workspace and serve its checkpoint by an explicit checkpoint_path.")
 
 
+def run_place_apart(data_dir: PathLike | None, run_dir: PathLike | None = None) -> None:
+    """**The write rule for a run** (2026-12-16; `server_settings.write_apart`): the
+    workspace `data_dir`, then the run directory `run_dir`, each when given, are
+    written only where Settings would allow the workspaces folder, so a run in a
+    workspaces folder that is the transfer folder, or in a workspace named by a
+    path inside the source files folder, is refused. The run directory is
+    compared even inside its workspace (fix round 1, F1): a transfer folder
+    mounted at ``<workspace>/runs`` is seen only there. `_refuse_outside` calls it
+    for every run directory, and `train_model.py` for the places its flags name,
+    before it takes the GPU lock (F2). Reads the settings only; creates nothing.
+
+    Raises:
+        KeptApart: the place overlaps a folder the workspaces folder is kept apart
+            from (a ValueError)."""
+    from src.config import server_settings
+    from src.config.deployment_settings import KEY_WORKSPACES_ROOT
+
+    if data_dir is not None:
+        server_settings.write_apart(KEY_WORKSPACES_ROOT, data_dir, what="The workspace")
+    if run_dir is not None:
+        server_settings.write_apart(KEY_WORKSPACES_ROOT, run_dir, what="The run directory")
+
+
+def layout_workspace(path: PathLike) -> Path | None:
+    """**The workspace whose run layout holds `path`**, a file in a run's
+    ``checkpoints/`` (``{data_dir}/runs/{layout}/{run}/checkpoints/{file}``: a
+    checkpoint, or the evaluation record beside it), as `path` gives it; None for
+    a path the layout does not place (a run directory named explicitly), and for
+    a folder above the layout that is no workspace.
+
+    **A workspace holds its manifest** (`WORKSPACE_MANIFEST`; fix round 2 of the
+    write rule, F10, 2026-12-16): a run copied out of its workspace, kept under
+    ``X/runs/...`` beside other folders, has the layout's shape, and the folder
+    above it was judged as a workspace: one holding the source files folder at
+    ``X/sources`` took no evaluation record, while the record itself lies apart
+    from it. A folder is not taken for a workspace by its shape alone (GUIDE 2:
+    the folders beside a place are not taken for a workspace). Reads one file's
+    kind."""
+    path = Path(path)
+    parents = path.parents
+    if (len(parents) > 4 and path.parent.name == RUN_CHECKPOINTS_DIRNAME
+            and parents[3].name == RUNS_DIRNAME
+            and os.path.isfile(parents[4] / WORKSPACE_MANIFEST)):
+        return parents[4]
+    return None
+
+
+def run_file_apart(target: PathLike, *, what: str) -> None:
+    """**The write rule for a file written in a run** (the evaluation record
+    beside a checkpoint; fix round 1, F6): `target`, where the system writes it
+    (`server_settings.written_place`: a ``..`` after a link is that link's parent;
+    fix round 2, F8), then the workspace whose run layout holds it
+    (`layout_workspace`: a folder that holds a workspace's manifest; fix round 2,
+    F10), each only where Settings would allow the workspaces folder. A workspace
+    is judged by its own directory, as a run in it is (`run_place_apart`), so one
+    that holds the source files folder takes no evaluation record either.
+    Through `job_progress.job_write_apart`: a data job the runner started skips
+    it. Reads the settings only; creates nothing.
+
+    Raises:
+        KeptApart: the place overlaps a folder the workspaces folder is kept apart
+            from (a ValueError)."""
+    from src.config.deployment_settings import KEY_WORKSPACES_ROOT
+    from src.config.server_settings import written_place
+    from src.utils.job_progress import job_write_apart
+
+    place = written_place(target)
+    job_write_apart(KEY_WORKSPACES_ROOT, place, what=what)
+    workspace = layout_workspace(place)
+    if workspace is not None:
+        job_write_apart(KEY_WORKSPACES_ROOT, workspace, what="The workspace")
+
+
 def _refuse_outside(run_dir: PathLike, data_dir: PathLike) -> None:
+    """The run directory's two rules, before anything is created: it stays inside
+    its workspace (`run_dir_outside`), and **the write rule** (`run_place_apart`:
+    the workspace, then the run directory). Every run directory passes here:
+    `propose_run_dir` and `check_run_dir_free`, and so `claim_run_dir`.
+
+    Raises:
+        ValueError: the run directory resolves outside the workspace, or the
+            place overlaps a folder the workspaces folder is kept apart from
+            (`server_settings.KeptApart`)."""
     problem = run_dir_outside(run_dir, data_dir)
     if problem is not None:
         raise ValueError(problem)
+    run_place_apart(data_dir, run_dir)
 
 
 def check_run_dir_free(run_dir: PathLike, *, data_dir: PathLike) -> Path:
@@ -1603,7 +1699,11 @@ __all__ = [
     "run_checkpoint_dir",
     "run_checkpoints",
     "latest_saved",
+    "layout_workspace",
+    "WORKSPACE_MANIFEST",
     "run_dir_outside",
+    "run_file_apart",
+    "run_place_apart",
     "run_log_dir",
     "runs_root",
     "select_auto_run_checkpoint",

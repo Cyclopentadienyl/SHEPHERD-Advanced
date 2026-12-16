@@ -116,11 +116,12 @@ STAGING_PREFIX = ".build-"
 #: (a budget, the feature width, the fraction, the seed, a budget too small
 #: for its allocation), the target's name taken (before or at the publish), a
 #: source file that is not there or not usable as its role, an ontology the
-#: loader could not identify, a file whose bytes are not the ones chosen, and
-#: a disk without room.
+#: loader could not identify, a file whose bytes are not the ones chosen, a
+#: disk without room, and a place the write rule refuses (`kept_apart`: it
+#: overlaps a folder the workspaces folder is kept apart from; 2026-12-16).
 REFUSAL_REASONS: Tuple[str, ...] = (
     "invalid_input", "name_taken", "missing_source", "unusable_source",
-    "unidentified_source", "digest_mismatch", "no_space",
+    "unidentified_source", "digest_mismatch", "no_space", "kept_apart",
 )
 
 _DIGEST = re.compile(r"[0-9a-f]{64}")
@@ -669,6 +670,21 @@ def _no_space(exc: OSError, where: Path) -> BuildRefused:
         "build again.", reason="no_space")
 
 
+def _kept_apart(target: Path) -> None:
+    """`write_and_publish`'s write rule: `target`, a new workspace, refused with
+    ``kept_apart`` when it overlaps a folder the workspaces folder is kept apart
+    from (`job_progress.job_write_apart`); nothing was written."""
+    from src.config.deployment_settings import KEY_WORKSPACES_ROOT
+    from src.config.server_settings import DirectoryRefused
+    from src.utils.job_progress import job_write_apart
+
+    try:
+        job_write_apart(KEY_WORKSPACES_ROOT, target, what="The workspace")
+    except DirectoryRefused as exc:
+        raise BuildRefused(f"{exc} Nothing was written.", reason="kept_apart",
+                           problems={"name": str(exc)}) from None
+
+
 def build_workspace(request: WorkspaceBuildRequest, *, verify: Callable[[Path], Any],
                     progress: Optional["JobProgress"] = None) -> WorkspaceBuildResult:
     """**Build one workspace and publish it whole** (the module docstring's
@@ -746,15 +762,24 @@ def write_and_publish(target: Path, write: Callable[[Path], T], *,
     exception before the publish, a cancel or an orphaned job's among them,
     removes the staging, and a SIGINT held by then is raised again.
 
+    **The write rule first** (2026-12-16; `server_settings.write_apart`, through
+    `job_progress.job_write_apart`): before anything else, a new workspace is
+    allowed only where Settings would allow the workspaces folder, so a build
+    by name or by path, the demo, a service build and a package import judge
+    one real place alike. A data job the runner started had its folders kept
+    apart when it was started, and is not checked again.
+
     Returns:
         What `write` returned.
 
     Raises:
-        BuildRefused: `target` is taken (before the write, or by the time of
-            the publish: nothing replaced), or the disk has no room.
+        BuildRefused: `target` overlaps a folder the workspaces folder is kept
+            apart from (``kept_apart``), is taken (before the write, or by the
+            time of the publish: nothing replaced), or the disk has no room.
         BaseException: whatever `write` raised, after the staging is removed.
     """
     target = Path(target)
+    _kept_apart(target)
     if os.path.lexists(target):
         raise BuildRefused(
             f"{target} is already there, and a build never replaces anything: a workspace "

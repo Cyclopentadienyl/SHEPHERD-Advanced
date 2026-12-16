@@ -2032,6 +2032,15 @@ def commit_import(
 
     `now` is the time recorded as ``imported.at``; the current time when omitted.
 
+    **The write rule** (2026-12-16; `_write_apart`): the version is written only
+    where Settings would allow the results registry, checked with the registry,
+    before anything else: a registry that is, holds or lies in the source files or
+    transfer folder set is refused, from the command line and the Datasets page
+    alike. *(Fix round 2, F9:)* a supplied version's source copy is compared at
+    the place it is written, ``sources/<sha256>.json``, as ``versions/`` is: a
+    source files or transfer folder mounted whole at ``sources/`` is seen there,
+    where the check of ``versions/`` alone took the copy into it.
+
     Returns the version as `resolve_version` reads it back.
     """
     from src.utils.file_modes import publish_bytes
@@ -2039,6 +2048,7 @@ def commit_import(
 
     try:
         root = validate_registry(registry)
+        _write_apart(root / VERSIONS_DIR, "The cohort version")
         if not (isinstance(expected_preview_id, str)
                 and _PREVIEW_ID.fullmatch(expected_preview_id)):
             raise CohortVersionRefused(
@@ -2057,6 +2067,9 @@ def commit_import(
         label = validate_label(plan.manifest["label"])
         data_files = _plan_data_files(plan, label)
         _require_label_free(root, label)
+        if plan.kind == SUPPLIED:
+            _write_apart(root / SOURCES_DIR / f"{plan.source_sha256}.json",
+                         "The cohort's source copy")
     except (RegistryRefused, CohortVersionRefused) as exc:
         raise type(exc)(f"{exc} Nothing was written.") from None
     manifest = {
@@ -3730,6 +3743,27 @@ def is_run_id(name: Any) -> bool:
     return isinstance(name, str) and RUN_ID_PATTERN.fullmatch(name) is not None
 
 
+def _write_apart(place: Path, what: str) -> None:
+    """**The registry's writers keep the write rule** (2026-12-16;
+    `job_progress.job_write_apart`): `place`, written for the results registry,
+    is written only where Settings would allow that folder, so a version, a
+    report store, a usage or note entry and a package import's staging are
+    never written in a registry that is, holds or lies in the source files or
+    transfer folder set (BACKLOG 109). A data job the runner started had its
+    folders kept apart when it was started, and is not checked again.
+
+    Raises:
+        RegistryRefused: the place overlaps a folder the registry is kept apart
+            from, in the write rule's words; nothing was written."""
+    from src.config.deployment_settings import KEY_REGISTRY
+    from src.utils.job_progress import job_write_apart
+
+    try:
+        job_write_apart(KEY_REGISTRY, place, what=what)
+    except DirectoryRefused as exc:
+        raise RegistryRefused(str(exc)) from None
+
+
 def report_store_directory(
     version: CohortVersionRead, *, create: bool = False, done: str = "Nothing was written."
 ) -> Optional[Path]:
@@ -3745,13 +3779,21 @@ def report_store_directory(
 
     The one way to the store: `create_report_dir` publishes a run into it, and
     `src/evaluation/report_store.py` reads the runs and appends the usage
-    history and investigation notes beside them.
+    history and investigation notes beside them. **So it is where the store's
+    writes keep the write rule** (2026-12-16; `_write_apart`): with `create`, the
+    store is refused before it is made or written into when the registry
+    overlaps the source files or transfer folder set; a read is never refused
+    for it.
     """
     # The resolved version directory is what reports/ must stay inside; one in
     # the repository is refused here, naming it rather than its reports/.
     directory = _registry_directory(version.directory, within=None, done=done)
     reports = _registry_directory(directory / REPORTS_DIR, within=directory, done=done)
     if create:
+        try:
+            _write_apart(reports, "The report store")
+        except RegistryRefused as exc:
+            raise RegistryRefused(f"{exc} {done}") from None
         reports.mkdir(parents=True, exist_ok=True)
     elif not reports.is_dir():
         return None

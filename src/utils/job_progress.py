@@ -70,10 +70,29 @@ A progress file that cannot be written is logged, never raised: the file is
 for display and for that one fact, and a job must not fail because its
 progress could not be shown.
 
-Standard library only, with `src.config.atomic_json` and the settings' UTC
-stamp (`src.config.deployment_settings.utc_stamp`); the reader also holds what
-it read to the plain-data rule (`src.utils.checkpoint_paths`, imported when it
-reads, so a child that only writes never loads it).
+**Whether the runner started this process** (`started_by_runner`; the write
+rule and BACKLOG 107, the owner's decision D3 of 2026-12-16): the runner's pid in
+`OWNER_ENV` is this process's parent now, and its record for the job
+(`<records>/<job_id>.json`, `job_records_directory`, read by `read_record`, the
+one reader of the record the runner writes) has an open status, names that pid
+as its owner, and sits beside the progress file this process was given. A
+``--progress-file`` (or ``--job-id``) given by hand proves nothing. A data job the
+runner started keeps the folders it was given: the runner kept them apart in its
+one reading before it started it (`TrainingManager.start_data_job`), so the
+shared writers' check (`job_write_apart`, `server_settings.write_apart`) is not
+made again in it, and it reads no setting. Every other process makes it. The
+record's reader lives here, below the runner (`src.api.services.
+training_manager`, which imports it), because the child's check needs it and
+`src.utils` may not import `src.api`. It catches mistakes; it is no security
+boundary: a record and a parent pid can be forged by an account that owns them.
+
+Standard library only, with `src.config.atomic_json`, the settings' UTC stamp
+(`src.config.deployment_settings.utc_stamp`) and their write rule
+(`src.config.server_settings.write_apart`); the readers also hold what they read
+to the plain-data rule (`src.utils.checkpoint_paths`, imported when they read,
+so a child that only writes never loads it), and the records' directory is the
+launcher's state directory (`src.utils.launch_instance`, imported when it is
+asked).
 
 Module: src/utils/job_progress.py
 """
@@ -82,11 +101,13 @@ from __future__ import annotations
 import json
 import logging
 import os
+import re
 import signal
 import time
 from pathlib import Path
 from typing import Any, Dict, Mapping, Optional
 
+from src.config import server_settings
 from src.config.atomic_json import write_json_atomic
 from src.config.deployment_settings import utc_stamp
 
@@ -104,8 +125,24 @@ FILE_MODE = 0o600
 #: child it starts: the parent that child must have (`check_parent`).
 OWNER_ENV = "SHEPHERD_JOB_OWNER_PID"
 
-__all__ = ["FORMAT", "JobOrphaned", "JobProgress", "OWNER_ENV", "PUBLISHED", "SUFFIX",
-           "progress_file", "read_progress"]
+#: A data job's record format (the runner's `open_records`), compared exactly.
+RECORD_FORMAT = "shepherd-job-record/1"
+#: The record statuses a service that died can leave: the job was submitted
+#: (written before its process was started), running, or being stopped.
+OPEN_STATUSES = ("starting", "running", "stopping")
+#: A job id as the runner makes it: ``<kind>-<YYYYmmdd>-<HHMMSS>-<6 hex>``.
+_JOB_ID = re.compile(r"(?P<kind>[a-z][a-z0-9_]*)-\d{8}-\d{6}-[0-9a-f]{6}")
+#: The repository whose records these are (one key per checkout and settings file).
+_PROJECT_ROOT = Path(__file__).parent.parent.parent
+
+__all__ = ["FORMAT", "JobOrphaned", "JobProgress", "OPEN_STATUSES", "OWNER_ENV", "PUBLISHED",
+           "RECORD_FORMAT", "SUFFIX", "job_id_kind", "job_records_directory", "job_write_apart",
+           "progress_file", "read_progress", "read_record", "record_path", "started_by_runner"]
+
+#: The progress file this process was given, once its `JobProgress` was built with
+#: one (a data job builds it first, before any check or write): what
+#: `started_by_runner` checks when asked without one.
+_given: Path | None = None
 
 
 class JobOrphaned(BaseException):
@@ -132,6 +169,129 @@ def progress_file(directory: Path, job_id: str) -> Path:
     return Path(directory) / f"{job_id}{SUFFIX}"
 
 
+def job_id_kind(job_id: Any) -> str | None:
+    """The job type a well-formed job id names, or None: an id that is not
+    one is never joined to a path."""
+    if not isinstance(job_id, str):
+        return None
+    match = _JOB_ID.fullmatch(job_id)
+    return match.group("kind") if match else None
+
+
+def job_records_directory(environ: Mapping[str, str] | None = None) -> Path | None:
+    """**Where this service keeps its data jobs' records**:
+    ``<state directory>/jobs/<instance key>``, the state directory and the
+    key of one configuration as the launcher names them
+    (`launch_instance.state_directory`, `instance_key` of the repository root
+    and the saved settings file), so an A/B slot with its own settings file
+    keeps its own records. None when there is no state directory (no HOME):
+    the service then keeps no records, and a restart has none to recover. A
+    child it starts inherits its environment, so it names the same directory."""
+    from src.config.deployment_settings import settings_location
+    from src.utils.launch_instance import instance_key, state_directory
+
+    state = state_directory(environ)
+    if state is None:
+        return None
+    return state / "jobs" / instance_key(_PROJECT_ROOT, settings_location(environ).path)
+
+
+def record_path(directory: Path, job_id: str) -> Path:
+    """Job `job_id`'s record in the records directory `directory`."""
+    return Path(directory) / f"{job_id}.json"
+
+
+def read_record(path: Path) -> dict[str, Any] | None:
+    """The job record at `path`, or None when it is absent or is not one (not
+    JSON, another format, a job id that is not well formed or not its file's
+    name, or not plain data): such a file says nothing about a job. Never a
+    provenance input. The one reader of the record the runner writes
+    (`training_manager._spawn_locked`), for the runner and for
+    `started_by_runner`.
+
+    **What it holds is plain data** (`checkpoint_paths.plain_data`, the one
+    rule for a value read from a file that an answer carries; review fix
+    DS-R1, 2026-12-01): `job_status` and `last_job` carry its error message
+    and inputs to every page that shows the job, and JSON's escapes let a file
+    hold a lone surrogate (``"\\ud800"``), which no answer can encode. One in
+    a build's error message or its workspace name made Workspaces' build view
+    fail at every drawing after a restart. The runner never writes one
+    (`write_json_atomic` refuses it), so such a record was not written by it."""
+    from src.utils.checkpoint_paths import plain_data_problem
+
+    try:
+        record = json.loads(Path(path).read_bytes().decode("utf-8"))
+    except (OSError, ValueError, RecursionError):
+        return None
+    # The rule first and alone (review fix R12S-R3-N2, 2026-12-01), as every
+    # reader of a file an answer carries applies it.
+    if plain_data_problem(record) is not None:
+        return None
+    if not isinstance(record, dict) or record.get("format") != RECORD_FORMAT:
+        return None
+    job_id = record.get("job_id")
+    if job_id_kind(job_id) is None or Path(path).name != f"{job_id}.json":
+        return None
+    if not isinstance(record.get("inputs"), dict) or not isinstance(record.get("owned_paths"),
+                                                                     list):
+        return None
+    return record
+
+
+def started_by_runner(given: Any = None) -> bool:
+    """**Whether the job runner started this process as a data job** (the
+    owner's decision D3, 2026-12-16; BACKLOG 107): all of
+
+    - the pid the runner named in `OWNER_ENV` is this process's parent now
+      (`TrainingManager._spawn_locked` names it only for a data job's child,
+      one `start_data_job` started after it kept the job's folders apart);
+    - the progress file this process was given (`given`, else the one its
+      `JobProgress` was built with) is ``<records>/<job_id>.progress.json``,
+      `<records>` this configuration's records directory
+      (`job_records_directory`, the runner's environment inherited);
+    - the record ``<records>/<job_id>.json`` reads (`read_record`), its status
+      is open (`OPEN_STATUSES`) and its ``owner_pid`` is that same pid.
+
+    A command run by hand is not, with ``--progress-file`` and ``--job-id`` or
+    without; nor a child with no records directory (the runner then keeps none:
+    tests, the probe), which compares with the settings as a command by hand
+    does. Uses the runner's existing launch values and record only."""
+    owner = _runner_pid()
+    if owner is None or owner != os.getppid():
+        return False
+    given = given if given is not None else _given
+    if given is None:
+        return False
+    given = Path(os.path.abspath(os.fspath(given)))
+    if not given.name.endswith(SUFFIX):
+        return False
+    job_id = given.name[:-len(SUFFIX)]
+    if job_id_kind(job_id) is None:
+        return False
+    records = job_records_directory()
+    if records is None or Path(os.path.abspath(progress_file(records, job_id))) != given:
+        return False
+    record = read_record(record_path(records, job_id))
+    return (record is not None and record.get("status") in OPEN_STATUSES
+            and type(record.get("owner_pid")) is int and record["owner_pid"] == owner)
+
+
+def job_write_apart(key: str, target: Any, *, what: str) -> None:
+    """**`server_settings.write_apart`, unless this process is a data job the
+    runner started** (`started_by_runner`): the runner kept that job's folders
+    apart in its one reading before it started it, so the child keeps the
+    places it was given and reads no setting. Every other process -- the
+    service's own handlers, a command run by hand, a GPU job -- makes the
+    check. Called by the shared writers a data job reaches, just before their
+    first file change.
+
+    Raises:
+        server_settings.KeptApart: the place overlaps a folder `KEPT_APART`
+            keeps `key` from; nothing was written."""
+    if not started_by_runner():
+        server_settings.write_apart(key, target, what=what)
+
+
 class JobProgress:
     """What a data job's child is doing, written to its progress file.
 
@@ -149,6 +309,10 @@ class JobProgress:
 
     def __init__(self, path: Optional[Path], *, min_interval: float = 0.5) -> None:
         self.path = Path(path) if path is not None else None
+        if self.path is not None:
+            # The progress file this process was given (`started_by_runner`).
+            global _given
+            _given = self.path
         self.min_interval = float(min_interval)
         #: The parent this child must have: the runner, by the pid it named
         #: (`OWNER_ENV`); else the parent it had when it began to report.

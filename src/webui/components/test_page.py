@@ -3335,11 +3335,17 @@ def create_test_page(ctx: Any) -> None:
     # ------------------------------------------------------------------ register and notes
     def _on_register(page, reports, models, ws, run_id, request: gr.Request):
         """Register: done, a toast alone (the report's row and result say "Registered" with its
-        record, PLAN §6); refused, the reason in the page, under Register."""
+        record, PLAN §6); refused, the reason in the page, under Register. Done with its usage
+        entry not written (the usage history busy, or refused by the write rule), the toast and
+        that note in the page, under Register (fix round 1 of the write rule, F7b: the note was
+        dropped, so the page never said the usage history lacks the entry)."""
+        from src.evaluation.registration import USAGE_HISTORY_NOT_WRITTEN
+
         done, said = register_selected(page, reports, models, ws, run_id, request)
         if done:
             notify.announce(notify.Event(notify.SAVED, "Registration"))
-            return ""
+            if USAGE_HISTORY_NOT_WRITTEN.capitalize() not in said:
+                return ""
         return _outcome_box("warn", said, (page or {}).get("roots") or [])
 
     register.click(_on_register, inputs=[page_state, reports_state, models_state, workspace,
