@@ -178,6 +178,47 @@ concern — a modularity violation. Removing it **serves** the principle.
   other A/B slot would lose or strand what the tree holds, and one set of locations outside the tree is
   the DLU goal; the cost is choosing folders outside the tree once. The workspaces folder keeps its
   exception: inside the repository only when named.
+- *Note (2026-12-16, Codex's rule, which the owner forwarded for this round and confirms at its
+  review):* **one write rule for every entry.** A write for a data location's purpose is allowed only
+  where Settings would allow that folder: a new workspace, a run, the GPU lock, an evaluation record
+  beside a checkpoint or a gene fixture is written for the workspaces folder; a cohort version, a
+  report, a usage or note entry or a results staging for the results registry; a source file for the
+  source files folder; a package for the transfer folder. The same settings and the same real place
+  give the same answer from every entry: a command by name or by path, the demo's default, a service
+  job and a WebUI handler.
+  - **The place compared** (the anchor): when the write is, or lies inside, the folder set for its
+    purpose (by path or by identity), that folder is compared; otherwise the write's own resolved
+    path. So `--workspace NAME`, `--workspace PATH` at the same place, the service build and
+    `setup_demo.py` agree, and so do a run and the GPU lock in that folder.
+  - **The folders protected:** for each data location `server_settings.KEPT_APART` keeps the purpose
+    from, the command's own folder for it, the folder in effect, and the folder set but not in effect
+    because its own reader refuses it for an overlap (`_set_folder`).
+  - **Where it lives:** `server_settings.write_apart` and `command_folders_apart(writes=)`, called just
+    before the first file change where every write of a kind passes: the workspace publish
+    (`write_and_publish`, and an import into a workspace already here), the run directory
+    (`checkpoint_paths`), the GPU lock (`take_gpu_lock`, `lock_state`), the registry's version,
+    report store and results staging, the evaluation record (`register_report`), the source store
+    (`acquire`), the package writer (`export_package`), the gene fixture and Settings' Create
+    suggested folder. A new entry gets the check by reusing these helpers.
+  - **The service checks in its one reading:** `TrainingManager.start_data_job(folders=)` compares the
+    folders a data job is given before its record and its child. Its child skips the comparison with
+    the settings only when `job_progress.started_by_runner` proves the runner started it (its parent
+    is the pid in `SHEPHERD_JOB_OWNER_PID`, beside an open record that pid owns); a `--progress-file`
+    given by hand proves nothing (BACKLOG 107).
+  - **What stays:** the readers and their precedence, the workspaces folder and the registry not kept
+    apart (BACKLOG 74), the four folders refused inside the repository, nothing moved, overwritten or
+    removed, the GPU lock and its mutual exclusion, and each entry's exit code (BACKLOG 108).
+  - **What changes for a deployment:** while the workspaces folder overlaps a source files or transfer
+    folder set (a configuration Settings refuses), every write into it is refused, the GPU lock too,
+    so every GPU job and CUDA serving are refused until the folders are corrected; while the registry
+    overlaps one, measurement, registration, notes and the evaluation import are. Nothing was moved:
+    the fix is the folder in Settings.
+  - **Known limits:** a second path to a subfolder of a protected folder (a bind of `T/inner`) is not
+    seen, and nothing scans directory trees (BACKLOG 112); a value refused for another reason (a
+    relative path, a drive not there, a folder inside the repository) names no folder and protects
+    nothing; an operator-named report file (`--output` of the audits, `export_results.py`,
+    `build_index.py`, `measure_scorer.py --split --output`) is not a data-location write; where a
+    volume gives inode 0 (some Windows volumes) only paths and links are compared.
 - *Note (2026-12-01, review P2R-1):* a transfer folder not there now carries one neutral sentence as
   its problem (`server_settings.TRANSFER_DIR_NOT_THERE`, from the missing notice's parts), never a
   refusal's words, so `scripts/deployment_settings.py show`, the settings route (paths shown or
