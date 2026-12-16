@@ -1481,3 +1481,27 @@ def test_f11_an_export_the_rule_refuses_removes_no_leftover_staging(tmp_path, mo
     monkeypatch.delenv(VARIABLE[S])
     assert packages.start_export(form)["success"] is False  # the model is not listed
     assert not staging.exists()  # past the rule, the sweep comes first, as before
+
+
+# --------------------------------------------------------------------------- probe 3
+def test_f12_a_run_directory_climbing_out_of_its_workspace_is_judged_by_its_place(
+        tmp_path, monkeypatch):
+    """F12: ``<workspace>/../run2``, and ``../run3`` from inside the workspace, name a
+    place outside it as plainly as ``<parent>/run2`` does. Fix round 2 kept the ``..``
+    in the "given under the workspace" test too, so both were refused, with words that
+    told the operator to give a run directory outside the workspace. A ``..`` after a
+    link out of the workspace still takes a run directory given under it outside, and
+    stays refused (F8)."""
+    from src.utils.checkpoint_paths import claim_run_dir, run_dir_outside
+
+    made = _folders(tmp_path, monkeypatch, **APART)
+    ws = made["W"] / "demo"
+    (made["X"] / "src" / "inner").mkdir()
+    (ws / "olnk").symlink_to(made["X"] / "src" / "inner")
+    assert run_dir_outside(_dotdot(ws, "run2"), ws) is None
+    monkeypatch.chdir(ws)
+    assert run_dir_outside(os.path.join(os.pardir, "run3"), ws) is None
+    run = claim_run_dir(_dotdot(ws, "run2"), data_dir=ws)
+    assert Path(run).resolve() == made["W"] / "run2" and (Path(run) / "checkpoints").is_dir()
+    reason = run_dir_outside(_dotdot(ws / "olnk", "myrun"), ws)
+    assert reason is not None and "resolves outside the workspace" in reason

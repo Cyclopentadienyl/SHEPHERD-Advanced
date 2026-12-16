@@ -1530,6 +1530,41 @@ def _run_prefix(run: RunEntry) -> str:
     return f"{RUNS_DIRNAME}/{run.layout}/{run.name}/"
 
 
+def _sources_apart(request: ImportRequest, roles: Sequence[str]) -> None:
+    """**The write rule at the source places an import writes** (fix round 2 of the
+    write rule, F9; probe 3, F13; `_write_apart`): the acquisition's staging and the
+    folder of each role in `roles`, the roles the store does not keep yet. Reads
+    the settings and the paths' links only.
+
+    Raises:
+        TransferRefused: reason ``kept_apart``, stage ``checking``."""
+    if not roles:
+        return
+    root = Path(str(request.sources_dir))
+    _write_apart(KEY_SOURCES_DIR, root / source_store.INCOMING / request.job_id,
+                 "The source files' staging", "checking", _import_refused)
+    for role in roles:
+        _write_apart(KEY_SOURCES_DIR, root / role, f"The {role} files' folder",
+                     "checking", _import_refused)
+
+
+def _sources_to_add(manifest: Manifest, request: ImportRequest) -> list[str]:
+    """The roles of the package's source files the store here does not keep yet,
+    in role order, as step 5 finds them; none when the source files folder is not
+    usable here (step 5 then keeps none). Reads the store's listing only: nothing
+    is hashed."""
+    root = Path(request.sources_dir) if request.sources_dir is not None else None
+    if not manifest.sources or root is None or not root.is_absolute() or not root.is_dir():
+        return []
+    roles = []
+    for source in sorted(manifest.sources, key=lambda s: SOURCE_ROLES.index(s.role)):
+        try:
+            source_store.resolve(root, source.role, source.sha256)
+        except SourceRefused:
+            roles.append(source.role)
+    return roles
+
+
 def _import_sources(manifest: Manifest, package: Path, request: ImportRequest,
                     progress: Any) -> List[Tuple[str, str, str, Optional[str]]]:
     """Step 5: the source files the store does not keep yet, through the one
@@ -1547,6 +1582,8 @@ def _import_sources(manifest: Manifest, package: Path, request: ImportRequest,
     each role it adds, all before the first file is acquired, so a folder mounted
     whole at ``<sources>/hpo`` refuses the import with no source added, rather
     than the acquisition's own check stopping it after the roles before it.
+    `import_package` compares the same places before either workspace step
+    (`_sources_apart`; probe 3, F13); here they are compared again where written.
 
     Raises:
         TransferRefused: reason ``differs``, naming the source's path; reason
@@ -1576,12 +1613,7 @@ def _import_sources(manifest: Manifest, package: Path, request: ImportRequest,
         out.append((source.role, source.sha256, "already_kept", None))
         if progress is not None:
             progress.item(source.role, "already_kept", sha256=source.sha256)
-    if items:
-        _write_apart(KEY_SOURCES_DIR, root / source_store.INCOMING / request.job_id,
-                     "The source files' staging", "checking", _import_refused)
-    for item in items:
-        _write_apart(KEY_SOURCES_DIR, root / item.role, f"The {item.role} files' folder",
-                     "checking", _import_refused)
+    _sources_apart(request, [item.role for item in items])
     try:
         for item in items:
             (result,) = acquire(root, [item], job_id=request.job_id, policy=None,
@@ -2270,6 +2302,9 @@ def import_package(request: ImportRequest, *, progress: Optional[Any]) -> Import
     package, manifest = _read_package(request)
     _check_import_record(request, package, manifest)
     _check_members(manifest, package, request.device, progress)
+    # The source places before either workspace step writes (probe 3, F13); step 5
+    # compares the places it then writes again.
+    _sources_apart(request, _sources_to_add(manifest, request))
     into = _new_workspace if request.name is not None else _reused_workspace
     if manifest.results is None:
         return into(request, package, manifest, progress, None)

@@ -480,6 +480,35 @@ def test_f9_a_transfer_folder_mounted_at_a_role_folder_takes_no_source_file(pkg,
     assert os.listdir(transfer) == []
 
 
+@pytest.mark.parametrize("into", [None, "fixture"])
+def test_f13_the_source_places_are_compared_before_the_workspace_is_staged(pkg, b, tmp_path,
+                                                                           monkeypatch, into):
+    """Probe 3 of the write rule, F13: an import run by hand compared the source
+    places only in step 5, so a new workspace was copied whole into its staging, and
+    an import into a workspace here made ``<ws>/.incoming/<job>``, before the
+    refusal removed them again. The source places are compared before either
+    workspace step starts, as the service compares them at its start."""
+    from src.config import server_settings
+    from src.evaluation import package_transfer
+    from tests.unit.test_write_rule import _SecondPath
+
+    root, sources = b
+    transfer = tmp_path / "T"
+    transfer.mkdir()
+    monkeypatch.setenv("SHEPHERD_TRANSFER_DIR", str(transfer))
+    monkeypatch.setattr(server_settings, "os",
+                        _SecondPath({sources.resolve() / "hpo": transfer.resolve()}))
+    for step in ("_new_workspace", "_reused_workspace"):
+        monkeypatch.setattr(package_transfer, step,
+                            lambda *a, **k: pytest.fail("the workspace step started first"))
+    changes = {} if into is None else {"name": None, "into": into}
+    error = _refused(pkg("model"), b, "kept_apart", "The hpo files' folder ",
+                     f"is, by another path, the transfer folder {transfer.resolve()}", **changes)
+    assert error.stage == "checking"
+    _untouched(b)
+    assert os.listdir(transfer) == []
+
+
 def test_a_differing_fixture_here_refuses_the_gene_run_by_name(world, pkg, b):
     from src.kg.task_fixture import FIXTURE_DIR
 

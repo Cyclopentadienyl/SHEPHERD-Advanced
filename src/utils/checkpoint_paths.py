@@ -316,18 +316,22 @@ def run_dir_outside(run_dir: PathLike, data_dir: PathLike) -> Optional[str]:
     location the layout does not hold, as before: nothing selects from it
     automatically, and its checkpoints are served by an explicit
     checkpoint_path."""
-    # Absolute without folding ``..`` (fix round 2 of the write rule, F8): the
-    # system reads a ``..`` after a link as that link's parent, so
-    # ``<workspace>/lnk/../run`` with ``lnk`` a link out of the workspace lands
-    # outside it; `os.path.abspath` made it ``<workspace>/run``, inside.
+    # Two readings of a ``..`` (fix round 2 of the write rule, F8; probe 3, F12).
+    # Whether the run directory is given under the workspace is read from its
+    # spelling with each ``..`` folded (`os.path.abspath`), as the operator reads
+    # it: ``<workspace>/../run2`` names a place beside the workspace. Where it lands
+    # is the place the system writes: absolute without folding, then resolved, so a
+    # ``..`` after a link is that link's parent, and ``<workspace>/lnk/../run``, with
+    # ``lnk`` a link out of the workspace, lands outside it.
     path, base = Path(os.fspath(run_dir)).absolute(), Path(os.fspath(data_dir)).absolute()
+    given, named = Path(os.path.abspath(path)), Path(os.path.abspath(base))
     try:
         within = base.resolve()
     except (OSError, RuntimeError) as exc:  # a link loop: RuntimeError before 3.13
-        return (None if base not in path.parents else
+        return (None if named not in given.parents else
                 f"the workspace {base} cannot be resolved ({type(exc).__name__}), so no run "
                 "is written in it")
-    if base not in path.parents and within not in path.parents:
+    if named not in given.parents and within not in given.parents:
         return None
     outside = _outside(path, within)
     if outside is None:
