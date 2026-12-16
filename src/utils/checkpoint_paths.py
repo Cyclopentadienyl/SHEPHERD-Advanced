@@ -334,9 +334,28 @@ def run_dir_outside(run_dir: PathLike, data_dir: PathLike) -> Optional[str]:
 
 
 def _refuse_outside(run_dir: PathLike, data_dir: PathLike) -> None:
+    """The run directory's two rules, before anything is created: it stays inside
+    its workspace (`run_dir_outside`), and **the write rule** (2026-12-16;
+    `server_settings.write_apart`): the workspace, and a run directory given
+    outside it, are written only where Settings would allow the workspaces
+    folder, so a run in a workspaces folder that is the transfer folder, or in a
+    workspace named by a path inside the source files folder, is refused. Every
+    run directory passes here: `propose_run_dir` and `check_run_dir_free`, and so
+    `claim_run_dir`.
+
+    Raises:
+        ValueError: the run directory resolves outside the workspace, or the
+            place overlaps a folder the workspaces folder is kept apart from
+            (`server_settings.KeptApart`)."""
+    from src.config import server_settings
+    from src.config.deployment_settings import KEY_WORKSPACES_ROOT
+
     problem = run_dir_outside(run_dir, data_dir)
     if problem is not None:
         raise ValueError(problem)
+    server_settings.write_apart(KEY_WORKSPACES_ROOT, data_dir, what="The workspace")
+    if Path(os.path.abspath(data_dir)) not in Path(os.path.abspath(run_dir)).parents:
+        server_settings.write_apart(KEY_WORKSPACES_ROOT, run_dir, what="The run directory")
 
 
 def check_run_dir_free(run_dir: PathLike, *, data_dir: PathLike) -> Path:

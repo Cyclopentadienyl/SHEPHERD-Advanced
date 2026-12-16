@@ -166,7 +166,7 @@ def _folders(tmp_path, monkeypatch, **set_at) -> dict:
     _no_folders(monkeypatch, tmp_path)
     made = {name: (tmp_path / name) for name in ("W", "S", "T", "R", "X")}
     for folder in made.values():
-        folder.mkdir()
+        folder.mkdir(parents=True)
     (made["W"] / "demo").mkdir()
     (made["W"] / "srcin").mkdir()
     (made["X"] / "src").mkdir()
@@ -240,8 +240,8 @@ def test_the_words_name_both_places_where_each_came_from_and_the_fix(tmp_path, m
         f"effect), which is the transfer folder {w} (set, not in effect). The transfer folder "
         "is kept apart from the other data folders, so no package lands among their files: "
         "give a folder outside each. Correct one of the two in Settings › Data locations "
-        "(Ref: SHEPHERD_WORKSPACES_ROOT, SHEPHERD_TRANSFER_DIR; a variable set at start wins "
-        "over Settings). Nothing was moved or removed.")
+        "(Ref: SHEPHERD_WORKSPACES_ROOT, SHEPHERD_TRANSFER_DIR). A variable set at start wins "
+        "over Settings. Nothing was moved or removed.")
     assert (raised.value.key, raised.value.other) == (W, T)
     with pytest.raises(server_settings.KeptApart) as raised:
         server_settings.write_apart(W, s / "x", what="The workspace")
@@ -401,3 +401,280 @@ def test_a_proven_child_skips_the_shared_writers_check_and_reads_no_setting(
                             read.append(key) or reader(environ))
     job_progress.job_write_apart(W, made["W"] / "x", what="The workspace")
     assert read == []
+
+
+# --------------------------------------------------------------------------- the choke points
+def _digest(root: Path) -> dict:
+    """Every path under `root` with its bytes (a folder: None), for "byte-identical"."""
+    return {str(p.relative_to(root)): (p.read_bytes() if p.is_file() else None)
+            for p in sorted(root.rglob("*"))}
+
+
+def test_cp1_the_workspace_publish_keeps_the_rule(tmp_path, monkeypatch):
+    """`write_and_publish`, every new workspace's one publish (build, demo, import):
+    refused with ``kept_apart`` inside the transfer folder by path, and in a workspaces
+    folder that is the transfer folder by name, before its staging is made; written
+    elsewhere."""
+    from src.kg.workspace_build import BuildRefused, write_and_publish
+
+    def write(staging: Path) -> None:
+        (staging / "split_manifest.json").write_text("{}")
+
+    made = _folders(tmp_path, monkeypatch, **APART)
+    before = _digest(tmp_path)
+    with pytest.raises(BuildRefused) as raised:
+        write_and_publish(made["T"] / "ws", write)
+    assert raised.value.reason == "kept_apart"
+    assert str(raised.value).endswith("Nothing was moved or removed. Nothing was written.")
+    assert _digest(tmp_path) == before
+    write_and_publish(made["X"] / "ws", write)
+    assert (made["X"] / "ws" / "split_manifest.json").is_file()
+
+    made = _folders(tmp_path / "again", monkeypatch, **W_IS_T)
+    before = _digest(made["W"])
+    with pytest.raises(BuildRefused, match="would be written in the workspaces folder"):
+        write_and_publish(made["W"] / "new", write)
+    assert _digest(made["W"]) == before
+
+
+def test_cp1b_an_import_into_a_workspace_here_keeps_the_rule(tmp_path, monkeypatch):
+    """`_reused_workspace` (``--into``): refused with ``kept_apart`` before the
+    workspace is read; with the folders apart the import goes on to its own checks."""
+    from types import SimpleNamespace
+
+    from src.evaluation import package_transfer
+
+    request = SimpleNamespace(workspaces_root=None, into="ws1", job_id="package_import-1")
+    made = _folders(tmp_path, monkeypatch, **W_IS_T)
+    request.workspaces_root = made["W"]
+    before = _digest(tmp_path)
+    with pytest.raises(package_transfer.TransferRefused) as raised:
+        package_transfer._reused_workspace(request, tmp_path / "pkg", None, None, None)
+    assert (raised.value.reason, raised.value.stage) == ("kept_apart", "workspace")
+    assert "would be written in the workspaces folder" in raised.value.words
+    assert _digest(tmp_path) == before
+    made = _folders(tmp_path / "again", monkeypatch, **APART)
+    request.workspaces_root = made["W"]
+    with pytest.raises(package_transfer.TransferRefused) as raised:
+        package_transfer._reused_workspace(request, tmp_path / "pkg", None, None, None)
+    assert raised.value.reason == "workspace"  # past the rule: ws1 is not there
+
+
+def test_cp2_the_run_directory_keeps_the_rule(tmp_path, monkeypatch):
+    """`propose_run_dir`, `check_run_dir_free` and `claim_run_dir` (every run, by the
+    CLI, the service and the demo): refused for a workspace in the transfer folder,
+    for one in a workspaces folder that is the transfer folder, and for a run
+    directory given there, before anything is created; claimed elsewhere."""
+    from src.config.model_types import ENCODER_KINDS
+    from src.utils.checkpoint_paths import check_run_dir_free, claim_run_dir, propose_run_dir
+
+    made = _folders(tmp_path, monkeypatch, **APART)
+    (made["T"] / "ws").mkdir()
+    (made["X"] / "ws").mkdir()
+    before = _digest(tmp_path)
+    with pytest.raises(ValueError, match=r"^The workspace .+ lies inside the transfer folder"):
+        propose_run_dir(made["T"] / "ws", ENCODER_KINDS[0])
+    with pytest.raises(ValueError, match="lies inside the transfer folder"):
+        check_run_dir_free(made["T"] / "ws" / "runs" / "r", data_dir=made["T"] / "ws")
+    with pytest.raises(ValueError, match=r"^The run directory .+ lies inside the transfer"):
+        claim_run_dir(made["T"] / "r", data_dir=made["X"] / "ws")
+    assert _digest(tmp_path) == before
+    run = claim_run_dir(propose_run_dir(made["X"] / "ws", ENCODER_KINDS[0]),
+                        data_dir=made["X"] / "ws")
+    assert (run / "checkpoints").is_dir()
+
+    made = _folders(tmp_path / "again", monkeypatch, **W_IS_T)
+    before = _digest(made["W"])
+    with pytest.raises(ValueError, match="would be written in the workspaces folder"):
+        claim_run_dir(made["W"] / "demo" / "runs" / "r", data_dir=made["W"] / "demo")
+    assert _digest(made["W"]) == before
+
+
+def test_cp3_the_gpu_lock_keeps_the_rule(tmp_path, monkeypatch):
+    """`take_gpu_lock` and `lock_state` (D2): with the workspaces folder the transfer
+    folder, the lock is refused before its file is made, and its state says why;
+    with the folders apart it is taken."""
+    from src.utils import gpu_lock
+
+    made = _folders(tmp_path, monkeypatch, **W_IS_T)
+    before = _digest(tmp_path)
+    with pytest.raises(gpu_lock.GpuLockKeptApart) as raised:
+        gpu_lock.take_gpu_lock("training", "test_write_rule")
+    assert raised.value.other == T
+    assert str(raised.value).startswith(f"The GPU lock {made['W'] / gpu_lock.LOCK_FILE_NAME} "
+                                        "would be written in the workspaces folder")
+    state = gpu_lock.lock_state()
+    assert (state["configured"], state["problem"]) == (False, str(raised.value))
+    assert _digest(tmp_path) == before
+    made = _folders(tmp_path / "again", monkeypatch, **APART)
+    assert gpu_lock.lock_state()["problem"] is None
+    with gpu_lock.take_gpu_lock("training", "test_write_rule"):
+        assert (made["W"] / gpu_lock.LOCK_FILE_NAME).exists()
+
+
+def test_cp4_a_cohort_version_keeps_the_rule(tmp_path, monkeypatch):
+    """`commit_import` (import_cohort and Datasets › Evaluation data › Import): with
+    the source files folder set at the registry (BACKLOG 109's configuration),
+    refused with the registry, before anything else; apart, it goes on to its own
+    checks."""
+    from src.evaluation import cohort_registry
+
+    made = _folders(tmp_path, monkeypatch, **{**APART, "S": "R"})
+    before = _digest(tmp_path)
+    with pytest.raises(cohort_registry.RegistryRefused) as raised:
+        cohort_registry.commit_import(None, made["R"], "0" * 16)
+    assert str(raised.value).startswith(f"The cohort version {made['R'] / 'versions'} would "
+                                        "be written in the results registry")
+    assert str(raised.value).endswith("Nothing was written.")
+    assert _digest(tmp_path) == before
+    _folders(tmp_path / "again", monkeypatch, **APART)
+    with pytest.raises(cohort_registry.CohortVersionRefused, match="is not a preview id"):
+        cohort_registry.commit_import(None, made["R"], "x")
+
+
+def test_cp5_the_report_store_keeps_the_rule(tmp_path, monkeypatch):
+    """`report_store_directory(create=True)` (a measurement's report, a usage or
+    note entry, an imported run): refused before the store is made when the source
+    files folder is set at the registry; made apart; a read is never refused."""
+    from types import SimpleNamespace
+
+    from src.evaluation import cohort_registry
+
+    made = _folders(tmp_path, monkeypatch, **{**APART, "S": "R"})
+    version = SimpleNamespace(directory=made["R"] / "versions" / "v")
+    version.directory.mkdir(parents=True)
+    before = _digest(tmp_path)
+    with pytest.raises(cohort_registry.RegistryRefused, match=r"^The report store .+ would be "
+                       r"written in the results registry .+ Nothing was written\.$"):
+        cohort_registry.report_store_directory(version, create=True)
+    assert cohort_registry.report_store_directory(version) is None
+    assert _digest(tmp_path) == before
+    _folders(tmp_path / "again", monkeypatch, **APART)
+    assert cohort_registry.report_store_directory(version, create=True).is_dir()
+
+
+def test_cp5b_the_test_results_staging_keeps_the_rule(tmp_path, monkeypatch):
+    """`owned_staging` (a package import's test results): refused before
+    ``.incoming`` is made; made and removed apart."""
+    from src.evaluation import package_results
+    from src.evaluation.cohort_registry import RegistryRefused
+
+    made = _folders(tmp_path, monkeypatch, **{**APART, "T": "R"})
+    before = _digest(tmp_path)
+    with pytest.raises(RegistryRefused, match=r"^The test results' staging .+ the transfer "
+                       r"folder .+ Nothing was written\.$"):
+        with package_results.owned_staging(made["R"], "package_import-1"):
+            pass
+    assert _digest(tmp_path) == before
+    _folders(tmp_path / "again", monkeypatch, **APART)
+    with package_results.owned_staging(made["R"], "package_import-1") as staging:
+        assert staging.is_dir()
+    assert not staging.exists()
+
+
+def test_cp6_the_evaluation_record_keeps_the_rule(tmp_path, monkeypatch):
+    """`register_report` (measure --record, record_evaluation, Test › Register, an
+    import's results): a checkpoint inside a package in the transfer folder gets no
+    ledger and no lock there; one elsewhere is registered."""
+    from src.evaluation.registration import RegistrationRefused, register_report
+    from tests.fixtures.report_store import store_report
+    from tests.unit.test_evaluation_sidecar import registered_report
+
+    made = _folders(tmp_path, monkeypatch, **APART)
+    weights = b"the weights"
+    import hashlib
+
+    report = registered_report()
+    report["manifest"]["artifact_digests"]["checkpoint"] = hashlib.sha256(weights).hexdigest()
+    stored = store_report(made["R"], report)
+    for where in ("T", "X"):
+        directory = made[where] / "pkg" / "runs" / "r1" / "checkpoints"
+        directory.mkdir(parents=True)
+        (directory / "best.pt").write_bytes(weights)
+    before = _digest(made["T"])
+    with pytest.raises(RegistrationRefused, match=(
+            r"is not registered: The evaluation record .+evaluations\.json lies inside the "
+            r"transfer folder .+ Nothing was written to .+evaluations\.json\.$")):
+        register_report(stored, checkpoint=made["T"] / "pkg" / "runs" / "r1" / "checkpoints"
+                        / "best.pt", registered_at="2026-12-16T00:00:00Z")
+    assert _digest(made["T"]) == before
+    result = register_report(stored, checkpoint=made["X"] / "pkg" / "runs" / "r1"
+                             / "checkpoints" / "best.pt", registered_at="2026-12-16T00:00:00Z")
+    assert result.outcome == "registered"
+
+
+def test_cp7_the_source_store_keeps_the_rule(tmp_path, monkeypatch):
+    """`acquire` (acquire_sources by hand and an import's sources): a store root in
+    the workspaces folder is refused before its staging is made."""
+    from src.config.server_settings import KeptApart
+    from src.kg.acquire import acquire
+
+    made = _folders(tmp_path, monkeypatch, **APART)
+    before = _digest(tmp_path)
+    with pytest.raises(KeptApart, match=r"^The source store .+ is the workspaces folder"):
+        acquire(made["W"], [], job_id="sources-1", policy=None)
+    assert _digest(tmp_path) == before
+    assert acquire(made["S"], [], job_id="sources-1", policy=None) == []
+
+
+def test_cp8_the_package_keeps_the_rule(tmp_path, monkeypatch):
+    """`export_package`: a transfer folder that is the workspaces folder is refused
+    with ``kept_apart`` before anything is read; apart, the export goes on to its
+    own checks (here the drive's)."""
+    from src.evaluation.package_transfer import ExportRequest, TransferRefused, export_package
+
+    made = _folders(tmp_path, monkeypatch, **APART)
+
+    def request(transfer: Path) -> ExportRequest:
+        return ExportRequest(transfer_dir=transfer, device=0, name="p", contents="workspace",
+                             workspace_dir=made["X"] / "ws", workspace_name="ws",
+                             fingerprint="a" * 64, runs=(), model=None, sources_dir=None,
+                             sources={}, job_id="package_export-1")
+
+    before = _digest(tmp_path)
+    with pytest.raises(TransferRefused) as raised:
+        export_package(request(made["W"]), progress=None)
+    assert (raised.value.reason, raised.value.stage) == ("kept_apart", "checking")
+    assert raised.value.words.startswith(f"The package {made['W']} is the workspaces folder")
+    assert _digest(tmp_path) == before
+    with pytest.raises(TransferRefused) as raised:
+        export_package(request(made["T"]), progress=None)
+    assert raised.value.reason == "drive_gone"  # past the rule
+
+
+def test_cp9_the_gene_fixture_keeps_the_rule(tmp_path, monkeypatch):
+    """`publish_gene_fixture` (derive_task_fixture): refused in a workspace inside
+    the transfer folder before its folder is made; written elsewhere."""
+    from src.kg.task_fixture import FIXTURE_SPLITS, TaskFixtureError, publish_gene_fixture
+
+    made = _folders(tmp_path, monkeypatch, **APART)
+    rows = {split: [] for split in FIXTURE_SPLITS}
+    (made["T"] / "ws").mkdir()
+    before = _digest(tmp_path)
+    with pytest.raises(TaskFixtureError, match=r"^The gene fixture .+ lies inside the transfer"):
+        publish_gene_fixture(made["T"] / "ws", rows, {})
+    assert _digest(tmp_path) == before
+    assert publish_gene_fixture(made["X"] / "ws", rows, {})["files"]
+
+
+def test_cp10_create_suggested_folder_keeps_the_rule(tmp_path, monkeypatch):
+    """Settings › Create suggested folder (G11): no workspaces folder is made inside
+    a transfer folder set at ``~/SHEPHERD-data``; with none set, it is made."""
+    pytest.importorskip("gradio")
+    from src.webui.components.data_locations import create_folder
+
+    _no_folders(monkeypatch, tmp_path)
+    home = tmp_path / "home"
+    (home / "SHEPHERD-data").mkdir(parents=True)
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv(VARIABLE[T], str(home / "SHEPHERD-data"))
+    before = _digest(tmp_path)
+    path, said = create_folder(W)
+    assert path is None
+    assert said.startswith(f"The suggested workspaces folder "
+                           f"{(home / 'SHEPHERD-data').resolve() / 'workspaces'} lies inside "
+                           "the transfer folder")
+    assert _digest(tmp_path) == before
+    monkeypatch.delenv(VARIABLE[T])
+    path, said = create_folder(W)
+    assert path is not None and path.is_dir()

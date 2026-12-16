@@ -128,6 +128,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable, Dict, Mapping, NamedTuple, Optional, Tuple
 
+from src.config.deployment_settings import KEY_WORKSPACES_ROOT
+from src.config.server_settings import DirectoryRefused
 from src.evaluation.report_store import (
     NotInReportStore,
     NotTheDeploymentRegistry,
@@ -160,6 +162,7 @@ from src.evaluation.sidecar import (
 from src.utils.file_lock import FileLockBusy
 from src.utils.fingerprint import ReadIdentity
 from src.utils.interrupts import interrupt_deferred
+from src.utils.job_progress import job_write_apart
 
 #: Whether a report was kept, as the publication contract defines it: its
 #: ``report.json`` is in the report store, holding the bytes the run published
@@ -447,6 +450,13 @@ def register_report(
     ``already_registered``, read without the lock as every reader reads, and
     anything else is refused naming that cause.
 
+    **The ledger keeps the write rule** (2026-12-16;
+    `job_progress.job_write_apart`): before its lock file is made, the ledger is
+    allowed only where Settings would allow the workspaces folder, so a
+    checkpoint in a workspaces folder that overlaps the source files or transfer
+    folder set, or one inside a package in the transfer folder, is refused,
+    nothing written.
+
     Returns the outcome — ``registered`` (this run's own record) or
     ``already_registered`` (this run with these bytes is held; nothing written)
     — the record the ledger holds for this run, the group's differences and the
@@ -693,6 +703,16 @@ def register_report(
             f"{ledger_lock_path(ledger_path)} could not be opened or taken "
             f"({type(exc).__name__}: {exc})."
         )
+
+    # **The write rule** (2026-12-16; `job_progress.job_write_apart`): the ledger,
+    # and its lock, are written only where Settings would allow the workspaces
+    # folder, checked before the lock file is made: a checkpoint in a workspaces
+    # folder that overlaps the source files or transfer folder set, or one inside
+    # a package in the transfer folder, is not registered there.
+    try:
+        job_write_apart(KEY_WORKSPACES_ROOT, ledger_path, what="The evaluation record")
+    except DirectoryRefused as exc:
+        raise refused(f"{report_path} is not registered: {exc}") from None
 
     # **One registration at a time per ledger** (K8-6r.1): from the read to the
     # usage-history entry, under the ledger's lock. Only the lock's own failures

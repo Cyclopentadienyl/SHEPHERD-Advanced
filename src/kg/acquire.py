@@ -514,13 +514,25 @@ def acquire(root: Path, items: Sequence[AcquireItem], *, job_id: str, policy: An
         progress: the job's progress (`src.utils.job_progress.JobProgress`),
             or None to report nothing.
 
+    **The write rule first** (2026-12-16; `job_progress.job_write_apart`): the
+    store is written only where Settings would allow the source files folder, so
+    a `root` that is, holds or lies in the workspaces folder, the registry or the
+    transfer folder set is refused before its staging is made. A data job the
+    runner started had its folders kept apart when it was started, and is not
+    checked again.
+
     Raises:
-        ValueError: an unknown role, or a role listed twice; nothing is done.
+        ValueError: an unknown role, or a role listed twice, or a `root` the
+            write rule refuses (`server_settings.KeptApart`); nothing is done.
         BaseException: a cancel (`KeyboardInterrupt`) or an orphaned job
             (`JobOrphaned`), after the staging is removed; what was published
             before it stays.
     """
+    from src.config.deployment_settings import KEY_SOURCES_DIR
+    from src.utils.job_progress import job_write_apart
+
     root = Path(root)
+    job_write_apart(KEY_SOURCES_DIR, root, what="The source store")
     roles = [item.role for item in items]
     unknown = [role for role in roles if role not in SOURCE_ROLES]
     if unknown:

@@ -826,10 +826,20 @@ def _on_cancel(key: str, request: gr.Request):
 def create_folder(key: str) -> Tuple[Optional[Path], str]:
     """Create `key`'s suggested folder (`deployment_settings.suggested_folder`), 0700 for a
     patient-level one and for ``~/SHEPHERD-data`` itself when this creates it;
-    a folder already there is used as it is. Returns it, or None and why."""
+    a folder already there is used as it is. Returns it, or None and why.
+
+    **The write rule first** (2026-12-16; `server_settings.write_apart`): the folder is made
+    only where Settings would allow `key`'s folder, so no empty folder is left inside a
+    folder it is kept apart from (a transfer folder set at ``~/SHEPHERD-data``, say) when the
+    Save after it would refuse it. The words are the rule's own, never an exception's."""
     path = suggested_folder(key)
     if path is None:
         return None, "there is no suggested folder for this account"
+    name = server_settings.FIELD_NAMES[key].removeprefix("the ")
+    try:
+        server_settings.write_apart(key, path, what=f"The suggested {name}")
+    except server_settings.KeptApart as exc:
+        return None, str(exc)
     try:
         if not path.parent.exists():
             path.parent.mkdir(mode=0o700, parents=True)

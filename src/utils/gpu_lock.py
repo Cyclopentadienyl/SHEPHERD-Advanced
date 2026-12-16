@@ -98,6 +98,7 @@ from pathlib import Path
 from typing import Any
 
 from src.config import server_settings
+from src.config.deployment_settings import KEY_WORKSPACES_ROOT
 from src.utils.command_text import shell_word
 from src.utils.file_lock import open_lock_file as _open_lock_file
 from src.utils.file_lock import try_lock as _try_lock
@@ -159,6 +160,20 @@ class GpuLockNotConfigured(GpuLockMisconfigured):
     8242b47, P2-4): every managed job is refused until it is."""
 
 
+class GpuLockKeptApart(GpuLockMisconfigured):
+    """**The lock's place overlaps a folder the workspaces folder is kept apart
+    from** (the write rule, 2026-12-16; the owner's decision D2): a workspaces
+    folder in effect that is, holds or lies in the source files or transfer
+    folder set. The lock file is not made there, so every managed GPU job and
+    CUDA inference are refused until the folders are corrected in Settings ›
+    Data locations. `other` is the data location it overlaps, for words that
+    name no path (`src.api.main`'s CUDA refusal)."""
+
+    def __init__(self, message: str, *, other: str) -> None:
+        super().__init__(message)
+        self.other = other
+
+
 # ---------------------------------------------------------------------------
 # Where the lock is
 # ---------------------------------------------------------------------------
@@ -180,6 +195,22 @@ def lock_location(environ: Mapping[str, str] | None = None) -> Path:
             raise GpuLockNotConfigured(setting.problem)
         raise GpuLockMisconfigured(setting.problem)
     return setting.value
+
+
+def _lock_place_apart(path: Path, environ: Mapping[str, str] | None) -> None:
+    """**The write rule for the lock file** (2026-12-16;
+    `server_settings.write_apart`): `path`, the lock under the workspaces folder in
+    effect, is written only where Settings would allow that folder, before it is
+    opened, so no lock file is made in a transfer or source files folder.
+
+    Raises:
+        GpuLockKeptApart: it overlaps a folder the workspaces folder is kept
+            apart from, in the write rule's words."""
+    try:
+        server_settings.write_apart(KEY_WORKSPACES_ROOT, path, what="The GPU lock",
+                                    environ=environ)
+    except server_settings.KeptApart as exc:
+        raise GpuLockKeptApart(str(exc), other=exc.other) from None
 
 
 def holder_path(lock_path: Path) -> Path:
@@ -404,9 +435,16 @@ def take_gpu_lock(job_type: str, command: str, *, log: logging.Logger | None = N
     location here, gives the old lock back and takes the new one. It never
     runs under a lock no other process takes any more.
 
+    **The lock's place is kept apart as its folder is** (the write rule,
+    2026-12-16): a lock under a workspaces folder that overlaps the source files
+    or transfer folder set is refused before the file is opened
+    (`GpuLockKeptApart`), each time the location is read.
+
     Raises:
         GpuLockBusy: another process holds it.
         GpuLockNotConfigured: no workspaces root is set.
+        GpuLockKeptApart: the lock's place overlaps a folder the workspaces
+            folder is kept apart from; no lock file was made.
         GpuLockMisconfigured: the workspaces root is set but unusable, or its
             location kept changing while it was taken.
         OSError: the lock file cannot be opened or locked.
@@ -414,6 +452,7 @@ def take_gpu_lock(job_type: str, command: str, *, log: logging.Logger | None = N
     log = log or logger
     for _ in range(_LOCATION_TRIES):
         path = lock_location(environ)
+        _lock_place_apart(path, environ)
         lock = GpuLock(path, job_type=job_type, command=command).acquire()
         try:
             still = lock_location(environ)
@@ -444,7 +483,10 @@ def lock_state(environ: Mapping[str, str] | None = None) -> dict[str, Any]:
     that cannot be told), and `problem` when it is not configured or cannot be
     used or checked, in which case every job is refused rather than started
     unlocked; `unset` says the problem is that no workspaces root is set (the
-    setting's own `unset`, never its words)."""
+    setting's own `unset`, never its words). A lock whose place overlaps a folder
+    the workspaces folder is kept apart from is such a problem (the write rule,
+    2026-12-16; `GpuLockKeptApart`), so the runner refuses every GPU start and
+    the dashboard's chip says why."""
     state: dict[str, Any] = {"configured": False, "path": None, "held_by": None,
                              "holder": None, "holder_alive": None, "problem": None,
                              "unset": False}
@@ -456,6 +498,10 @@ def lock_state(environ: Mapping[str, str] | None = None) -> dict[str, Any]:
         return {**state, "problem": str(exc)}
     except OSError as exc:  # a check `lock_location` does not wrap: still a refusal
         return {**state, "problem": f"the GPU lock's location cannot be checked ({exc})"}
+    try:
+        _lock_place_apart(path, environ)
+    except GpuLockKeptApart as exc:
+        return {**state, "problem": str(exc)}
     state.update(configured=True, path=str(path))
     try:
         held = _held(path)
@@ -524,6 +570,7 @@ def held_by_inference(state: Mapping[str, Any], pid: int | None = None) -> bool:
 __all__ = [
     "GpuLock",
     "GpuLockBusy",
+    "GpuLockKeptApart",
     "GpuLockMisconfigured",
     "GpuLockNotConfigured",
     "HOLDER_SUFFIX",

@@ -1148,7 +1148,7 @@ APART_FIX = "Name another folder, or correct the folders in {where} (Ref: {refs}
 #: each with where it came from; why; the fix in Settings.
 WRITE_IN_FOLDER = ("{what} {path} would be written in {folder} {root} ({root_from}), which "
                    "{relation} {other} {there} ({there_from}). {why} Correct one of the two in "
-                   "{where} (Ref: {refs}; a variable set at start wins over Settings). Nothing "
+                   "{where} (Ref: {refs}). A variable set at start wins over Settings. Nothing "
                    "was moved or removed.")
 #: **A write refused at a path no folder set for its purpose holds** (`write_apart`, the
 #: path case): the place, the folder it overlaps, why, and the fix.
