@@ -3038,7 +3038,11 @@ A **workspace** is one directory in the Workspaces folder: its graph export (`kg
   Source files folder, at `.incoming` or at a workspace's `runs/` is seen there, by a command and
   by a job the service starts; a folder above a run's layout is taken for a workspace only when it
   holds its `split_manifest.json`; and an export the rule refuses removes no staging an earlier
-  export left.
+  export left. *2026-12-16, probe 3:* a run directory written as `<workspace>/../run2` is the place
+  beside the workspace, as written plainly; an import run by hand compares its source files' places
+  before it stages the workspace. *2026-12-16, after Codex's review of `1301de18`:* the owner adopted
+  this rule, the GPU lock's refusal below and, for a trusted local host, the check that the service
+  started a job.
 - **What a refusal says** (2026-12-16): both places, where each came from ("in effect", "set, not
   in effect", or the flag), why the two are kept apart, and the fix: name another folder or a place
   outside it, or correct the folders in Settings › Data locations, with the variables to look at (a
@@ -3061,7 +3065,12 @@ A **workspace** is one directory in the Workspaces folder: its graph export (`kg
   its own Workspaces folder (BACKLOG 103). A folder mounted whole deeper inside a job's folders than
   the service can name when it starts the job (a stored file's digest folder already there, the
   test results' versions an import adds) is seen by the command run by hand, not by that job
-  (2026-12-16).
+  (2026-12-16). The check that the service started a job does not tell apart operators of the same
+  system account: operators who must be kept apart and share an account that can write the job
+  records need a permission separation of their own, not built. A path through a folder not there
+  yet, then `..` (`Sources/new/../../elsewhere/x`), leaves that empty folder where it passes
+  (BACKLOG 114); a build refused with a hand-given `--progress-file` has written that file
+  (BACKLOG 115) (2026-12-16, Codex's review of `1301de18`).
 - *Known issue (2026-12-15):* a command refused because nothing is set and no flag names the
   folder exits with status 2 from `acquire_sources.py`, `export_package.py`,
   `import_package.py` and `export_results.py`, and with status 1 from

@@ -186,6 +186,12 @@ concern — a modularity violation. Removing it **serves** the principle.
   source files folder; a package for the transfer folder. The same settings and the same real place
   give the same answer from every entry: a command by name or by path, the demo's default, a service
   job and a WebUI handler.
+  - **Adopted** *(2026-12-16, the owner, after Codex's review of `1301de18`)*: Codex recommended
+    this rule (O-0) and the GPU lock's refusal (D2: the lock is not put elsewhere instead, where two
+    jobs could each find the card free) for adoption, and the check that the service started a job
+    (D3) for a trusted local host; the owner had Codex explain the recommendations and raised no
+    objection (「我有請Codex說明過它的建議解法，並且至少在說明上我沒有異議。」). KEPT_APART and the
+    exceptions recorded here stay.
   - **The place compared** (the anchor): when the write is, or lies inside, the folder set for its
     purpose (by path or by identity), that folder is compared; otherwise the write's own resolved
     path. So `--workspace NAME`, `--workspace PATH` at the same place, the service build and
@@ -203,7 +209,12 @@ concern — a modularity violation. Removing it **serves** the principle.
     source store's staging, each role's folder and a file's digest folder, an export's staging,
     and an import's staging, fixture and run places in a workspace here); and the folder above a run
     layout is a workspace only when it holds its manifest (`split_manifest.json`), so a run copied
-    out of its workspace is judged by the record's own place.
+    out of its workspace is judged by the record's own place. *(2026-12-16, probe 3:)* whether a run
+    directory is given under its workspace is read from its spelling with each `..` folded, as the
+    operator reads it, while where it lands stays the place written: `<workspace>/../run2` is the
+    place beside the workspace, as `<parent>/run2` is, and `<workspace>/lnk/../run` with `lnk` a link
+    out of the workspace stays refused (F12); an import run by hand compares its source files'
+    places before either workspace step, as the service's start does (F13).
   - **The folders protected:** for each data location `server_settings.KEPT_APART` keeps the purpose
     from, the command's own folder for it, the folder in effect, and the folder set but not in effect
     because its own reader refuses it for an overlap (`_set_folder`).
@@ -256,6 +267,12 @@ concern — a modularity violation. Removing it **serves** the principle.
     folders at a place its start cannot name (a stored file's digest folder already there, the
     versions of the test results an import adds) is seen by a command run by hand, not by the job
     the service started, which does not compare again (D3); keep one mount per data folder.
+    *(2026-12-16, Codex's review of `1301de18`:)* the proof that the service started a job is for a
+    trusted local host: it does not tell apart operators of the same system account, so operators
+    who must be kept apart and share an account that can write the job records need a permission
+    separation of their own (not built); a path through a folder not there yet, then `..`
+    (`Sources/new/../../elsewhere/x`), leaves that empty folder where it passes (BACKLOG 114); a
+    build refused with a hand-given `--progress-file` has written that file (BACKLOG 115).
 - *Note (2026-12-01, review P2R-1):* a transfer folder not there now carries one neutral sentence as
   its problem (`server_settings.TRANSFER_DIR_NOT_THERE`, from the missing notice's parts), never a
   refusal's words, so `scripts/deployment_settings.py show`, the settings route (paths shown or

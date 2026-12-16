@@ -3060,7 +3060,10 @@ export SHEPHERD_INTAKE_DIR=/srv/shepherd/intake
   相同）；每次寫入都在它自己的位置判斷，而不只判斷它所屬的資料夾，所以整個掛載在 registry 的
   `sources/`、Source files 資料夾某個 role 的資料夾、`.incoming` 或 workspace 的 `runs/` 的資料夾，命令與
   服務啟動的工作都會在那裡發現；run 版面上方的資料夾，只有含 `split_manifest.json` 時才視為 workspace；
-  規則拒絕的匯出不會刪除先前匯出留下的暫存。
+  規則拒絕的匯出不會刪除先前匯出留下的暫存。*2026-12-16，第 3 輪驗證：* 寫成 `<workspace>/../run2` 的
+  訓練紀錄資料夾，與直接寫出的位置一樣，指的是 workspace 旁邊的位置；手動執行的匯入，會在暫存 workspace
+  之前先比對來源檔的位置。*2026-12-16，Codex 審查 `1301de18` 之後：* owner 採用這條規則、下方 GPU 鎖的
+  拒絕，以及在可信任的本機環境中確認工作由服務啟動的檢查。
 - **拒絕訊息的內容**（2026-12-16）：兩個位置、各自的來源（「in effect」、「set, not in effect」或參數名稱）、
   兩者必須分開的原因，以及修正方式：改用另一個資料夾或其外的位置，或在 Settings › Data locations 修正
   資料夾，並列出要檢查的變數（啟動時設定的變數優先於 Settings）。不會移動、覆寫或刪除任何內容。命令的
@@ -3077,6 +3080,10 @@ export SHEPHERD_INTAKE_DIR=/srv/shepherd/intake
   工作紀錄，就會略過比對。訓練在取得 GPU 鎖之後才被拒絕時，會在它自己的 Workspaces 資料夾留下空的鎖檔
   （BACKLOG 103）。整個掛載在工作資料夾內、但比服務啟動工作時能指出的位置更深之處的資料夾（已存在的來源
   檔 digest 資料夾、匯入加入的測試結果版本），手動執行命令時會發現，服務啟動的工作則不會（2026-12-16）。
+  確認工作由服務啟動的檢查，無法分辨同一個系統帳號下的不同操作者：需要彼此分開的操作者若共用可寫入工作
+  紀錄的帳號，必須另外做權限隔離，目前沒有建立。路徑經過尚不存在的資料夾再接 `..`
+  （`Sources/new/../../elsewhere/x`）時，會在經過的位置留下那個空資料夾（BACKLOG 114）；建圖在手動指定
+  `--progress-file` 時被拒絕，那個進度檔已經寫出（BACKLOG 115）（2026-12-16，Codex 審查 `1301de18`）。
 - *已知問題（2026-12-15）：* 因為沒有設定、也沒有參數指定資料夾而被拒絕時，`acquire_sources.py`、
   `export_package.py`、`import_package.py` 與 `export_results.py` 的結束碼為 2，
   `build_knowledge_graph.py`、`train_model.py`、`measure_scorer.py` 與 `import_cohort.py` 則為 1。

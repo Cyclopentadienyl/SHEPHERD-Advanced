@@ -52,6 +52,10 @@ from typing import Any, NamedTuple
 
 import pytest
 
+# The service's app state put back after every test, as for the unit tests: the CUDA
+# serving entry loads and stops, or is refused, in this process (S5-T1).
+from tests.fixtures.app_state import _app_state_flags_are_per_test  # noqa: F401
+
 pytest.importorskip("torch")
 pytest.importorskip("pronto")
 pytest.importorskip("gradio")
@@ -759,6 +763,15 @@ def _serving(site, case):
     return Outcome("done" if answer.success else "refused", str(answer.message),
                    site.W / ".shepherd-gpu.lock", site.W / ".shepherd-gpu.lock")
 
+
+
+def test_the_service_state_is_put_back_after_each_entry(request):
+    """S5-T1 (Codex's review of 1301de18): the CUDA serving entry loads and stops, or is
+    refused, in this process, and the not-serving record it left (``stopped`` or
+    ``load_refused``) was read as their own by two later serving tests in the same
+    process. This module takes the fixture that puts the service's state back after
+    every unit test (tests/fixtures/app_state.py), not a copy of its fields."""
+    assert "_app_state_flags_are_per_test" in request.fixturenames
 
 def _create_folder(site, case):
     from src.config.deployment_settings import KEY_WORKSPACES_ROOT
