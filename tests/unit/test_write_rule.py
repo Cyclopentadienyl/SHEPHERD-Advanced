@@ -678,3 +678,56 @@ def test_cp10_create_suggested_folder_keeps_the_rule(tmp_path, monkeypatch):
     monkeypatch.delenv(VARIABLE[T])
     path, said = create_folder(W)
     assert path is not None and path.is_dir()
+
+
+# --------------------------------------------------------------------------- the service's start
+def test_a_data_jobs_folders_are_kept_apart_before_its_record_and_its_child(tmp_path,
+                                                                           monkeypatch):
+    """`start_data_job(folders=)`: the folders a data job's arguments pass are
+    compared, in the start's one reading, with every folder set, before the record is
+    written and the child started: a build or an import whose workspaces folder is
+    the transfer folder set (G2), a Get whose source files folder is the transfer
+    folder set (G8), an import whose workspaces folder is the source files folder
+    set (G9), and an export that would write a package around the workspace it reads
+    are refused, "Nothing was started."; folders apart start."""
+    import src.api.services.training_manager as tm
+
+    manager = tm.TrainingManager()
+    monkeypatch.setattr("subprocess.Popen", lambda *a, **k: pytest.fail("a process started"))
+    reached = []
+    monkeypatch.setattr(manager, "_data_start_locked", lambda *a: reached.append(a[1]) or "")
+    made = _folders(tmp_path, monkeypatch, **W_IS_T)
+    s_is_t = _folders(tmp_path / "g8", monkeypatch, **{**APART, "T": "S"})
+    w_is_s = _folders(tmp_path / "g9", monkeypatch, **{**APART, "S": "W"})
+    cases = [
+        (W_IS_T, made, "build", lambda m: {W: m["W"]}, None, "is the workspaces folder"),
+        (W_IS_T, made, "package_import", lambda m: {W: m["W"]}, None, "is the workspaces"),
+        ({**APART, "T": "S"}, s_is_t, "sources", lambda m: {S: m["S"]}, None,
+         "is the source files folder"),
+        ({**APART, "S": "W"}, w_is_s, "package_import", lambda m: {W: m["W"]}, None,
+         "is the workspaces folder"),
+        (APART, s_is_t, "package_export", lambda m: {T: m["T"]},
+         lambda m: m["T"] / "ws", "contains the workspace"),
+    ]
+    for set_at, folders_of, kind, folders, workspace, words in cases:
+        _no_folders(monkeypatch, tmp_path)
+        for key, where in set_at.items():
+            monkeypatch.setenv(VARIABLE[globals()[key]], str(
+                folders_of[where[0]] / where[2:] if len(where) > 1 else folders_of[where]))
+        result = manager.start_data_job(
+            kind, job_id=manager.new_job_id(kind), args=[], inputs={}, owned_paths=[],
+            folders=folders(folders_of),
+            workspace=workspace(folders_of) if workspace else None)
+        assert result["success"] is False, (kind, result)
+        assert words in result["error"] and result["error"].endswith(
+            "Settings › Data locations (Ref: SHEPHERD_TRANSFER_DIR). Nothing was started."
+            if workspace else "Nothing was started."), result["error"]
+    assert reached == []
+    apart = _folders(tmp_path / "apart", monkeypatch, **APART)
+    for kind, folders in (("build", {W: apart["W"]}), ("sources", {S: apart["S"]}),
+                          ("package_export", {T: apart["T"], S: apart["S"], R: apart["R"]}),
+                          ("package_import", {W: apart["W"], S: apart["S"]})):
+        result = manager.start_data_job(kind, job_id=manager.new_job_id(kind), args=[],
+                                        inputs={}, owned_paths=[], folders=folders)
+        assert result["success"] is True, result
+    assert len(reached) == 4

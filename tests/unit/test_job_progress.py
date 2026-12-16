@@ -241,7 +241,7 @@ tm.JOB_TYPES["probe"] = tm.JobType("probe", "A probe data job", "No probe data j
 manager = tm.TrainingManager()
 job_id = manager.new_job_id("probe")
 started = manager.start_data_job("probe", job_id=job_id, args=[sys.argv[3]], inputs={},
-                                 owned_paths=[])
+                                 owned_paths=[], folders={})
 assert started["success"], started
 print(manager.running_jobs()[0]["pid"], flush=True)
 time.sleep(600)

@@ -61,6 +61,7 @@ from typing import Any, Dict, List, Mapping, NamedTuple, Optional, Sequence, Tup
 from src.api.services import server_lists
 from src.api.services.training_manager import start_from_one_reading, training_manager
 from src.config import server_settings
+from src.config.deployment_settings import KEY_SOURCES_DIR
 from src.config.kg_sources import SOURCE_ROLES, check_source_url
 
 __all__ = ["AcquisitionRefused", "CHOICES", "JOB_KIND", "RequestItem", "UPLOAD_RETIRED", "retry",
@@ -108,9 +109,18 @@ class _Plan(NamedTuple):
 
 
 def _sources_root(environ: Optional[Mapping[str, str]]) -> Path:
+    """The source files folder in effect, **kept apart as Settings keeps it** (the
+    write rule, 2026-12-16): its reader compares it with the older folders in
+    effect; this also compares it with a newer one set and not in effect (a
+    transfer folder set at its path), before the job's staging is made in it."""
     setting = server_settings.sources_directory(environ)
     if not setting.available:
         raise AcquisitionRefused(setting.problem)
+    try:
+        server_settings.command_folders_apart({KEY_SOURCES_DIR: setting.value}, flags={},
+                                              environ=environ)
+    except server_settings.DirectoryRefused as exc:
+        raise AcquisitionRefused(f"{exc} Nothing was started.") from None
     return setting.value
 
 
@@ -234,7 +244,8 @@ def _start(items: Sequence[RequestItem]) -> Dict[str, Any]:
     try:
         result = training_manager.start_data_job(
             JOB_KIND, job_id=job_id, args=plan.args, inputs=plan.inputs,
-            owned_paths=[plan.staging])
+            owned_paths=[plan.staging],
+            folders={KEY_SOURCES_DIR: Path(plan.inputs["sources_dir"])})
     except BaseException:
         shutil.rmtree(plan.staging, ignore_errors=True)
         raise

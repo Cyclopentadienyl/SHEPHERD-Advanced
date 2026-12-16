@@ -58,6 +58,7 @@ from src.api.services.training_manager import (
     training_manager,
 )
 from src.config import server_settings
+from src.config.deployment_settings import KEY_WORKSPACES_ROOT
 from src.config.kg_sources import ROLE_NAMES, SOURCE_ROLES
 
 __all__ = ["BuildForm", "JOB_KIND", "check_build_form", "name_problem", "new_workspace_target",
@@ -258,5 +259,8 @@ def _start_build(form: BuildForm, names: Optional[Mapping[str, str]]) -> Dict[st
               "form": _form_inputs(form),
               "files": {role: str(request.sources[role].path) for role in SOURCE_ROLES}}
     staging = root / f".build-{job_id}"
+    # The workspaces folder kept apart in this reading (the write rule): the new
+    # workspace lies inside it, so its place is the folder's own decision.
     return training_manager.start_data_job(JOB_KIND, job_id=job_id, args=args, inputs=inputs,
-                                           owned_paths=[staging])
+                                           owned_paths=[staging],
+                                           folders={KEY_WORKSPACES_ROOT: root})

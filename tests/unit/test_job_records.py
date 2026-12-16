@@ -359,7 +359,8 @@ def test_a_data_start_that_breaks_a_rule_starts_nothing(runner, tmp_path, monkey
              "unnamed": [tmp_path / ".incoming" / "staging"]}.get(change.get("owned"), [])
     result = manager.start_data_job(change.get("kind", KIND), job_id=job_id,
                                     args=change.get("args", ["sleep"]),
-                                    inputs=change.get("inputs", {}), owned_paths=owned)
+                                    inputs=change.get("inputs", {}), owned_paths=owned,
+                                    folders=change.get("folders", {}))
     assert result["success"] is False and words in result["error"], result
     assert result["error"].endswith("Nothing was started.") and result["status"] == "idle"
     assert list(records.glob("*.json")) == [], "a refused start writes no record"

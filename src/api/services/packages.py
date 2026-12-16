@@ -80,6 +80,12 @@ from src.api.services.training_manager import (
     training_manager,
 )
 from src.config import server_settings
+from src.config.deployment_settings import (
+    KEY_REGISTRY,
+    KEY_SOURCES_DIR,
+    KEY_TRANSFER_DIR,
+    KEY_WORKSPACES_ROOT,
+)
 from src.config.kg_sources import ROLE_NAMES, SOURCE_ROLES
 from src.evaluation.package_transfer import (
     DRIVE_MARGIN,
@@ -1230,8 +1236,14 @@ def _start_export(form: ExportForm) -> Dict[str, Any]:
               "transfer_dir": str(transfer), "device": plan.folder.device}
     from src.kg.source_store import INCOMING
 
+    # The folders this export's arguments pass, kept apart in this reading (the
+    # write rule), with the workspace it reads.
+    folders = {KEY_TRANSFER_DIR: transfer,
+               KEY_SOURCES_DIR: plan._sources_dir if sources else None,
+               KEY_REGISTRY: registry}
     return training_manager.start_data_job(EXPORT_KIND, job_id=job_id, args=args, inputs=inputs,
-                                           owned_paths=[transfer / INCOMING / job_id])
+                                           owned_paths=[transfer / INCOMING / job_id],
+                                           folders=folders, workspace=plan._workspace_dir)
 # =============================================================================
 # Import
 # =============================================================================
@@ -1815,5 +1827,9 @@ def _start_import(form: ImportForm) -> Dict[str, Any]:
               "results": [{"label": label, "run_id": run_id, "state": state}
                           for label, run_id, state in preview.results],
               "results_cause": results_cause}
+    # The folders this import's arguments pass, kept apart in this reading (the
+    # write rule): a new workspace, or one reused, lies inside the workspaces
+    # folder, so its place is the folder's own decision.
+    folders = {KEY_WORKSPACES_ROOT: root, KEY_SOURCES_DIR: sources_dir, KEY_REGISTRY: registry}
     return training_manager.start_data_job(IMPORT_KIND, job_id=job_id, args=args, inputs=inputs,
-                                           owned_paths=owned)
+                                           owned_paths=owned, folders=folders)

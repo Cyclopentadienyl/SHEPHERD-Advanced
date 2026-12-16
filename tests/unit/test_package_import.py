@@ -1229,7 +1229,7 @@ def _ran(manager, kind, args, inputs, owned):
     job_id = manager.new_job_id(kind)
     owned = [Path(str(path).format(job_id=job_id)) for path in owned]
     started = manager.start_data_job(kind, job_id=job_id, args=args, inputs=inputs,
-                                     owned_paths=owned)
+                                     owned_paths=owned, folders={})
     assert started["success"], started
     deadline = time.monotonic() + 300
     while True:

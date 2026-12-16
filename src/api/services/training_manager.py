@@ -159,7 +159,8 @@ from typing import (
 import yaml
 
 from src.api.services.response_models import UNEXPECTED_IN_LOG
-from src.config import deployment_settings
+from src.config import deployment_settings, server_settings
+from src.config.deployment_settings import KEY_REGISTRY, KEY_WORKSPACES_ROOT
 from src.config.atomic_json import ensure_directory, write_json_atomic
 from src.config.serving_device import requested_serving_device
 from src.utils.gpu_lock import STOP_INFERENCE, held_by_inference, lock_state
@@ -806,7 +807,9 @@ class TestRunInputs:
                 line's refusal of `--training-evidence`, said before a process
                 is started), a digest that is not a full SHA-256, a path that
                 is not absolute, or a registry or label the registry's rules
-                refuse.
+                refuse; or the report, or with `record` the evaluation record,
+                would be written where Settings would not allow its folder (the
+                write rule, `server_settings.KeptApart`).
         """
         from src.evaluation import cohort_registry, protocols
 
@@ -831,7 +834,15 @@ class TestRunInputs:
                                  "server's lists give it.")
         root = cohort_registry.validate_registry(self.registry)
         label = cohort_registry.validate_label(self.version_label)
-        return root / cohort_registry.VERSIONS_DIR / label / cohort_registry.REPORTS_DIR
+        reports = root / cohort_registry.VERSIONS_DIR / label / cohort_registry.REPORTS_DIR
+        # The write rule (2026-12-16), before a process is started: the report in
+        # the registry, and with `record` the evaluation record beside the
+        # checkpoint, only where Settings would allow their folders (BACKLOG 109).
+        server_settings.write_apart(KEY_REGISTRY, reports, what="The test report")
+        if self.record:
+            server_settings.write_apart(KEY_WORKSPACES_ROOT, self.checkpoint,
+                                        what="The evaluation record beside the checkpoint")
+        return reports
 
     def summary(self) -> Dict[str, Any]:
         """The inputs as a status shows them."""
@@ -2484,7 +2495,9 @@ class TrainingManager:
 
     def start_data_job(self, kind: str, *, job_id: str, args: Sequence[str],
                        inputs: Mapping[str, Any],
-                       owned_paths: Sequence[Path]) -> Dict[str, Any]:
+                       owned_paths: Sequence[Path],
+                       folders: Mapping[str, Path],
+                       workspace: Path | None = None) -> Dict[str, Any]:
         """**Start a data job** (a source download batch, a workspace build):
         the script its `JOB_TYPES` row names, with `args`, and the runner's own
         ``--job-id <job_id> --progress-file <file>`` appended, in the data
@@ -2501,11 +2514,24 @@ class TrainingManager:
         (`_owned_path_problem`: its name carries the job id, in an
         `INCOMING` directory or directly in that recorded root).
 
+        **The job's folders are kept apart here, once** (the write rule,
+        2026-12-16): `folders` holds the data folders the job's arguments pass,
+        by data location key, as the caller read them in its one reading, and
+        `workspace` the one workspace an export reads. They are compared with
+        each other and with every folder set, in effect or set and not in
+        effect (`server_settings.command_folders_apart`, ``in_effect`` True),
+        before the record is written and the child started; a write inside one
+        of them is the folder's own decision (the anchor rule). So the child,
+        which the runner proves it started (`job_progress.started_by_runner`),
+        keeps the places it was given and reads no setting, and a Settings
+        change since does not change its choice.
+
         **Refused, nothing started and nothing removed**, when: `kind` is not
         a data job type; `job_id` is not this kind's or was used before;
         `args` already carry the runner's own flags; `inputs` are not plain
-        data; an owned path breaks the rule; the slots are closed; or the data
-        slot is busy (named by the running job's noun). The GPU lock is never
+        data; an owned path breaks the rule; its folders overlap a folder they
+        are kept apart from; the slots are closed; or the data slot is busy
+        (named by the running job's noun). The GPU lock is never
         read: a data job needs no CUDA and no workspaces root of the runner's.
         **A refusal's status is job `job_id`'s own**, as `job_status` reads
         it: ``idle`` for a job that never started, never the status of
@@ -2555,6 +2581,12 @@ class TrainingManager:
             problem = _owned_path_problem(path, job_id, plain)
             if problem:
                 return refused(f"The job may not own that path: {problem}.")
+        try:
+            server_settings.command_folders_apart(
+                folders, flags={},
+                workspace=(workspace, server_settings.IN_EFFECT) if workspace else None)
+        except server_settings.DirectoryRefused as exc:
+            return refused(str(exc))
 
         with self._lock:
             error = self._data_start_locked(kind_row, job_id, args, plain, owned)
