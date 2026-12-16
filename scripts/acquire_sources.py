@@ -263,12 +263,21 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             print(f"acquire_sources: {exc}. Nothing was done.", file=sys.stderr)
             return EXIT_USAGE
 
+        from src.config.server_settings import DirectoryRefused
         from src.kg.acquire import acquire
         from src.ontology.download import DestinationPolicy
 
         print(f"Getting {len(items)} source file(s) into {root} (job {job_id}).", flush=True)
-        results = acquire(root, items, job_id=job_id,
-                          policy=DestinationPolicy(allowed_hosts=allowed), progress=progress)
+        try:
+            results = acquire(root, items, job_id=job_id,
+                              policy=DestinationPolicy(allowed_hosts=allowed), progress=progress)
+        except DirectoryRefused as exc:
+            # The write rule at the places the batch writes, its staging and each
+            # role's folder (fix round 2 of the write rule, F9, 2026-12-16): refused
+            # before anything is made, in the rule's words, exit 2 as the folder's.
+            print(f"acquire_sources: {str(exc).rstrip().rstrip('.')}. Nothing was done.",
+                  file=sys.stderr)
+            return EXIT_USAGE
         # The batch is over: nothing more can be published, so a cancel from
         # here on changes nothing (the runner reads this exit as it is).
         signal.signal(signal.SIGINT, signal.SIG_IGN)

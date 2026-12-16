@@ -1258,6 +1258,11 @@ def test_f9_a_folder_mounted_whole_where_the_source_store_writes_is_seen(tmp_pat
     with pytest.raises(source_store.SourceRefused, match="is, by another path, the transfer"):
         source_store.publish(made["S"], "hpo", given, receipt)
     assert _digest(tmp_path) == before
+    import scripts.acquire_sources as acquire_sources  # the command says it, exit 2
+
+    monkeypatch.setattr(server_settings, "os", _SecondPath({made["S"] / "hpo": made["T"]}))
+    assert acquire_sources.main(["--sources-dir", str(made["S"]), f"hpo={given}"]) == 2
+    assert _digest(tmp_path) == before
     monkeypatch.setattr(server_settings, "os", os)
     (kept,) = acquire(made["S"], [item], job_id=job, policy=None)
     assert kept.kept, kept

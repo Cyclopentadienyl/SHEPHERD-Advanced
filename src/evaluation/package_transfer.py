@@ -164,7 +164,7 @@ from typing import (
     Tuple,
 )
 
-from src.config.deployment_settings import KEY_TRANSFER_DIR, KEY_WORKSPACES_ROOT
+from src.config.deployment_settings import KEY_SOURCES_DIR, KEY_TRANSFER_DIR, KEY_WORKSPACES_ROOT
 from src.config.kg_sources import SOURCE_ROLES
 from src.config.server_settings import DirectoryRefused
 from src.evaluation.workspace_check import verify_workspace
@@ -1542,8 +1542,15 @@ def _import_sources(manifest: Manifest, package: Path, request: ImportRequest,
     (review Q3-R1, 2026-12-02: one batch acquired every later file too, and
     the words called them added before it stopped).
 
+    **The write rule at the places it writes** (fix round 2 of the write rule,
+    F9, 2026-12-16; `_write_apart`): the acquisition's staging and the folder of
+    each role it adds, all before the first file is acquired, so a folder mounted
+    whole at ``<sources>/hpo`` refuses the import with no source added, rather
+    than the acquisition's own check stopping it after the roles before it.
+
     Raises:
-        TransferRefused: reason ``differs``, naming the source's path."""
+        TransferRefused: reason ``differs``, naming the source's path; reason
+            ``kept_apart``, a place the write rule refuses."""
     out: List[Tuple[str, str, str, Optional[str]]] = []
     if not manifest.sources:
         return out
@@ -1569,6 +1576,12 @@ def _import_sources(manifest: Manifest, package: Path, request: ImportRequest,
         out.append((source.role, source.sha256, "already_kept", None))
         if progress is not None:
             progress.item(source.role, "already_kept", sha256=source.sha256)
+    if items:
+        _write_apart(KEY_SOURCES_DIR, root / source_store.INCOMING / request.job_id,
+                     "The source files' staging", "checking", _import_refused)
+    for item in items:
+        _write_apart(KEY_SOURCES_DIR, root / item.role, f"The {item.role} files' folder",
+                     "checking", _import_refused)
     try:
         for item in items:
             (result,) = acquire(root, [item], job_id=request.job_id, policy=None,

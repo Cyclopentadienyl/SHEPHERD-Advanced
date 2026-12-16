@@ -457,6 +457,29 @@ def test_f9_a_transfer_folder_mounted_at_the_workspaces_runs_takes_no_import(wor
     assert tree(ws) == before and os.listdir(transfer) == []
 
 
+def test_f9_a_transfer_folder_mounted_at_a_role_folder_takes_no_source_file(pkg, b, tmp_path,
+                                                                             monkeypatch):
+    """Fix round 2 of the write rule, F9, at an import's source files: the source
+    store was checked at its root, so a transfer folder mounted whole at
+    ``<sources>/hpo`` took the file's claim and its folder. The staging and each
+    role's folder it adds are compared before the first file is acquired: refused
+    with ``kept_apart``, no workspace and no source file added."""
+    from src.config import server_settings
+    from tests.unit.test_write_rule import _SecondPath
+
+    root, sources = b
+    transfer = tmp_path / "T"
+    transfer.mkdir()
+    monkeypatch.setenv("SHEPHERD_TRANSFER_DIR", str(transfer))
+    monkeypatch.setattr(server_settings, "os",
+                        _SecondPath({sources.resolve() / "hpo": transfer.resolve()}))
+    error = _refused(pkg("model"), b, "kept_apart", "The hpo files' folder ",
+                     f"is, by another path, the transfer folder {transfer.resolve()}")
+    assert error.stage == "checking"
+    _untouched(b)
+    assert os.listdir(transfer) == []
+
+
 def test_a_differing_fixture_here_refuses_the_gene_run_by_name(world, pkg, b):
     from src.kg.task_fixture import FIXTURE_DIR
 
