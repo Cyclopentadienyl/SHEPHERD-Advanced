@@ -237,6 +237,7 @@ __all__ = [
     "INTAKE_DIR_NOT_SET",
     "INTAKE_FORMAT",
     "KEPT_APART",
+    "KeptApart",
     "LOCAL_ENTRY",
     "NO_IMPORT_FOLDER",
     "NO_RESULTS_REGISTRY",
@@ -299,11 +300,26 @@ __all__ = [
     "training_evidence_dirs",
     "transfer_directory",
     "workspaces_root",
+    "write_apart",
 ]
 
 
 class DirectoryRefused(ValueError):
     """A directory an operator named is not one this rule accepts."""
+
+
+class KeptApart(DirectoryRefused):
+    """**Two data locations that overlap where Settings keeps them apart**
+    (`KEPT_APART`; `command_folders_apart`, `write_apart`): a command's folders,
+    or a write and a folder set (the write rule, 2026-12-16). `key` is the data
+    location of the folder or the write refused, `other` the one it overlaps,
+    so a surface that names no path can still say which two
+    (`src.api.main`'s CUDA serving refusal)."""
+
+    def __init__(self, message: str, *, key: str, other: str) -> None:
+        super().__init__(message)
+        self.key = key
+        self.other = other
 
 
 class DirectoryUncheckable(DirectoryRefused):
@@ -1124,6 +1140,21 @@ APART_WHY: Mapping[str, str] = {
     KEY_TRANSFER_DIR: ("The transfer folder is kept apart from the other data folders, so no "
                        "package lands among their files: give a folder outside each."),
 }
+#: **How a command's refusal of two of its folders says the fix** (the write rule,
+#: 2026-12-16): the sentence after `APART_WHY`, naming both variables.
+APART_FIX = "Name another folder, or correct the folders in {where} (Ref: {refs})."
+#: **A write refused in the folder set for its purpose** (`write_apart`, the anchored
+#: case): the place, the folder it would be written in, and the folder that one overlaps,
+#: each with where it came from; why; the fix in Settings.
+WRITE_IN_FOLDER = ("{what} {path} would be written in {folder} {root} ({root_from}), which "
+                   "{relation} {other} {there} ({there_from}). {why} Correct one of the two in "
+                   "{where} (Ref: {refs}; a variable set at start wins over Settings). Nothing "
+                   "was moved or removed.")
+#: **A write refused at a path no folder set for its purpose holds** (`write_apart`, the
+#: path case): the place, the folder it overlaps, why, and the fix.
+WRITE_AT_PATH = ("{what} {path} {relation} {other} {there} ({there_from}). {why} Name a place "
+                 "outside it, or correct the folders in {where} (Ref: {refs}). Nothing was "
+                 "moved or removed.")
 
 
 def _newer(key: str, other: str) -> str:
@@ -1547,7 +1578,8 @@ SET_NOT_IN_EFFECT = "set, not in effect"
 def command_folders_apart(folders: Mapping[str, Any], *, flags: Mapping[str, str],
                           in_effect: bool = True,
                           environ: Mapping[str, str] | None = None,
-                          workspace: tuple[Any, str] | None = None) -> None:
+                          workspace: tuple[Any, str] | None = None,
+                          writes: Iterable[tuple[str, Any, str]] = ()) -> None:
     """**The folders one command uses are kept apart as Settings keeps them**
     (`KEPT_APART`; Codex's review of 4b0e5b83, B3, 2026-12-15). Until then a
     folder named by its flag was checked alone (`command_folder`), so
@@ -1599,17 +1631,37 @@ def command_folders_apart(folders: Mapping[str, Any], *, flags: Mapping[str, str
     the files land in the folder Settings refuses. Two folders only in
     effect are not compared here: that is Settings' own check.
 
-    `in_effect` is False for a job the service started (its runner gives it
-    ``--progress-file``): the service read every folder once and its readers
-    kept them apart before it started the job, and passed each by flag
-    (`TrainingManager.start_data_job`), so the job compares the folders it is
-    given and reads no setting: one changed since does not change its choice.
+    **A write is kept apart as its folder is** (`writes`; the write rule, Codex's
+    rule of 2026-12-16, CONFIG_AUTHORITY.md): each item is ``(key, target, what)``,
+    a place this command writes for the data location `key` (a new workspace, a
+    run, the GPU lock, a report, a package) and the words that name it ("The
+    workspace"). The place compared is decided by one anchor rule: when `target`
+    is, or lies inside, a folder set for `key` (the command's own, else the one
+    set, in effect or not: `_set_folder`), that folder is compared; otherwise
+    `target` itself, resolved, and the folders beside a path are never taken for
+    one of `key`. It is compared with every folder set for each key `KEPT_APART`
+    keeps `key` from, the command's own and, with `in_effect`, the one set. So
+    a workspace by name or by path, the demo's default, a service build and the
+    GPU lock agree for one real place under one set of settings. A write is
+    checked after the folders' pairs and before the workspace below.
+
+    `in_effect` is False **only for a data job the runner started**
+    (`src.utils.job_progress.started_by_runner`: the runner's pid is this
+    process's parent, and its record, open and owned by that pid, names the
+    progress file this process was given), whose folders
+    `TrainingManager.start_data_job` kept apart with `in_effect` True in its one
+    reading before it started the child. The job then compares the folders it
+    is given and reads no setting: one changed since does not change its choice,
+    and a write with no folder of its own is compared with nothing. A
+    ``--progress-file`` given by hand proves nothing (BACKLOG 107).
 
     Raises:
-        DirectoryRefused: two folders overlap, in `_apart_refusal`'s words
-            (the newer of the two first, the transfer folder before the
-            workspace), each path followed by its flag, "in effect" or "set,
-            not in effect".
+        KeptApart: two folders overlap, in `_apart_refusal`'s words (the newer
+            of the two first, the transfer folder before the workspace), each
+            path followed by its flag, "in effect" or "set, not in effect",
+            then how to fix it (`APART_FIX`); or a write overlaps a folder kept
+            apart from its own (`WRITE_IN_FOLDER`, `WRITE_AT_PATH`). A
+            `DirectoryRefused`.
     """
     own = {key: (Path(value), flags.get(key, IN_EFFECT))
            for key, value in folders.items() if value is not None}
@@ -1637,17 +1689,81 @@ def command_folders_apart(folders: Mapping[str, Any], *, flags: Mapping[str, str
                     refusal = _apart_refusal(key, mine, {other: (there,)},
                                              {key: mine_from, other: there_from})
                     if refusal is not None:
-                        raise DirectoryRefused(refusal)
+                        fix = APART_FIX.format(where=DATA_LOCATIONS, refs=(
+                            f"{SAVED_VARIABLES[key]}, {SAVED_VARIABLES[other]}"))
+                        raise KeptApart(f"{refusal} {fix}", key=key, other=other)
+    for key, target, what in writes:
+        _write_refusal(key, target, what, sides)
     transfers = sides(KEY_TRANSFER_DIR) if workspace is not None else []
     if not transfers:
         return
     (transfer, transfer_from, _own), there = transfers[0], _as_resolved(workspace[0])
     relation = None if there is None else _overlap(transfer, there)
     if relation is not None:
-        raise DirectoryRefused(
+        fix = APART_FIX.format(where=DATA_LOCATIONS, refs=SAVED_VARIABLES[KEY_TRANSFER_DIR])
+        raise KeptApart(
             f"{FIELD_NAMES[KEY_TRANSFER_DIR]} {transfer} ({transfer_from}) "
             f"{relation} the workspace {there} ({workspace[1]}). "
-            f"{APART_WHY[KEY_TRANSFER_DIR]}")
+            f"{APART_WHY[KEY_TRANSFER_DIR]} {fix}",
+            key=KEY_TRANSFER_DIR, other=KEY_WORKSPACES_ROOT)
+
+
+def _write_refusal(key: str, target: Any, what: str,
+                   sides: Callable[[str], list[tuple[Path, str, bool]]]) -> None:
+    """One write of `command_folders_apart`'s `writes`: `target`, written for the
+    data location `key`, judged by the anchor rule against `sides` (that call's
+    folders, the command's own first, then the one set).
+
+    Raises:
+        KeptApart: the place compared overlaps a folder `KEPT_APART` keeps `key`
+            from (`WRITE_IN_FOLDER`, `WRITE_AT_PATH`)."""
+    path = _as_resolved(os.path.abspath(os.fspath(target)))
+    if path is None:
+        return
+    anchor = None
+    for root, root_from, _own in sides(key):
+        relation = _overlap(path, root)
+        if relation is not None and not relation.startswith("contains"):
+            anchor = (root, root_from)
+            break
+    place = anchor[0] if anchor is not None else path
+    for other in KEPT_APART.get(key, ()):
+        for there, there_from, _own in sides(other):
+            relation = _overlap(place, there)
+            if relation is None:
+                continue
+            words = {"what": what, "path": path, "relation": relation,
+                     "other": FIELD_NAMES[other], "there": there, "there_from": there_from,
+                     "why": APART_WHY[_newer(key, other)], "where": DATA_LOCATIONS}
+            if anchor is not None:
+                raise KeptApart(WRITE_IN_FOLDER.format(
+                    folder=FIELD_NAMES[key], root=anchor[0], root_from=anchor[1],
+                    refs=f"{SAVED_VARIABLES[key]}, {SAVED_VARIABLES[other]}", **words),
+                    key=key, other=other)
+            raise KeptApart(WRITE_AT_PATH.format(refs=SAVED_VARIABLES[other], **words),
+                            key=key, other=other)
+
+
+def write_apart(key: str, target: Any, *, what: str,
+                environ: Mapping[str, str] | None = None) -> None:
+    """**A write for the data location `key` into `target` is allowed only where
+    Settings would allow that folder** (the write rule, Codex's rule of
+    2026-12-16; CONFIG_AUTHORITY.md): `command_folders_apart` with this one
+    write and no folder of a command's own, compared with every folder set (in
+    effect, or set and not in effect). The one check the shared writers call
+    just before their first file change (the workspace publish, the run
+    directory, the GPU lock, the registry's writers, the evaluation record, the
+    source store, the package, the gene fixture; through
+    `src.utils.job_progress.job_write_apart` where a data job the runner started
+    may call it), so a new entry gets it by reusing them. Reads nothing but the
+    settings; writes nothing.
+
+    `what` names the place in the refusal ("The workspace", "The GPU lock").
+
+    Raises:
+        KeptApart: the place overlaps a folder `KEPT_APART` keeps `key` from. A
+            `DirectoryRefused`, so a `ValueError`; nothing was written."""
+    command_folders_apart({}, flags={}, environ=environ, writes=((key, target, what),))
 
 
 def _set_folder(key: str, environ: Mapping[str, str] | None) -> tuple[Path, str] | None:

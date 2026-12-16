@@ -163,7 +163,18 @@ from src.config import deployment_settings
 from src.config.atomic_json import ensure_directory, write_json_atomic
 from src.config.serving_device import requested_serving_device
 from src.utils.gpu_lock import STOP_INFERENCE, held_by_inference, lock_state
-from src.utils.job_progress import OWNER_ENV, PUBLISHED, progress_file, read_progress
+from src.utils.job_progress import (
+    OPEN_STATUSES,
+    OWNER_ENV,
+    PUBLISHED,
+    RECORD_FORMAT,
+    job_records_directory,
+    progress_file,
+    read_progress,
+)
+from src.utils.job_progress import job_id_kind as _job_id_kind
+from src.utils.job_progress import read_record as _read_record
+from src.utils.job_progress import record_path as _record_path
 from src.utils.logger import TRACEBACK_MARK
 from src.utils.training_device import DEVELOPMENT_DEVICE_REF, NO_USABLE_GPU
 
@@ -186,11 +197,12 @@ _SLOT_WORDS = {GPU: "the GPU slot", DATA: "the data slot"}
 #: still runs until its process has ended.
 BUSY_STATUSES = ("running", "stopping")
 
-#: A data job's record format (`open_records`), compared exactly.
-RECORD_FORMAT = "shepherd-job-record/1"
-#: The record statuses a service that died can leave: the job was submitted
-#: (written before its process was started), running, or being stopped.
-OPEN_STATUSES = ("starting", *BUSY_STATUSES)
+# A data job's record format (`RECORD_FORMAT`, `open_records`) and the statuses
+# a service that died can leave (`OPEN_STATUSES`: ``starting`` and the busy
+# ones) are `src.utils.job_progress`'s, with the record's one reader
+# (`_read_record`) and its directory (`job_records_directory`): a data job's
+# child reads its record too (`job_progress.started_by_runner`), and `src.utils`
+# may not import this module.
 #: The newest records kept per job type (§4.2): enough for a restart, never a history.
 RECORDS_KEPT = 50
 #: A record's mode, and its directory's: they name server paths.
@@ -212,8 +224,6 @@ SETTINGS_APPLIED_MEANWHILE = ("Settings were applied while this job was being pr
                               "what it read is no longer in use. Start it again. "
                               "Nothing was started.")
 READING_ATTEMPTS = 3
-#: A job id: ``<type>-<YYYYmmdd>-<HHMMSS>-<6 hex>`` (`new_job_id`).
-_JOB_ID = re.compile(r"(?P<kind>[a-z][a-z0-9_]*)-\d{8}-\d{6}-[0-9a-f]{6}")
 #: What a data job's status says when its service stopped while it ran.
 INTERRUPTED = "Interrupted when the service stopped."
 INTERRUPTED_AFTER_PUBLISH = ("Interrupted when the service stopped, after its result was "
@@ -573,77 +583,12 @@ def _new_job_id(kind: str) -> str:
     return f"{kind}-{datetime.now(timezone.utc):%Y%m%d-%H%M%S}-{secrets.token_hex(3)}"
 
 
-def _job_id_kind(job_id: Any) -> Optional[str]:
-    """The job type a well-formed job id names, or None: an id that is not
-    one is never joined to a path."""
-    if not isinstance(job_id, str):
-        return None
-    match = _JOB_ID.fullmatch(job_id)
-    return match.group("kind") if match else None
-
-
 def _utc(moment: Optional[datetime]) -> Optional[str]:
     """A time as a record and a data job's status give it (``…Z``); a naive
     time is this host's local time, as `datetime.now()` gives it."""
     if moment is None:
         return None
     return moment.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-
-
-def job_records_directory(environ: Optional[Mapping[str, str]] = None) -> Optional[Path]:
-    """**Where this service keeps its data jobs' records**:
-    ``<state directory>/jobs/<instance key>``, the state directory and the
-    key of one configuration as the launcher names them
-    (`launch_instance.state_directory`, `instance_key` of the repository root
-    and the saved settings file), so an A/B slot with its own settings file
-    keeps its own records. None when there is no state directory (no HOME):
-    the service then keeps no records, and a restart has none to recover."""
-    from src.config.deployment_settings import settings_location
-    from src.utils.launch_instance import instance_key, state_directory
-
-    state = state_directory(environ)
-    if state is None:
-        return None
-    return state / "jobs" / instance_key(PROJECT_ROOT, settings_location(environ).path)
-
-
-def _record_path(directory: Path, job_id: str) -> Path:
-    return Path(directory) / f"{job_id}.json"
-
-
-def _read_record(path: Path) -> Optional[Dict[str, Any]]:
-    """The job record at `path`, or None when it is absent or is not one (not
-    JSON, another format, a job id that is not well formed or not its file's
-    name, or not plain data): such a file says nothing about a job. Never a
-    provenance input.
-
-    **What it holds is plain data** (`checkpoint_paths.plain_data`, the one
-    rule for a value read from a file that an answer carries; review fix
-    DS-R1, 2026-12-01): `job_status` and `last_job` carry its error message
-    and inputs to every page that shows the job, and JSON's escapes let a file
-    hold a lone surrogate (``"\\ud800"``), which no answer can encode. One in
-    a build's error message or its workspace name made Workspaces' build view
-    fail at every drawing after a restart. This service never writes one
-    (`write_json_atomic` refuses it), so such a record was not written by it."""
-    from src.utils.checkpoint_paths import plain_data_problem
-
-    try:
-        record = json.loads(Path(path).read_bytes().decode("utf-8"))
-    except (OSError, ValueError, RecursionError):
-        return None
-    # The rule first and alone (review fix R12S-R3-N2, 2026-12-01), as every
-    # reader of a file an answer carries applies it.
-    if plain_data_problem(record) is not None:
-        return None
-    if not isinstance(record, dict) or record.get("format") != RECORD_FORMAT:
-        return None
-    job_id = record.get("job_id")
-    if _job_id_kind(job_id) is None or Path(path).name != f"{job_id}.json":
-        return None
-    if not isinstance(record.get("inputs"), dict) or not isinstance(record.get("owned_paths"),
-                                                                     list):
-        return None
-    return record
 
 
 def _write_record(path: Path, record: Mapping[str, Any]) -> None:

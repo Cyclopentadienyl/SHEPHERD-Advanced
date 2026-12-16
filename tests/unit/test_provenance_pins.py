@@ -257,10 +257,13 @@ ALLOWED = {
                                    "registered are read from the store and the ledger by "
                                    "`registration.report_state` (M5-1)")),
     # The Datasets round's data jobs (INTERFACE_SPEC §2.7; L-jobs, 2026-11-29).
-    ("src/api/services/training_manager.py", "_read_record", "json.loads"):
+    # Moved from `training_manager._read_record` (the write rule, 2026-12-16): a data job's
+    # child reads its own record too (`job_progress.started_by_runner`), below the runner.
+    ("src/utils/job_progress.py", "read_record", "json.loads"):
         (1, _NOT_INPUT.format(what="a data job's own record (its id, status, owner, inputs "
                                    "and owned paths), the little a restart reads to mark an "
-                                   "interrupted job and remove its staging")),
+                                   "interrupted job and remove its staging, and a child reads "
+                                   "to know the runner started it")),
     ("src/utils/job_progress.py", "read_progress", "json.loads"):
         (1, _NOT_INPUT.format(what="a data job's progress file, written by its child, read "
                                    "for display and for its published stage")),
