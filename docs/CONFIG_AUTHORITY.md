@@ -189,7 +189,13 @@ concern — a modularity violation. Removing it **serves** the principle.
   - **The place compared** (the anchor): when the write is, or lies inside, the folder set for its
     purpose (by path or by identity), that folder is compared; otherwise the write's own resolved
     path. So `--workspace NAME`, `--workspace PATH` at the same place, the service build and
-    `setup_demo.py` agree, and so do a run and the GPU lock in that folder.
+    `setup_demo.py` agree, and so do a run and the GPU lock in that folder. *(2026-12-16, fix
+    round 1 of the probe of this rule:)* the write's own resolved path is compared after the
+    anchor too, so a source files or transfer folder bind-mounted whole inside the folder set (or
+    inside a workspace's `runs/`) counts as that folder there as it does elsewhere; and a write into
+    a workspace named by its path is judged by that workspace's directory, as a run in it is: its
+    gene fixture, and an evaluation record beside a checkpoint of the run layout
+    (`checkpoint_paths.run_file_apart`).
   - **The folders protected:** for each data location `server_settings.KEPT_APART` keeps the purpose
     from, the command's own folder for it, the folder in effect, and the folder set but not in effect
     because its own reader refuses it for an overlap (`_set_folder`).
@@ -199,12 +205,21 @@ concern — a modularity violation. Removing it **serves** the principle.
     (`checkpoint_paths`), the GPU lock (`take_gpu_lock`, `lock_state`), the registry's version,
     report store and results staging, the evaluation record (`register_report`), the source store
     (`acquire`), the package writer (`export_package`), the gene fixture and Settings' Create
-    suggested folder. A new entry gets the check by reusing these helpers.
+    suggested folder. A new entry gets the check by reusing these helpers. *(2026-12-16, fix
+    round 1:)* Create suggested folder also makes the Save's own comparison first
+    (`server_settings.save_apart`: the values saved, applied and set at start), so it never makes
+    a folder the Save after it refuses; the sweep of an ended export's staging
+    (`TrainingManager.remove_leftovers`) removes only where the rule allows the transfer folder;
+    `train_model.py --data-dir`/`--run-dir` and `setup_demo.py --train-model` check their places
+    before they take the GPU lock; and Settings' Apply, which takes the lock files of the folders
+    in use itself, only probes one the rule refuses, never making it (`gpu_lock.place_refused`).
   - **The service checks in its one reading:** `TrainingManager.start_data_job(folders=)` compares the
     folders a data job is given before its record and its child. Its child skips the comparison with
     the settings only when `job_progress.started_by_runner` proves the runner started it (its parent
     is the pid in `SHEPHERD_JOB_OWNER_PID`, beside an open record that pid owns); a `--progress-file`
-    given by hand proves nothing (BACKLOG 107).
+    given by hand proves nothing (BACKLOG 107). The proof guards against mistakes; it is not a
+    security boundary (2026-12-16): a command run by hand with both forged, the variable set to its
+    real parent's pid and an open record planted in the records directory, skips the comparison.
   - **What stays:** the readers and their precedence, the workspaces folder and the registry not kept
     apart (BACKLOG 74), the four folders refused inside the repository, nothing moved, overwritten or
     removed, the GPU lock and its mutual exclusion, and each entry's exit code (BACKLOG 108).
@@ -217,8 +232,11 @@ concern — a modularity violation. Removing it **serves** the principle.
     seen, and nothing scans directory trees (BACKLOG 112); a value refused for another reason (a
     relative path, a drive not there, a folder inside the repository) names no folder and protects
     nothing; an operator-named report file (`--output` of the audits, `export_results.py`,
-    `build_index.py`, `measure_scorer.py --split --output`) is not a data-location write; where a
-    volume gives inode 0 (some Windows volumes) only paths and links are compared.
+    `build_index.py`, `measure_scorer.py --split --output`, and `measure_scorer.py --outcome`,
+    named 2026-12-16) is not a data-location write; where a volume gives inode 0 (some Windows
+    volumes) only paths and links are compared; a training refused under its GPU lock (an
+    argument checked once the lock is held: BACKLOG 103) leaves the empty lock file in its own
+    workspaces folder.
 - *Note (2026-12-01, review P2R-1):* a transfer folder not there now carries one neutral sentence as
   its problem (`server_settings.TRANSFER_DIR_NOT_THERE`, from the missing notice's parts), never a
   refusal's words, so `scripts/deployment_settings.py show`, the settings route (paths shown or

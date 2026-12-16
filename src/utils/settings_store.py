@@ -79,7 +79,7 @@ from src.config.deployment_settings import (
     SETTING_KEYS,
 )
 from src.utils.file_lock import FileLockBusy, exclusive_lock
-from src.utils.gpu_lock import GpuLock, GpuLockBusy
+from src.utils.gpu_lock import GpuLock, GpuLockBusy, place_refused, probe
 
 #: How long a write waits for another writer of the file before it refuses.
 WRITE_GRACE_SECONDS = 5.0
@@ -364,8 +364,6 @@ def lock_refusal(current: deployment_settings.SavedFile,
     Apply's words (`lock_busy_words`, `lock_unchecked_words`); None when each
     is free. The view of the data locations says this (T06): before, it read
     the lock in effect only."""
-    from src.utils.gpu_lock import probe
-
     for lock_file in _old_lock_files(current, environ):
         try:
             holder = probe(lock_file)
@@ -469,7 +467,15 @@ def apply_saved(environ: Optional[Mapping[str, str]] = None, *,
     (`data_locations.apply_saved`, through the runner's `run_with_slots`), so
     a job cannot start between this check and the write; None asks nothing
     of a runner (a process without one). Never raises for a busy lock or an
-    unreadable file: the outcome says it."""
+    unreadable file: the outcome says it.
+
+    **A lock file the write rule refuses is never made** (fix round 1 of the
+    write rule, F3; `gpu_lock.place_refused`): one under a workspaces folder
+    that overlaps a source files or transfer folder set is probed, not taken.
+    Held, the key waits as for any held lock; free or absent, nothing is made
+    there, since no GPU job of this configuration can take it (`take_gpu_lock`
+    refuses that place), and the Apply goes on, so it can still correct the
+    folders."""
     place = _place(environ)
     if not isinstance(place, Path):
         return ApplyOutcome(False, False, f"Nothing is saved: {place}.")
@@ -500,6 +506,13 @@ def apply_saved(environ: Optional[Mapping[str, str]] = None, *,
                 why = None
                 for lock_file in _old_lock_files(current, environ):
                     try:
+                        if place_refused(lock_file, environ):
+                            # Never made where the write rule refuses it (fix round
+                            # 1, F3): probed instead, so a holder is still waited for.
+                            holder = probe(lock_file)
+                            if holder is not None:
+                                raise GpuLockBusy(lock_file, holder)
+                            continue
                         locks.append(GpuLock(lock_file, job_type=APPLY_JOB_TYPE,
                                              command=APPLY_COMMAND).acquire(grace=0))
                     except GpuLockBusy as exc:

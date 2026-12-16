@@ -145,7 +145,10 @@ def publish_gene_fixture(data_dir: Path, rows: Mapping[str, List[Dict[str, Any]]
     digests would no longer find its data. **The write rule** (2026-12-16;
     `job_progress.job_write_apart`): a fixture is written only where Settings
     would allow the workspaces folder, so not in a workspace inside the source
-    files or transfer folder, checked before its folder is made."""
+    files or transfer folder, checked before its folder is made. The workspace
+    `data_dir` is compared too (fix round 1, F6): a workspace named by its path
+    is judged by its own directory, as a run in it is, so one that holds the
+    source files folder takes no fixture either."""
     from src.config.deployment_settings import KEY_WORKSPACES_ROOT
     from src.config.server_settings import DirectoryRefused
     from src.utils.file_modes import publish_bytes
@@ -157,6 +160,7 @@ def publish_gene_fixture(data_dir: Path, rows: Mapping[str, List[Dict[str, Any]]
                                "another fixture (runs that recorded the old one will refuse it)")
     try:
         job_write_apart(KEY_WORKSPACES_ROOT, out, what="The gene fixture")
+        job_write_apart(KEY_WORKSPACES_ROOT, data_dir, what="The workspace")
     except DirectoryRefused as exc:
         raise TaskFixtureError(str(exc)) from None
     out.mkdir(parents=True, exist_ok=True)

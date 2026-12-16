@@ -832,3 +832,301 @@ def test_the_sources_service_checks_before_its_staging_is_made(tmp_path, monkeyp
     assert _digest(tmp_path) == before
     _folders(tmp_path / "apart", monkeypatch, **APART)
     assert source_acquisition._sources_root(None) == (tmp_path / "apart" / "S").resolve()
+
+
+# --------------------------------------------------------------------------- fix round 1
+#: The probe of wt/s5's head (2026-12-16) against the one write rule: each test below
+#: fails at a34e5836 and passes after the fix, one per finding (F1-F7b).
+MOUNTED = [pytest.param(key, other, id=f"{NAME[other]}-mounted-in-{NAME[key]}")
+           for key, other in sorted(REFUSED)]
+
+
+@pytest.mark.parametrize("key, other", MOUNTED)
+def test_f1_a_folder_mounted_whole_inside_the_folder_set_for_the_purpose_is_seen(
+        tmp_path, monkeypatch, key, other):
+    """F1: the source files or transfer folder bind-mounted whole inside the folder
+    set for the write's purpose (``K/mnt``, a second path to it) leaves the two
+    folders apart, and a write at ``K/mnt/x`` was judged as ``K`` alone, so it was
+    written into the protected folder, while the same place reached outside ``K`` or
+    through a link was refused. The write's own place is compared too; a write
+    beside the mount is still allowed."""
+    from src.config import server_settings
+
+    _no_folders(monkeypatch, tmp_path)
+    mine, theirs = tmp_path / "mine", tmp_path / "theirs"
+    (mine / "mnt").mkdir(parents=True)
+    theirs.mkdir()
+    mine, theirs = mine.resolve(), theirs.resolve()
+    monkeypatch.setattr(server_settings, "os", _SecondPath({mine / "mnt": theirs}))
+    monkeypatch.setenv(VARIABLE[key], str(mine))
+    monkeypatch.setenv(VARIABLE[other], str(theirs))
+    assert server_settings._set_folder(key, None) == (mine, "in effect")
+    assert server_settings._set_folder(other, None) == (theirs, "in effect")
+    before = _tree(tmp_path)
+    with pytest.raises(server_settings.KeptApart) as raised:
+        server_settings.write_apart(key, mine / "mnt" / "x", what="The write")
+    assert (raised.value.key, raised.value.other) == (key, other)
+    assert str(raised.value).startswith(
+        f"The write {mine / 'mnt' / 'x'} lies inside, by another path, "
+        f"{server_settings.FIELD_NAMES[other]} {theirs} (in effect).")
+    server_settings.write_apart(key, mine / "x", what="The write")
+    assert _tree(tmp_path) == before
+
+
+def test_f1_a_run_directory_on_a_mounted_transfer_folder_is_refused(tmp_path, monkeypatch):
+    """F1 at the run directory: the transfer folder mounted at a workspace's
+    ``runs/`` is seen only at the run directory, which is compared now even inside
+    its workspace (`run_place_apart`), before anything is created."""
+    from src.config import server_settings
+    from src.utils.checkpoint_paths import claim_run_dir
+
+    made = _folders(tmp_path, monkeypatch, **APART)
+    (made["W"] / "demo" / "runs").mkdir()
+    monkeypatch.setattr(server_settings, "os",
+                        _SecondPath({made["W"] / "demo" / "runs": made["T"]}))
+    before = _digest(tmp_path)
+    with pytest.raises(ValueError, match=r"^The run directory .+ lies inside, by another "
+                                         r"path, the transfer folder"):
+        claim_run_dir(made["W"] / "demo" / "runs" / "r", data_dir=made["W"] / "demo")
+    assert _digest(tmp_path) == before
+    assert (claim_run_dir(made["W"] / "demo" / "r", data_dir=made["W"] / "demo")
+            / "checkpoints").is_dir()
+
+
+def test_f2_train_and_the_trained_demo_refused_by_the_rule_make_no_gpu_lock_file(
+        tmp_path, monkeypatch, caplog):
+    """F2: `train_model.py --data-dir` and `setup_demo.py --output-dir --train-model`
+    naming a place in the transfer folder are refused before the GPU lock is taken,
+    so no lock file is made in the workspaces folder and "Nothing was written." holds;
+    the lock still comes before everything else (BACKLOG 103, D7)."""
+    import logging
+
+    import scripts.setup_demo as setup_demo
+    import scripts.train_model as train_model
+    from src.utils.gpu_lock import LOCK_FILE_NAME
+
+    made = _folders(tmp_path, monkeypatch, **APART)
+    (made["T"] / "pkgws").mkdir()
+    monkeypatch.setattr(train_model, "_train_main", lambda args: pytest.fail("trained"))
+    monkeypatch.setattr(setup_demo, "_setup", lambda *a: pytest.fail("built"))
+    before = _digest(tmp_path)
+    with caplog.at_level(logging.ERROR):
+        monkeypatch.setattr(sys, "argv", ["train_model.py", "--stage", "base", "--data-dir",
+                                          str(made["T"] / "pkgws"), "--device", "cpu"])
+        assert train_model.main() == 1
+        monkeypatch.setattr(sys, "argv", ["setup_demo.py", "--output-dir",
+                                          str(made["T"] / "demo"), "--train-model",
+                                          "--device", "cpu"])
+        assert setup_demo.main() == 1
+    assert not (made["W"] / LOCK_FILE_NAME).exists()
+    assert _digest(tmp_path) == before
+    said = [r.getMessage() for r in caplog.records]
+    assert said[0].startswith(f"train_model: refused: The workspace {made['T'] / 'pkgws'} "
+                              "lies inside the transfer folder")
+    assert said[1].startswith(f"setup_demo: refused: The workspace {made['T'] / 'demo'} "
+                              "lies inside the transfer folder")
+    assert all(line.endswith("Nothing was moved or removed. Nothing was written.")
+               for line in said)
+
+
+def _saved_file(made: dict, applied: dict, saved: dict) -> None:
+    """The settings file `_no_folders` names, with these applied and saved values."""
+    Path(os.environ["SHEPHERD_SETTINGS_FILE"]).write_text(json.dumps({
+        "format": "shepherd-deployment-settings/1", "applied": applied, "saved": saved}))
+
+
+def test_f3_an_apply_makes_no_gpu_lock_file_where_the_rule_refuses_it(tmp_path, monkeypatch):
+    """F3: with the workspaces folder at the transfer folder set, an Apply of the
+    registry (which fixes nothing there) took the GPU lock file under that folder
+    itself, making it where every GPU taker refuses it. It probes it instead: free,
+    nothing is made and the registry is applied; held, the registry waits."""
+    from src.utils import settings_store
+    from src.utils.gpu_lock import LOCK_FILE_NAME, GpuLock
+
+    made = _folders(tmp_path, monkeypatch, W="W", T="W")  # the registry from the file
+    (made["X"] / "R2").mkdir()
+    _saved_file(made, {}, {R: str(made["X"] / "R2")})
+    before = _digest(made["W"])
+    done = settings_store.apply_saved(keys=[R])
+    assert done.applied_keys == (R,), done
+    assert not (made["W"] / LOCK_FILE_NAME).exists()
+    assert _digest(made["W"]) == before
+
+    _saved_file(made, {}, {R: str(made["X"] / "R2")})
+    lock = GpuLock(made["W"] / LOCK_FILE_NAME, job_type="training", command="by hand")
+    with lock.acquire():  # a holder from before (made by the test)
+        waited = settings_store.apply_saved(keys=[R])
+    assert waited.applied_keys == () and R in waited.pending_reasons, waited
+    assert "GPU lock" in waited.pending_reasons[R]
+
+
+def test_f4_create_suggested_folder_is_refused_where_the_save_after_it_would_be(
+        tmp_path, monkeypatch):
+    """F4 (G11): a transfer folder saved at ``~/SHEPHERD-data`` but not applied yet,
+    or applied there and overridden at start, refuses the Save of the suggested
+    workspaces folder; Create suggested folder made it all the same, leaving an
+    empty folder. It is refused first, in the Save's words; with the transfer folder
+    elsewhere everywhere, it is made."""
+    pytest.importorskip("gradio")
+    from src.webui.components.data_locations import create_folder
+
+    made = _folders(tmp_path, monkeypatch)
+    home = tmp_path / "home"
+    data = home / "SHEPHERD-data"
+    data.mkdir(parents=True)
+    monkeypatch.setenv("HOME", str(home))
+    elsewhere = str(made["T"])
+    for applied, at_start in ((elsewhere, None), (str(data), elsewhere)):
+        _saved_file(made, {T: applied}, {T: str(data)})
+        if at_start:
+            monkeypatch.setenv(VARIABLE[T], at_start)
+        before = _digest(tmp_path)
+        path, said = create_folder(W)
+        assert path is None
+        assert said.startswith(f"the workspaces folder {data.resolve() / 'workspaces'} lies "
+                               f"inside the transfer folder {data.resolve()}."), said
+        assert _digest(tmp_path) == before
+    _saved_file(made, {T: elsewhere}, {T: elsewhere})
+    path, said = create_folder(W)
+    assert path is not None and path.is_dir()
+
+
+def test_f5_a_refused_export_start_removes_no_leftover_staging(tmp_path, monkeypatch):
+    """F5: an ended export's staging left in the transfer folder was removed by the
+    sweep before the start's check refused the export. The sweep keeps the write
+    rule: in a transfer folder inside a source files folder set, it removes nothing;
+    apart, it removes the leftover."""
+    import src.api.services.training_manager as tm
+
+    manager = tm.TrainingManager()
+    records = tmp_path / "records"
+    manager.open_records(records)
+
+    def leftover(transfer: Path) -> Path:
+        job_id = manager.new_job_id("package_export")
+        staging = transfer / ".incoming" / job_id
+        staging.mkdir(parents=True)
+        (staging / "partial.bin").write_bytes(b"half")
+        tm._write_record(tm._record_path(records, job_id), {
+            "format": tm.RECORD_FORMAT, "job_id": job_id, "kind": "package_export",
+            "resource": tm.DATA, "owner_pid": os.getpid(),
+            "owner_identity": tm._process_identity(os.getpid()), "pid": None,
+            "started": "2026-12-16T00:00:00Z", "inputs": {"transfer_dir": str(transfer)},
+            "status": "failed", "owned_paths": [str(staging)]})
+        return staging
+
+    made = _folders(tmp_path / "site", monkeypatch, W="W", T="T")
+    monkeypatch.setenv(VARIABLE[S], str((tmp_path / "site").resolve()))  # the site's top
+    staging = leftover(made["T"])
+    before = _digest(tmp_path / "site")
+    assert manager.remove_leftovers("package_export") == 0
+    assert _digest(tmp_path / "site") == before
+    monkeypatch.delenv(VARIABLE[S])
+    assert manager.remove_leftovers("package_export") == 1
+    assert not staging.exists()
+    with pytest.raises(ValueError, match="whose staging is swept"):
+        manager.remove_leftovers("build")
+
+
+def test_f6_a_workspace_named_by_its_path_that_holds_the_source_files_folder_takes_nothing(
+        tmp_path, monkeypatch):
+    """F6: a workspace named by its path is judged by its own directory. With the
+    source files folder inside it, a run there was refused, but its gene fixture and
+    an evaluation record beside its checkpoint were written (`measure_scorer.py
+    --record`, the registration); now each is refused, in the same words, and with
+    the source files folder elsewhere the workspace takes them."""
+    from types import SimpleNamespace
+
+    import scripts.measure_scorer as measure_scorer
+    from src.config.model_types import ENCODER_KINDS
+    from src.evaluation.registration import RegistrationRefused, register_report
+    from src.kg.task_fixture import FIXTURE_SPLITS, TaskFixtureError, publish_gene_fixture
+    from src.utils.checkpoint_paths import propose_run_dir
+    from tests.fixtures.report_store import store_report
+    from tests.unit.test_evaluation_sidecar import registered_report
+
+    made = _folders(tmp_path, monkeypatch, **{**APART, "S": "X/ws/sources"})
+    ws = made["X"] / "ws"
+    (ws / "sources").mkdir(parents=True)
+    checkpoint = ws / "runs" / ENCODER_KINDS[0] / "r1" / "checkpoints" / "best.pt"
+    checkpoint.parent.mkdir(parents=True)
+    checkpoint.write_bytes(b"the weights")
+    report = registered_report()
+    import hashlib
+
+    report["manifest"]["artifact_digests"]["checkpoint"] = hashlib.sha256(
+        b"the weights").hexdigest()
+    stored = store_report(made["R"], report)
+    words = f"The workspace {ws} contains the source files folder {ws / 'sources'} (in effect)."
+    before = _digest(made["X"])
+    with pytest.raises(ValueError) as run:
+        propose_run_dir(ws, ENCODER_KINDS[0])
+    with pytest.raises(TaskFixtureError) as fixture:
+        publish_gene_fixture(ws, {split: [] for split in FIXTURE_SPLITS}, {})
+    with pytest.raises(ValueError) as record:  # measure_scorer --record, before the lock
+        measure_scorer._refuse_a_record_kept_apart(SimpleNamespace(record=True,
+                                                                   checkpoint=str(checkpoint)))
+    with pytest.raises(RegistrationRefused) as registered:
+        register_report(stored, checkpoint=checkpoint, registered_at="2026-12-16T00:00:00Z")
+    for raised in (run, fixture, record, registered):
+        assert words in str(raised.value), str(raised.value)
+    assert _digest(made["X"]) == before
+
+    monkeypatch.delenv(VARIABLE[S])
+    assert publish_gene_fixture(ws, {split: [] for split in FIXTURE_SPLITS}, {})["files"]
+    assert register_report(stored, checkpoint=checkpoint,
+                           registered_at="2026-12-16T00:00:00Z").outcome == "registered"
+
+
+def test_f7b_a_usage_entry_the_rule_refuses_is_said_in_its_own_words(tmp_path, monkeypatch):
+    """F7b: a registration whose usage entry the write rule refused said
+    "…not written: RegistryRefused: … Nothing was written.. The record …": the class's
+    name and a doubled stop. Its own words now, ended once (an OS error keeps its
+    type, as before)."""
+    import src.evaluation.registration as registration
+    from src.evaluation.cohort_registry import RegistryRefused
+    from src.evaluation.registration import register_report
+    from tests.fixtures.report_store import store_report
+    from tests.unit.test_evaluation_sidecar import registered_report
+
+    def refused(*args, **kwargs):
+        raise RegistryRefused("The report store /r would be written in the results registry. "
+                              "Nothing was written.")
+
+    made = _folders(tmp_path, monkeypatch, **APART)
+    monkeypatch.setattr(registration, "record_registration", refused)
+    report = registered_report()
+    import hashlib
+
+    report["manifest"]["artifact_digests"]["checkpoint"] = hashlib.sha256(b"w").hexdigest()
+    checkpoint = made["X"] / "ws" / "runs" / "gatv2" / "r1" / "checkpoints" / "best.pt"
+    checkpoint.parent.mkdir(parents=True)
+    checkpoint.write_bytes(b"w")
+    result = register_report(store_report(made["R"], report), checkpoint=checkpoint,
+                             registered_at="2026-12-16T00:00:00Z")
+    assert result.outcome == "registered"
+    assert result.usage_history_problem == (
+        "the usage history was not written: The report store /r would be written in the "
+        f"results registry. Nothing was written. The record in {result.ledger_path} stands")
+
+
+def test_f7b_test_register_shows_a_usage_entry_not_written(monkeypatch):
+    """F7b on the page: Register done with its usage entry not written showed the
+    saved toast alone, dropping the note; the note now stays under Register, as a
+    warning, beside the toast. Done without a note stays a toast alone."""
+    pytest.importorskip("gradio")
+    from src.webui.components import test_page as tp
+    from tests.unit.test_webui_test_page import _named, _page_component, gradio_request
+
+    announced = []
+    monkeypatch.setattr(tp.notify, "announce", lambda event: announced.append(event.kind))
+    demo, _ctx, _registry = _page_component()
+    note = ("Registered as record 1. The usage history was not written: The report store "
+            "would be written in the results registry. Nothing was written. The record in "
+            "/w/evaluations.json stands.")
+    monkeypatch.setattr(tp, "register_selected", lambda *a: (True, note))
+    shown = _named(demo, "_on_register").fn({}, {}, {}, None, "r", gradio_request())
+    assert "The usage history was not written" in shown and "▲" in shown, shown
+    monkeypatch.setattr(tp, "register_selected", lambda *a: (True, "Registered as record 2."))
+    assert _named(demo, "_on_register").fn({}, {}, {}, None, "r", gradio_request()) == ""
+    assert announced == [tp.notify.SAVED, tp.notify.SAVED]

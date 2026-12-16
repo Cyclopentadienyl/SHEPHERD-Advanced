@@ -213,6 +213,20 @@ def _lock_place_apart(path: Path, environ: Mapping[str, str] | None) -> None:
         raise GpuLockKeptApart(str(exc), other=exc.other) from None
 
 
+def place_refused(path: Path, environ: Mapping[str, str] | None = None) -> bool:
+    """**Whether the write rule refuses the lock file `path`** (`_lock_place_apart`):
+    for Settings' Apply (`settings_store.apply_saved`), which takes the lock files
+    of the folders in use itself, never through `take_gpu_lock`. Such a file is
+    probed there, never made (fix round 1 of the write rule, F3): no GPU taker of
+    this configuration can take it, and one that exists already is still waited
+    for."""
+    try:
+        _lock_place_apart(path, environ)
+    except GpuLockKeptApart:
+        return True
+    return False
+
+
 def holder_path(lock_path: Path) -> Path:
     """The holder's description, next to the lock file."""
     return lock_path.with_name(lock_path.name + HOLDER_SUFFIX)
@@ -585,6 +599,7 @@ __all__ = [
     "holder_path",
     "lock_location",
     "lock_state",
+    "place_refused",
     "probe",
     "read_holder",
     "take_gpu_lock",

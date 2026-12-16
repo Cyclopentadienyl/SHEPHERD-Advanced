@@ -295,6 +295,7 @@ __all__ = [
     "is_loopback_ip",
     "mode_off_why",
     "network_bind",
+    "save_apart",
     "sources_directory",
     "startup_bind",
     "training_evidence_dirs",
@@ -1637,8 +1638,9 @@ def command_folders_apart(folders: Mapping[str, Any], *, flags: Mapping[str, str
     run, the GPU lock, a report, a package) and the words that name it ("The
     workspace"). The place compared is decided by one anchor rule: when `target`
     is, or lies inside, a folder set for `key` (the command's own, else the one
-    set, in effect or not: `_set_folder`), that folder is compared; otherwise
-    `target` itself, resolved, and the folders beside a path are never taken for
+    set, in effect or not: `_set_folder`), that folder is compared, and then
+    `target` itself, resolved (a folder mounted inside it is seen: `_write_refusal`);
+    otherwise `target` alone, and the folders beside a path are never taken for
     one of `key`. It is compared with every folder set for each key `KEPT_APART`
     keeps `key` from, the command's own and, with `in_effect`, the one set. So
     a workspace by name or by path, the demo's default, a service build and the
@@ -1714,6 +1716,15 @@ def _write_refusal(key: str, target: Any, what: str,
     data location `key`, judged by the anchor rule against `sides` (that call's
     folders, the command's own first, then the one set).
 
+    **The target itself is compared too** (fix round 1 of the write rule, F1,
+    2026-12-16): when it lies in the folder set for `key`, that folder is compared
+    first, then the target's own resolved path. Only the identity can tell them
+    apart: a source files or transfer folder bind-mounted whole inside the
+    workspaces folder (``W/mnt``) leaves the workspaces folder apart from it, while
+    ``W/mnt/x`` lies inside it by another path, and was written into while the
+    same place reached outside the workspaces folder, or through a link, was
+    refused. By path, an overlap of the target is always one of its folder too.
+
     Raises:
         KeptApart: the place compared overlaps a folder `KEPT_APART` keeps `key`
             from (`WRITE_IN_FOLDER`, `WRITE_AT_PATH`)."""
@@ -1726,22 +1737,24 @@ def _write_refusal(key: str, target: Any, what: str,
         if relation is not None and not relation.startswith("contains"):
             anchor = (root, root_from)
             break
-    place = anchor[0] if anchor is not None else path
-    for other in KEPT_APART.get(key, ()):
-        for there, there_from, _own in sides(other):
-            relation = _overlap(place, there)
-            if relation is None:
-                continue
-            words = {"what": what, "path": path, "relation": relation,
-                     "other": FIELD_NAMES[other], "there": there, "there_from": there_from,
-                     "why": APART_WHY[_newer(key, other)], "where": DATA_LOCATIONS}
-            if anchor is not None:
-                raise KeptApart(WRITE_IN_FOLDER.format(
-                    folder=FIELD_NAMES[key], root=anchor[0], root_from=anchor[1],
-                    refs=f"{SAVED_VARIABLES[key]}, {SAVED_VARIABLES[other]}", **words),
-                    key=key, other=other)
-            raise KeptApart(WRITE_AT_PATH.format(refs=SAVED_VARIABLES[other], **words),
-                            key=key, other=other)
+    places = [(anchor, anchor[0])] if anchor is not None else []
+    for place_anchor, place in [*places, (None, path)]:
+        for other in KEPT_APART.get(key, ()):
+            for there, there_from, _own in sides(other):
+                relation = _overlap(place, there)
+                if relation is None:
+                    continue
+                words = {"what": what, "path": path, "relation": relation,
+                         "other": FIELD_NAMES[other], "there": there, "there_from": there_from,
+                         "why": APART_WHY[_newer(key, other)], "where": DATA_LOCATIONS}
+                if place_anchor is not None:
+                    raise KeptApart(WRITE_IN_FOLDER.format(
+                        folder=FIELD_NAMES[key], root=place_anchor[0],
+                        root_from=place_anchor[1],
+                        refs=f"{SAVED_VARIABLES[key]}, {SAVED_VARIABLES[other]}", **words),
+                        key=key, other=other)
+                raise KeptApart(WRITE_AT_PATH.format(refs=SAVED_VARIABLES[other], **words),
+                                key=key, other=other)
 
 
 def write_apart(key: str, target: Any, *, what: str,
@@ -1764,6 +1777,26 @@ def write_apart(key: str, target: Any, *, what: str,
         KeptApart: the place overlaps a folder `KEPT_APART` keeps `key` from. A
             `DirectoryRefused`, so a `ValueError`; nothing was written."""
     command_folders_apart({}, flags={}, environ=environ, writes=((key, target, what),))
+
+
+def save_apart(key: str, value: Any, environ: Mapping[str, str] | None = None) -> None:
+    """**The Save's own check of `value` for `key` against the folders it is kept
+    apart from**, on a folder that need not exist yet: `check_data_location`'s
+    ``beside`` as a Save builds it (`apart_values`: each of those folders as it is
+    saved, applied and set at start), compared as the Save compares
+    (`_apart_refusal`). For Settings' Create suggested folder (fix round 1 of the
+    write rule, F4), whose folder is made only where the Save after it would allow
+    it: `write_apart` compares the folders set now, which leave out a value saved
+    but not applied yet, and one applied but overridden at start. Reads the
+    settings only; writes nothing.
+
+    Raises:
+        DirectoryRefused: the Save's refusal, in its words."""
+    resolved = _as_resolved(os.path.abspath(os.fspath(value)))
+    refusal = (None if resolved is None
+               else _apart_refusal(key, resolved, apart_values(key, environ=environ)))
+    if refusal is not None:
+        raise DirectoryRefused(refusal)
 
 
 def _set_folder(key: str, environ: Mapping[str, str] | None) -> tuple[Path, str] | None:

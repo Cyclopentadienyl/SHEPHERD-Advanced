@@ -160,7 +160,7 @@ import yaml
 
 from src.api.services.response_models import UNEXPECTED_IN_LOG
 from src.config import deployment_settings, server_settings
-from src.config.deployment_settings import KEY_REGISTRY, KEY_WORKSPACES_ROOT
+from src.config.deployment_settings import KEY_REGISTRY, KEY_TRANSFER_DIR
 from src.config.atomic_json import ensure_directory, write_json_atomic
 from src.config.serving_device import requested_serving_device
 from src.utils.gpu_lock import STOP_INFERENCE, held_by_inference, lock_state
@@ -472,6 +472,10 @@ JOB_TYPES: Dict[str, JobType] = {
     "package_import": JobType("package_import", "A package import", "No package import is running",
                               "scripts/import_package.py", "cancelled", resource=DATA),
 }
+#: **The data location a data job's staging is written for**, by kind, for the
+#: kinds whose ended jobs' staging `TrainingManager.remove_leftovers` sweeps: the
+#: write rule judges each removal by it (fix round 1, F5).
+LEFTOVER_KEYS: Dict[str, str] = {"package_export": KEY_TRANSFER_DIR}
 
 #: A line a job's own program prints, which ends a traceback the interpreter
 #: printed, after its exception line (a message on more lines, a note;
@@ -840,8 +844,9 @@ class TestRunInputs:
         # checkpoint, only where Settings would allow their folders (BACKLOG 109).
         server_settings.write_apart(KEY_REGISTRY, reports, what="The test report")
         if self.record:
-            server_settings.write_apart(KEY_WORKSPACES_ROOT, self.checkpoint,
-                                        what="The evaluation record beside the checkpoint")
+            from src.utils.checkpoint_paths import run_file_apart
+
+            run_file_apart(self.checkpoint, what="The evaluation record beside the checkpoint")
         return reports
 
     def summary(self) -> Dict[str, Any]:
@@ -2872,12 +2877,21 @@ class TrainingManager:
         a path the rule does not admit is left, and said. Without records,
         nothing is known and 0 is returned.
 
+        **A removal keeps the write rule** (fix round 1 of the write rule, F5;
+        `server_settings.write_apart`): each leftover is removed only where
+        Settings would allow the folder its kind stages in (`LEFTOVER_KEYS`: a
+        package's, the transfer folder); one in a place the rule refuses is left,
+        and said. So an export start the rule refuses afterwards
+        (`start_data_job`) has removed nothing either.
+
         Raises:
-            ValueError: `kind` is not a data job type.
+            ValueError: `kind` is not a data job type whose staging is swept.
         """
         kind_row = JOB_TYPES.get(kind)
-        if kind_row is None or kind_row.resource != DATA:
-            raise ValueError(f"{kind!r} is not a data job type of this runner.")
+        key = LEFTOVER_KEYS.get(kind)
+        if kind_row is None or kind_row.resource != DATA or key is None:
+            raise ValueError(f"{kind!r} is not a data job type of this runner whose "
+                             "staging is swept.")
         with self._lock:
             records = self._records
         if records is None:
@@ -2886,8 +2900,17 @@ class TrainingManager:
         for record in self._records_of(records, kind):
             if record.get("status") in OPEN_STATUSES:
                 continue
-            there = [path for path in record.get("owned_paths") or []
-                     if isinstance(path, str) and os.path.lexists(path)]
+            there = []
+            for path in record.get("owned_paths") or []:
+                if not (isinstance(path, str) and os.path.lexists(path)):
+                    continue
+                try:
+                    server_settings.write_apart(key, path, what="An ended job's staging")
+                except server_settings.DirectoryRefused as exc:
+                    logger.warning("Job %s: an owned path is not removed: %s",
+                                   record["job_id"], exc)
+                    continue
+                there.append(path)
             if not there:
                 continue
             _remove_owned(there, record["job_id"], record.get("inputs") or {})

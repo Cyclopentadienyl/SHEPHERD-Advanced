@@ -3027,7 +3027,11 @@ A **workspace** is one directory in the Workspaces folder: its graph export (`kg
   apart from the workspace it exports, and `import_package.py --registry` is held to the registry's
   own rule (an existing folder outside the repository). A job the service starts keeps the folders
   the service checked when it started it and reads no setting; a command given `--progress-file` by
-  hand is compared with the settings as without it.
+  hand is compared with the settings as without it. *2026-12-16, fix round 1:* a folder
+  bind-mounted whole inside another data folder counts as itself there too; a workspace named by
+  its path is judged by its own directory for its runs, its gene fixture and the evaluation
+  records beside its checkpoints alike; Create suggested folder never makes a folder the Save after
+  it would refuse; and Settings' Apply never makes a GPU lock file where the rule refuses it.
 - **What a refusal says** (2026-12-16): both places, where each came from ("in effect", "set, not
   in effect", or the flag), why the two are kept apart, and the fix: name another folder or a place
   outside it, or correct the folders in Settings › Data locations, with the variables to look at (a
@@ -3041,9 +3045,13 @@ A **workspace** is one directory in the Workspaces folder: its graph export (`kg
   a folder inside the Transfer folder, say) is not seen (BACKLOG 112), so keep one mount per data
   folder; a report file the operator
   names (`--output` of the audits, `export_results.py`, `build_index.py`,
-  `measure_scorer.py --split --output`) is not a data-folder write and is not checked; a folder set
-  but refused for another reason (a relative path, a drive not there, a folder inside the
-  repository) protects nothing until it is corrected.
+  `measure_scorer.py --split --output`, `measure_scorer.py --outcome`) is not a data-folder write
+  and is not checked; a folder set but refused for another reason (a relative path, a drive not
+  there, a folder inside the repository) protects nothing until it is corrected. The check that
+  the service started a job guards against mistakes and is not a security boundary: a command run
+  by hand with the job owner variable set to its parent's pid and an open job record planted for it
+  skips the comparison. A training refused once it holds the GPU lock leaves the empty lock file in
+  its own Workspaces folder (BACKLOG 103).
 - *Known issue (2026-12-15):* a command refused because nothing is set and no flag names the
   folder exits with status 2 from `acquire_sources.py`, `export_package.py`,
   `import_package.py` and `export_results.py`, and with status 1 from

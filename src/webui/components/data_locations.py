@@ -831,14 +831,18 @@ def create_folder(key: str) -> Tuple[Optional[Path], str]:
     **The write rule first** (2026-12-16; `server_settings.write_apart`): the folder is made
     only where Settings would allow `key`'s folder, so no empty folder is left inside a
     folder it is kept apart from (a transfer folder set at ``~/SHEPHERD-data``, say) when the
-    Save after it would refuse it. The words are the rule's own, never an exception's."""
+    Save after it would refuse it. The words are the rule's own, never an exception's.
+    Then the Save's own check (`server_settings.save_apart`; fix round 1, F4): a folder
+    kept apart from `key` that is saved but not applied yet, or applied but overridden
+    at start, refuses the Save too, so it refuses the folder here, in the Save's words."""
     path = suggested_folder(key)
     if path is None:
         return None, "there is no suggested folder for this account"
     name = server_settings.FIELD_NAMES[key].removeprefix("the ")
     try:
         server_settings.write_apart(key, path, what=f"The suggested {name}")
-    except server_settings.KeptApart as exc:
+        server_settings.save_apart(key, path)
+    except server_settings.DirectoryRefused as exc:
         return None, str(exc)
     try:
         if not path.parent.exists():

@@ -2122,15 +2122,16 @@ def _refuse_a_record_kept_apart(args: argparse.Namespace) -> None:
     folder (a checkpoint inside a package in the transfer folder, or in a workspaces
     folder that is the transfer folder, is not), refused before the GPU lock and the
     scoring; the registration's own check would refuse it only after the report is
-    kept. A ValueError, exit 1."""
+    kept. The one check the registration makes (`checkpoint_paths.run_file_apart`:
+    the workspace whose run holds the checkpoint too). A ValueError, exit 1."""
     if not args.record:
         return
-    from src.config.deployment_settings import KEY_WORKSPACES_ROOT
-    from src.config.server_settings import DirectoryRefused, write_apart
+    from src.config.server_settings import DirectoryRefused
+    from src.utils.checkpoint_paths import run_file_apart
 
     try:
-        write_apart(KEY_WORKSPACES_ROOT, Path(args.checkpoint).resolve(),
-                    what="The evaluation record beside the checkpoint")
+        run_file_apart(Path(args.checkpoint),
+                       what="The evaluation record beside the checkpoint")
     except DirectoryRefused as exc:
         raise ValueError(f"{exc} Nothing was read or written.") from None
 

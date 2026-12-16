@@ -487,8 +487,10 @@ def _demo_output_dir(site, case):
 
 
 def _demo_trained(site, case):
+    # The workspace is judged before the GPU lock is taken (fix round 1, F2), so the words
+    # name it, not the lock.
     code, out = _cli(site, "setup_demo.py", "--train-model", "--epochs", "1", "--device", "cpu")
-    return Outcome(code, out, site.W / ".shepherd-gpu.lock", site.W / "demo" / "runs")
+    return Outcome(code, out, site.W / "demo", site.W / "demo" / "runs")
 
 
 def _train_name(site, case):
@@ -501,8 +503,9 @@ def _train_path(site, case):
     workspace = _copied_workspace(site, case)
     code, out = _cli(site, "train_model.py", "--stage", "base", "--data-dir", workspace,
                      "--epochs", "1", "--device", "cpu", "--run-name", "by-path")
-    place = workspace if case == "path" else site.W / ".shepherd-gpu.lock"
-    return Outcome(code, out, place, workspace / "runs")
+    # ``--data-dir`` is judged before the GPU lock is taken (fix round 1, F2): the words
+    # name the workspace, in the workspaces folder or in a package alike.
+    return Outcome(code, out, workspace, workspace / "runs")
 
 
 def _train_service(site, case):
@@ -898,12 +901,9 @@ def test_each_writing_entry_writes_only_where_settings_would_allow_its_folder(si
         assert str(outcome.place) in words, (str(outcome.place), words[-3000:])
     assert _digest(protected) == protected_before, "the protected folder changed"
     if entry not in OTHER_WRITES_GO_ON:
-        if case == "path":
-            # The GPU lock in a workspaces folder apart from the others is its own place
-            # (DECISION D7: train_model takes it before its run directory is judged).
-            after = {path: digest for path, digest in after.items()
-                     if Path(path).parent != site.W or not Path(path).name.startswith(
-                         ".shepherd-gpu.lock")}
+        # No GPU lock file either: ``train_model.py --data-dir`` judges its workspace before
+        # it takes the lock (fix round 1, F2; until then the lock was left in the
+        # workspaces folder, its own place, DECISION D7).
         assert after == before, sorted(set(after.items()) ^ set(before.items()))
 
 

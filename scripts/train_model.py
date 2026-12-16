@@ -1852,6 +1852,18 @@ def _sentence(exc: BaseException) -> str:
 def main():
     """Main entry point"""
     args = parse_args()
+    # **The write rule for the places its flags name, before the lock** (fix
+    # round 1 of the write rule, F2): ``--data-dir`` and ``--run-dir`` are checked
+    # as every run directory is (`checkpoint_paths.run_place_apart`, read from the
+    # settings only), so a run refused there leaves no GPU lock file either. The
+    # lock stays the first thing taken for the rest (BACKLOG 103, DECISION D7).
+    from src.utils.checkpoint_paths import run_place_apart
+
+    try:
+        run_place_apart(args.data_dir or None, args.run_dir or None)
+    except ValueError as exc:
+        logger.error(f"train_model: refused: {_sentence(exc)} Nothing was written.")
+        return 1
     # **One managed GPU job at a time** (M5): the deployment's GPU lock, taken
     # before anything is read and held until this returns; the kernel releases
     # it however the process ends (src/utils/gpu_lock.py).
