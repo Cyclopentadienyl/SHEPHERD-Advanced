@@ -195,7 +195,15 @@ concern — a modularity violation. Removing it **serves** the principle.
     inside a workspace's `runs/`) counts as that folder there as it does elsewhere; and a write into
     a workspace named by its path is judged by that workspace's directory, as a run in it is: its
     gene fixture, and an evaluation record beside a checkpoint of the run layout
-    (`checkpoint_paths.run_file_apart`).
+    (`checkpoint_paths.run_file_apart`). *(2026-12-16, fix round 2:)* the write's path is the place
+    the system writes (`server_settings.written_place`): a `..` after a link is that link's
+    parent, never folded away first, so `X/lnk/../x` with `lnk` a link into the transfer folder is
+    judged where it lands, as Settings judges it; the place compared is the place written, not a
+    folder above it: each writer names its own (a supplied cohort's source copy in `sources/`, the
+    source store's staging, each role's folder and a file's digest folder, an export's staging,
+    and an import's staging, fixture and run places in a workspace here); and the folder above a run
+    layout is a workspace only when it holds its manifest (`split_manifest.json`), so a run copied
+    out of its workspace is judged by the record's own place.
   - **The folders protected:** for each data location `server_settings.KEPT_APART` keeps the purpose
     from, the command's own folder for it, the folder in effect, and the folder set but not in effect
     because its own reader refuses it for an overlap (`_set_folder`).
@@ -213,6 +221,10 @@ concern — a modularity violation. Removing it **serves** the principle.
     `train_model.py --data-dir`/`--run-dir` and `setup_demo.py --train-model` check their places
     before they take the GPU lock; and Settings' Apply, which takes the lock files of the folders
     in use itself, only probes one the rule refuses, never making it (`gpu_lock.place_refused`).
+    *(2026-12-16, fix round 2:)* an export's start makes the rule's comparison of all its folders
+    before that sweep (`packages._export_kept_apart`), so a start the rule refuses, for whichever
+    folder, removes nothing; one refused later by the form's own checks has swept, as SPEC B.1
+    step 3 orders it.
   - **The service checks in its one reading:** `TrainingManager.start_data_job(folders=)` compares the
     folders a data job is given before its record and its child. Its child skips the comparison with
     the settings only when `job_progress.started_by_runner` proves the runner started it (its parent
@@ -220,6 +232,10 @@ concern — a modularity violation. Removing it **serves** the principle.
     given by hand proves nothing (BACKLOG 107). The proof guards against mistakes; it is not a
     security boundary (2026-12-16): a command run by hand with both forged, the variable set to its
     real parent's pid and an open record planted in the records directory, skips the comparison.
+    *(2026-12-16, fix round 2:)* the start also compares the places the job writes below its
+    folders, as far as they are known then (`start_data_job(writes=)`): its staging (the owned
+    paths), each role's folder of a Get, and each new run's place and the fixture's folder in a
+    workspace an import adds to.
   - **What stays:** the readers and their precedence, the workspaces folder and the registry not kept
     apart (BACKLOG 74), the four folders refused inside the repository, nothing moved, overwritten or
     removed, the GPU lock and its mutual exclusion, and each entry's exit code (BACKLOG 108).
@@ -236,7 +252,10 @@ concern — a modularity violation. Removing it **serves** the principle.
     named 2026-12-16) is not a data-location write; where a volume gives inode 0 (some Windows
     volumes) only paths and links are compared; a training refused under its GPU lock (an
     argument checked once the lock is held: BACKLOG 103) leaves the empty lock file in its own
-    workspaces folder.
+    workspaces folder. *(2026-12-16, fix round 2:)* a folder mounted whole below a data job's
+    folders at a place its start cannot name (a stored file's digest folder already there, the
+    versions of the test results an import adds) is seen by a command run by hand, not by the job
+    the service started, which does not compare again (D3); keep one mount per data folder.
 - *Note (2026-12-01, review P2R-1):* a transfer folder not there now carries one neutral sentence as
   its problem (`server_settings.TRANSFER_DIR_NOT_THERE`, from the missing notice's parts), never a
   refusal's words, so `scripts/deployment_settings.py show`, the settings route (paths shown or

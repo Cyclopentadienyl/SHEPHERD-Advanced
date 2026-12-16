@@ -1164,7 +1164,9 @@ def _refused_by(problems: Mapping[str, str]) -> Dict[str, Any]:
 
 
 def start_export(form: ExportForm) -> Dict[str, Any]:
-    """**Export package** (and **Export again**), §B.1: the staging that
+    """**Export package** (and **Export again**), §B.1: the write rule's
+    comparison of the export's folders first (`_export_kept_apart`; fix round 2,
+    F11: a start it refuses removes nothing), then the staging that
     ended exports left on a drive plugged back in removed
     (`TrainingManager.remove_leftovers`), then `form` planned and checked
     (`plan_export`, `check_export`), and the export job started
@@ -1182,8 +1184,55 @@ def start_export(form: ExportForm) -> Dict[str, Any]:
     return start_from_one_reading(lambda: _start_export(form))
 
 
+def _export_kept_apart(form: ExportForm, job_id: str,
+                       environ: Mapping[str, str] | None = None) -> str | None:
+    """**The write rule's refusal of an export of `form`, before the sweep**
+    (fix round 2 of the write rule, F11, 2026-12-16): the comparison
+    `TrainingManager.start_data_job` makes of the folders the job's arguments
+    pass and the workspace it reads, with its staging, from the folders' readers
+    in this reading (the transfer folder; the source files folder with the
+    sources box; the results registry with a model's results box) and the
+    workspace the server lists under the form's name. The sweep of ended
+    exports' staging (`remove_leftovers`) comes before the plan, which reads the
+    free space it gives back (§B.1 step 3), so this is made before it: a start
+    the rule refuses removes nothing, whichever of its folders is refused. A
+    folder its reader cannot give, or a workspace not listed, is left to the
+    form's own check. Reads the settings and the listing only; writes nothing.
+    Returns the refusal's sentence, or None."""
+    from src.kg.source_store import INCOMING
+
+    transfer = server_settings.transfer_directory(environ)
+    if not transfer.available:
+        return None
+    folders: dict[str, Path | None] = {KEY_TRANSFER_DIR: Path(transfer.value)}
+    if form.include_sources:
+        sources = server_settings.sources_directory(environ)
+        folders[KEY_SOURCES_DIR] = Path(sources.value) if sources.available else None
+    if form.model is not None and form.include_results:
+        registry = server_settings.cohort_registry(environ)
+        folders[KEY_REGISTRY] = Path(registry.value) if registry.available else None
+    try:
+        workspace: Path | None = server_lists.resolve_workspace(form.workspace,
+                                                                environ=environ)
+    except ServerListRefused:
+        workspace = None
+    try:
+        server_settings.command_folders_apart(
+            folders, flags={}, environ=environ,
+            workspace=(workspace, server_settings.IN_EFFECT) if workspace else None,
+            writes=[(KEY_TRANSFER_DIR, Path(transfer.value) / INCOMING / job_id,
+                     "The job's staging")])
+    except server_settings.DirectoryRefused as exc:
+        return f"{str(exc)[:1].upper()}{str(exc)[1:]} Nothing was started."
+    return None
+
+
 def _start_export(form: ExportForm) -> Dict[str, Any]:
     """`start_export` from the one reading it holds."""
+    job_id = training_manager.new_job_id(EXPORT_KIND)
+    refusal = _export_kept_apart(form, job_id)
+    if refusal is not None:
+        return _refused(refusal, {})
     training_manager.remove_leftovers(EXPORT_KIND)
     try:
         plan = plan_export(form)
@@ -1198,7 +1247,6 @@ def _start_export(form: ExportForm) -> Dict[str, Any]:
         lineage_text = lineage_argument(lineage) if lineage else None
     except TransferRefused as exc:
         return _refused_by({ANCESTORS: _sentence(exc.words)})
-    job_id = training_manager.new_job_id(EXPORT_KIND)
     transfer = plan._transfer
     carried = tuple(run for run in plan.runs
                     if form.include_ancestors or run not in plan.ancestor_runs)
@@ -1778,6 +1826,7 @@ def _start_import(form: ImportForm) -> Dict[str, Any]:
     """`start_import` from the one reading it holds."""
     from src.kg.source_store import INCOMING
     from src.kg.workspace_build import STAGING_PREFIX
+    from src.utils.checkpoint_paths import RUNS_DIRNAME
 
     try:
         preview = preview_import(form.package)
@@ -1829,7 +1878,22 @@ def _start_import(form: ImportForm) -> Dict[str, Any]:
               "results_cause": results_cause}
     # The folders this import's arguments pass, kept apart in this reading (the
     # write rule): a new workspace, or one reused, lies inside the workspaces
-    # folder, so its place is the folder's own decision.
+    # folder, so its place is the folder's own decision. *Fix round 2, F9:* with
+    # the places the job writes below them that a folder mounted whole could be
+    # at: its stagings (the owned paths), and in a workspace it adds to, each new
+    # run's place and the fixture's folder; a role's folder for a source added.
     folders = {KEY_WORKSPACES_ROOT: root, KEY_SOURCES_DIR: sources_dir, KEY_REGISTRY: registry}
+    writes: list[tuple[str, Path, str]] = []
+    if preview.into is not None:
+        from src.kg.task_fixture import fixture_dir
+
+        writes += [(KEY_WORKSPACES_ROOT, preview._into_dir / RUNS_DIRNAME / layout / run,
+                    "The run") for layout, run, state in preview.runs if state == "new"]
+        if preview.fixture == "added":
+            writes.append((KEY_WORKSPACES_ROOT, fixture_dir(preview._into_dir),
+                           "The gene fixture"))
+    if sources_dir is not None:
+        writes += [(KEY_SOURCES_DIR, sources_dir / role, f"The {role} files' folder")
+                   for role, state in preview.sources if state == "to_add"]
     return training_manager.start_data_job(IMPORT_KIND, job_id=job_id, args=args, inputs=inputs,
-                                           owned_paths=owned, folders=folders)
+                                           owned_paths=owned, folders=folders, writes=writes)

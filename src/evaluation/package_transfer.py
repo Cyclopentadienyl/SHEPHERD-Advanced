@@ -1077,7 +1077,9 @@ def export_package(request: ExportRequest, *, progress: Optional[Any]) -> Export
     Raises:
         TransferRefused: what was asked fails a check (the transfer folder
             overlapping a folder it is kept apart from among them: the write
-            rule, ``kept_apart``, checked first), or the drive or the copy
+            rule, ``kept_apart``, checked first, at the folder and at the job's
+            staging ``<transfer>/.incoming/<job_id>``, where a folder mounted
+            whole at ``.incoming`` is seen: fix round 2, F9), or the drive or the copy
             failed; nothing was published, and the job's staging is removed
             (unless the drive is gone).
         OSError: a failure the table of words does not name, after the same
@@ -1089,6 +1091,8 @@ def export_package(request: ExportRequest, *, progress: Optional[Any]) -> Export
     transfer = Path(request.transfer_dir)
     _stage(progress, "checking")
     _write_apart(KEY_TRANSFER_DIR, transfer, "The package", "checking", _export_refused)
+    _write_apart(KEY_TRANSFER_DIR, transfer / source_store.INCOMING / request.job_id,
+                 "The package's staging", "checking", _export_refused)
     if not _same_device(transfer, request.device):
         raise _export_refused("the drive was removed or replaced.", "drive_gone", "checking")
     final = transfer / request.name
@@ -2022,7 +2026,12 @@ def _reused_workspace(request: ImportRequest, package: Path, manifest: Manifest,
 
     **The write rule first** (2026-12-16; `_write_apart`): the workspace is
     written into only where Settings would allow the workspaces folder, checked
-    before it is read."""
+    before it is read. *(Fix round 2, F9:)* then each place it is written at,
+    before the staging is made: the staging ``<ws>/.incoming/<job_id>``, the
+    fixture's folder when one is added, and each added run's place
+    ``<ws>/runs/<layout>/<run>``, so a folder mounted whole at ``<ws>/runs`` is
+    seen there, where the workspace alone was judged and the import left a
+    layout folder in it."""
     root = Path(request.workspaces_root)
     into = str(request.into)
     workspace = root / into
@@ -2069,6 +2078,12 @@ def _reused_workspace(request: ImportRequest, package: Path, manifest: Manifest,
                               "there.", "no_space", "workspace")
     incoming = workspace / source_store.INCOMING
     staging = incoming / request.job_id
+    places = [("The import's staging", staging)]
+    if add_fixture:
+        places.append(("The gene fixture", fixture_dir(workspace)))
+    places += [("The run", workspace / RUNS_DIRNAME / run.layout / run.name) for run in adding]
+    for what, place in places:
+        _write_apart(KEY_WORKSPACES_ROOT, place, what, "workspace", _import_refused)
     incoming.mkdir(exist_ok=True)
     staging.mkdir()
     release: Optional[Callable[[], None]] = None

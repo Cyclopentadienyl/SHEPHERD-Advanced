@@ -2036,7 +2036,10 @@ def commit_import(
     where Settings would allow the results registry, checked with the registry,
     before anything else: a registry that is, holds or lies in the source files or
     transfer folder set is refused, from the command line and the Datasets page
-    alike.
+    alike. *(Fix round 2, F9:)* a supplied version's source copy is compared at
+    the place it is written, ``sources/<sha256>.json``, as ``versions/`` is: a
+    source files or transfer folder mounted whole at ``sources/`` is seen there,
+    where the check of ``versions/`` alone took the copy into it.
 
     Returns the version as `resolve_version` reads it back.
     """
@@ -2064,6 +2067,9 @@ def commit_import(
         label = validate_label(plan.manifest["label"])
         data_files = _plan_data_files(plan, label)
         _require_label_free(root, label)
+        if plan.kind == SUPPLIED:
+            _write_apart(root / SOURCES_DIR / f"{plan.source_sha256}.json",
+                         "The cohort's source copy")
     except (RegistryRefused, CohortVersionRefused) as exc:
         raise type(exc)(f"{exc} Nothing was written.") from None
     manifest = {

@@ -431,6 +431,32 @@ def test_another_run_of_the_same_name_refuses_before_any_run_is_published(world,
     assert tree(ws) == before
 
 
+def test_f9_a_transfer_folder_mounted_at_the_workspaces_runs_takes_no_import(world, pkg, b,
+                                                                              tmp_path,
+                                                                              monkeypatch):
+    """Fix round 2 of the write rule, F9: an import into a workspace here checked the
+    workspace, then wrote its staging, the fixture and each run below it, so a
+    transfer folder mounted whole at ``<ws>/runs`` took a layout folder before the
+    rename failed (training refuses the same place). Each place written is compared
+    before the staging is made: refused with ``kept_apart``, the workspace unchanged."""
+    from src.config import server_settings
+    from tests.unit.test_write_rule import _SecondPath
+
+    _import(pkg("workspace"), b)
+    root, _sources = b
+    ws = (root / "fixture").resolve()
+    transfer = tmp_path / "T"
+    transfer.mkdir()
+    monkeypatch.setenv("SHEPHERD_TRANSFER_DIR", str(transfer))
+    monkeypatch.setattr(server_settings, "os", _SecondPath({ws / "runs": transfer.resolve()}))
+    before = tree(ws)
+    error = _refused(pkg("gene"), b, "kept_apart", "The run ",
+                     f"lies inside, by another path, the transfer folder {transfer.resolve()}",
+                     name=None, into="fixture", job_id="package_import-20261201-000000-f1f1f1")
+    assert error.stage == "workspace"
+    assert tree(ws) == before and os.listdir(transfer) == []
+
+
 def test_a_differing_fixture_here_refuses_the_gene_run_by_name(world, pkg, b):
     from src.kg.task_fixture import FIXTURE_DIR
 

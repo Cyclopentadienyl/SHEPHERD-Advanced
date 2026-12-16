@@ -1040,6 +1040,7 @@ def test_f6_a_workspace_named_by_its_path_that_holds_the_source_files_folder_tak
     import scripts.measure_scorer as measure_scorer
     from src.config.model_types import ENCODER_KINDS
     from src.evaluation.registration import RegistrationRefused, register_report
+    from src.kg.artifacts import MANIFEST_FILENAME
     from src.kg.task_fixture import FIXTURE_SPLITS, TaskFixtureError, publish_gene_fixture
     from src.utils.checkpoint_paths import propose_run_dir
     from tests.fixtures.report_store import store_report
@@ -1048,6 +1049,7 @@ def test_f6_a_workspace_named_by_its_path_that_holds_the_source_files_folder_tak
     made = _folders(tmp_path, monkeypatch, **{**APART, "S": "X/ws/sources"})
     ws = made["X"] / "ws"
     (ws / "sources").mkdir(parents=True)
+    (ws / MANIFEST_FILENAME).write_text("{}")  # a workspace holds its manifest (F10)
     checkpoint = ws / "runs" / ENCODER_KINDS[0] / "r1" / "checkpoints" / "best.pt"
     checkpoint.parent.mkdir(parents=True)
     checkpoint.write_bytes(b"the weights")
@@ -1130,3 +1132,322 @@ def test_f7b_test_register_shows_a_usage_entry_not_written(monkeypatch):
     monkeypatch.setattr(tp, "register_selected", lambda *a: (True, "Registered as record 2."))
     assert _named(demo, "_on_register").fn({}, {}, {}, None, "r", gradio_request()) == ""
     assert announced == [tp.notify.SAVED, tp.notify.SAVED]
+
+
+# --------------------------------------------------------------------------- fix round 2
+#: The second probe of wt/s5's head (2026-12-16) against the one write rule: each test
+#: below fails at 9762cb79 and passes after the fix, one per finding (F8-F11).
+def _dotdot(link: Path, name: str) -> str:
+    """``<link>/../<name>``, as an operator types it: a ``..`` after a link, which
+    the system reads as the link's parent."""
+    return f"{link}{os.sep}..{os.sep}{name}"
+
+
+def test_f8_a_dotdot_after_a_link_is_compared_where_the_system_writes(tmp_path, monkeypatch):
+    """F8: ``X/lnk/../x``, ``lnk`` a link to ``T/inner``, is written at ``T/x``; the
+    check folded ``lnk/..`` away first and compared ``X/x``, so a build, the demo,
+    training, the fixture and the service wrote into the transfer (or source files)
+    folder, a run directory left its workspace that way, and ``--record`` was refused
+    only after the measurement, while Settings refused the same value. Each is
+    refused now, before anything is made, as the same place given plainly is; a
+    ``..`` after a link to an unprotected folder is still allowed."""
+    from types import SimpleNamespace
+
+    import scripts.measure_scorer as measure_scorer
+    import scripts.setup_demo as setup_demo
+    import scripts.train_model as train_model
+    from src.config import server_settings
+    from src.utils.checkpoint_paths import claim_run_dir, run_file_apart
+
+    made = _folders(tmp_path, monkeypatch, **APART)
+    for folder in ("T/inner", "S/inner", "T/pkgws", "X/src/inner"):
+        (tmp_path / folder).mkdir(parents=True, exist_ok=True)
+    (made["X"] / "lnk").symlink_to(made["T"] / "inner")
+    (made["X"] / "slnk").symlink_to(made["S"] / "inner")
+    (made["X"] / "olnk").symlink_to(made["X"] / "src" / "inner")
+    (made["W"] / "demo" / "lnk").symlink_to(made["T"] / "inner")
+    monkeypatch.setattr(train_model, "_train_main", lambda args: pytest.fail("trained"))
+    monkeypatch.setattr(setup_demo, "_setup", lambda *a: pytest.fail("built"))
+    lnk, slnk = made["X"] / "lnk", made["X"] / "slnk"
+    before = _digest(tmp_path)
+    with pytest.raises(server_settings.KeptApart, match="lies inside the transfer folder"):
+        server_settings.write_apart(W, _dotdot(lnk, "x"), what="The workspace")
+    with pytest.raises(server_settings.KeptApart, match="lies inside the source files folder"):
+        server_settings.write_apart(W, _dotdot(slnk, "x"), what="The workspace")
+    # Settings refuses the same value, and so does the Save's own comparison.
+    with pytest.raises(server_settings.DirectoryRefused, match="inside the transfer folder"):
+        server_settings.check_data_location(W, _dotdot(lnk, "pkgws"),
+                                            beside=server_settings.apart_values(W))
+    with pytest.raises(server_settings.DirectoryRefused, match="inside the transfer folder"):
+        server_settings.save_apart(W, _dotdot(lnk, "x"))
+    with pytest.raises(ValueError, match="transfer folder|outside the workspace"):
+        claim_run_dir(_dotdot(made["W"] / "demo" / "lnk", "myrun"), data_dir=made["W"] / "demo")
+    ledger = Path(_dotdot(lnk, "pkgws")) / "runs" / "gatv2" / "r" / "checkpoints" / "x.json"
+    with pytest.raises(server_settings.KeptApart, match="lies inside the transfer folder"):
+        run_file_apart(ledger, what="The evaluation record")
+    with pytest.raises(ValueError, match="lies inside the transfer folder"):
+        measure_scorer._refuse_a_record_kept_apart(SimpleNamespace(
+            record=True, checkpoint=str(ledger.with_name("best.pt"))))
+    monkeypatch.setattr(sys, "argv", ["train_model.py", "--stage", "base", "--data-dir",
+                                      _dotdot(lnk, "pkgws"), "--device", "cpu"])
+    assert train_model.main() == 1
+    monkeypatch.setattr(sys, "argv", ["setup_demo.py", "--output-dir", _dotdot(lnk, "demo"),
+                                      "--train-model", "--device", "cpu"])
+    assert setup_demo.main() == 1
+    assert _digest(tmp_path) == before
+    server_settings.write_apart(W, _dotdot(made["X"] / "olnk", "y"), what="The workspace")
+
+
+def test_f9_a_folder_mounted_whole_where_a_cohort_keeps_its_source_copy_is_seen(
+        tmp_path, monkeypatch):
+    """F9 at the cohort registry: a supplied version keeps its source copy in
+    ``sources/`` first, and the check of ``versions/`` alone took the copy into a
+    transfer folder mounted whole at ``R/sources``. The copy's own place is compared
+    now, before anything is written; apart, the version is committed."""
+    from src.config import server_settings
+    from src.evaluation.cohort_registry import RegistryRefused, commit_import, prepare_import
+    from tests.fixtures.registered_cohort import ROLE, build_registered_cohort
+
+    fixture = build_registered_cohort(tmp_path / "fixture")
+    made = _folders(tmp_path / "site", monkeypatch, **APART)
+    plan = prepare_import(made["R"], fixture.data_dir, fixture.source, "sup-1", ROLE, "keep")
+    monkeypatch.setattr(server_settings, "os", _SecondPath({made["R"] / "sources": made["T"]}))
+    before = _digest(tmp_path / "site")
+    with pytest.raises(RegistryRefused) as raised:
+        commit_import(plan, made["R"], plan.preview_id)
+    assert str(raised.value).startswith(
+        f"The cohort's source copy {made['R'] / 'sources'}"), str(raised.value)
+    assert "lies inside, by another path, the transfer folder" in str(raised.value)
+    assert str(raised.value).endswith("Nothing was written.")
+    assert _digest(tmp_path / "site") == before
+    monkeypatch.setattr(server_settings, "os", os)
+    assert commit_import(plan, made["R"], plan.preview_id).directory.name == "sup-1"
+    assert (made["R"] / "sources" / f"{plan.source_sha256}.json").is_file()
+
+
+def test_f9_a_folder_mounted_whole_where_the_source_store_writes_is_seen(tmp_path,
+                                                                         monkeypatch):
+    """F9 at the source store: checked at its root only, a transfer folder mounted
+    whole at ``S/hpo`` (or at ``S/.incoming``) took the file's claim and its folder
+    before the rename failed. The job's staging and each role's folder are compared
+    before anything is made, and the digest folder at the publish; apart, the file is
+    kept."""
+    from src.config import server_settings
+    from src.config.server_settings import KeptApart
+    from src.kg import source_store
+    from src.kg.acquire import AcquireItem, acquire
+
+    made = _folders(tmp_path, monkeypatch, **APART)
+    given = made["X"] / "hp.obo"
+    given.write_bytes((REPO / "tests" / "fixtures" / "sources" / "hp.obo").read_bytes())
+    item = AcquireItem(role="hpo", method="server_file", path=given)
+    job = "sources-20261216-000000-a1a1a1"
+    before = _digest(tmp_path)
+    for mounted in (made["S"] / "hpo", made["S"] / ".incoming"):
+        monkeypatch.setattr(server_settings, "os", _SecondPath({mounted: made["T"]}))
+        with pytest.raises(KeptApart, match="(is|lies inside), by another path, the transfer"):
+            acquire(made["S"], [item], job_id=job, policy=None)
+        assert _digest(tmp_path) == before
+    digest = "a" * 64
+    monkeypatch.setattr(server_settings, "os",
+                        _SecondPath({made["S"] / "hpo" / digest: made["T"]}))
+    receipt = source_store.Receipt(
+        role="hpo", sha256=digest, size_bytes=1, filename="hp.obo", declared_version=None,
+        verification="buildable", method="server_file", locator=None, resolved=(),
+        counts={}, acquired_at="2026-12-16T00:00:00Z", job_id=job)
+    with pytest.raises(source_store.SourceRefused, match="is, by another path, the transfer"):
+        source_store.publish(made["S"], "hpo", given, receipt)
+    assert _digest(tmp_path) == before
+    monkeypatch.setattr(server_settings, "os", os)
+    (kept,) = acquire(made["S"], [item], job_id=job, policy=None)
+    assert kept.kept, kept
+
+
+def test_f9_a_folder_mounted_whole_where_an_export_stages_is_seen(tmp_path, monkeypatch):
+    """F9 at the package writer: the export checked the transfer folder, then staged
+    in ``T/.incoming/<job_id>``, so a source files folder mounted whole at
+    ``T/.incoming`` took the staging. The staging is compared too, before anything is
+    read or made; apart, the export goes on to its own checks (the drive's)."""
+    from src.config import server_settings
+    from src.evaluation.package_transfer import ExportRequest, TransferRefused, export_package
+
+    made = _folders(tmp_path, monkeypatch, **APART)
+    request = ExportRequest(transfer_dir=made["T"], device=0, name="p", contents="workspace",
+                            workspace_dir=made["X"] / "ws", workspace_name="ws",
+                            fingerprint="a" * 64, runs=(), model=None, sources_dir=None,
+                            sources={}, job_id="package_export-1")
+    monkeypatch.setattr(server_settings, "os", _SecondPath({made["T"] / ".incoming": made["S"]}))
+    before = _digest(tmp_path)
+    with pytest.raises(TransferRefused) as raised:
+        export_package(request, progress=None)
+    assert (raised.value.reason, raised.value.stage) == ("kept_apart", "checking")
+    assert raised.value.words.startswith(
+        f"The package's staging {made['T'] / '.incoming' / 'package_export-1'} lies inside, "
+        f"by another path, the source files folder {made['S']}"), raised.value.words
+    assert _digest(tmp_path) == before
+    monkeypatch.setattr(server_settings, "os", os)
+    with pytest.raises(TransferRefused) as raised:
+        export_package(request, progress=None)
+    assert raised.value.reason == "drive_gone"  # past the rule
+
+
+def test_f9_the_sources_service_compares_its_staging_and_role_folders(tmp_path, monkeypatch):
+    """F9 through the Get: the service made the staging in ``S/.incoming`` after
+    comparing the source files folder alone, and its child, which the runner proves
+    it started, keeps the places it was given. The staging and each role's folder
+    are compared in the start's one reading, before the staging is made; apart, the
+    job starts."""
+    from src.api.services import source_acquisition
+    from src.config import server_settings
+
+    made = _folders(tmp_path, monkeypatch, **APART)
+    intake = made["X"] / "intake"
+    intake.mkdir()
+    (intake / "hp.obo").write_bytes((REPO / "tests" / "fixtures" / "sources" / "hp.obo")
+                                    .read_bytes())
+    monkeypatch.setenv(VARIABLE[INTAKE], str(intake))
+    started = []
+    monkeypatch.setattr(source_acquisition.training_manager, "start_data_job",
+                        lambda *a, **k: started.append(k) or {"success": True})
+    items = [source_acquisition.RequestItem(role="hpo", method="server_file",
+                                            intake_name="hp.obo")]
+    before = _digest(tmp_path)
+    for mounted in (made["S"] / ".incoming", made["S"] / "hpo"):
+        monkeypatch.setattr(server_settings, "os", _SecondPath({mounted: made["T"]}))
+        result = source_acquisition._start(items)
+        assert result["success"] is False, result
+        assert "lies inside, by another path, the transfer folder" in result["error"] or \
+            "is, by another path, the transfer folder" in result["error"], result["error"]
+        assert result["error"].endswith("Nothing was started.")
+        assert _digest(tmp_path) == before
+    assert started == []
+    monkeypatch.setattr(server_settings, "os", os)
+    assert source_acquisition._start(items)["success"] is True
+    assert len(started) == 1
+
+
+def test_f9_a_data_job_s_places_below_its_folders_are_compared_at_its_start(tmp_path,
+                                                                            monkeypatch):
+    """F9 at the runner: `start_data_job` compared a data job's folders only, and its
+    child, which the runner proves it started, keeps the places it was given, so a
+    folder mounted whole below one of them was written by the job. The owned paths
+    (its staging) and the places the caller names are compared too, before the
+    record and the child; apart, the job starts."""
+    import src.api.services.training_manager as tm
+    from src.config import server_settings
+
+    manager = tm.TrainingManager()
+    monkeypatch.setattr("subprocess.Popen", lambda *a, **k: pytest.fail("a process started"))
+    reached = []
+    monkeypatch.setattr(manager, "_data_start_locked", lambda *a: reached.append(a[1]) or "")
+    made = _folders(tmp_path, monkeypatch, **APART)
+    run = made["W"] / "demo" / "runs" / "gatv2" / "r"
+    monkeypatch.setattr(server_settings, "os", _SecondPath({
+        made["T"] / ".incoming": made["S"], made["W"] / "demo" / "runs": made["T"]}))
+    export_id = manager.new_job_id("package_export")
+    result = manager.start_data_job(
+        "package_export", job_id=export_id, args=[], inputs={},
+        owned_paths=[made["T"] / ".incoming" / export_id], folders={T: made["T"]})
+    assert result["success"] is False, result
+    assert "lies inside, by another path, the source files folder" in result["error"]
+    assert reached == []
+    import_id = manager.new_job_id("package_import")
+    result = manager.start_data_job(
+        "package_import", job_id=import_id, args=[], inputs={},
+        owned_paths=[made["W"] / "demo" / ".incoming" / import_id], folders={W: made["W"]},
+        writes=[(W, run, "The run")])
+    assert result["success"] is False, result
+    assert result["error"].startswith(f"The run {run} lies inside, by another path, the "
+                                      f"transfer folder {made['T']}"), result["error"]
+    assert result["error"].endswith("Nothing was started.")
+    assert reached == []
+    monkeypatch.setattr(server_settings, "os", os)
+    assert manager.start_data_job(
+        "package_import", job_id=manager.new_job_id("package_import"), args=[], inputs={},
+        owned_paths=[], folders={W: made["W"]}, writes=[(W, run, "The run")])["success"]
+    assert len(reached) == 1
+
+
+def test_f10_a_run_copied_out_of_its_workspace_takes_its_evaluation_record(tmp_path,
+                                                                           monkeypatch):
+    """F10: the folder above a run layout was judged as a workspace by its shape, so a
+    run copied to ``X/runs/...``, with the source files folder at ``X/sources``, was
+    refused its evaluation record by ``measure_scorer.py --record`` and
+    `register_report`, though the record lies apart from it and ``X`` is no
+    workspace. A folder is a workspace when it holds its manifest: then it is judged
+    as one (F6), else the record by its own place."""
+    import hashlib
+    from types import SimpleNamespace
+
+    import scripts.measure_scorer as measure_scorer
+    from src.config.model_types import ENCODER_KINDS
+    from src.evaluation.registration import RegistrationRefused, register_report
+    from src.kg.artifacts import MANIFEST_FILENAME
+    from tests.fixtures.report_store import store_report
+    from tests.unit.test_evaluation_sidecar import registered_report
+
+    made = _folders(tmp_path, monkeypatch, **{**APART, "S": "X/sources"})
+    (made["X"] / "sources").mkdir()
+    checkpoint = made["X"] / "runs" / ENCODER_KINDS[0] / "r1" / "checkpoints" / "best.pt"
+    checkpoint.parent.mkdir(parents=True)
+    checkpoint.write_bytes(b"the weights")
+    report = registered_report()
+    report["manifest"]["artifact_digests"]["checkpoint"] = hashlib.sha256(
+        b"the weights").hexdigest()
+    stored = store_report(made["R"], report)
+    measured = SimpleNamespace(record=True, checkpoint=str(checkpoint))
+    (made["X"] / MANIFEST_FILENAME).write_text("{}")  # X a workspace: judged as one (F6)
+    before = _digest(made["X"])
+    with pytest.raises(ValueError, match="The workspace .+ contains the source files folder"):
+        measure_scorer._refuse_a_record_kept_apart(measured)
+    with pytest.raises(RegistrationRefused, match="contains the source files folder"):
+        register_report(stored, checkpoint=checkpoint, registered_at="2026-12-16T00:00:00Z")
+    assert _digest(made["X"]) == before
+    (made["X"] / MANIFEST_FILENAME).unlink()  # X no workspace: the record by its place
+    measure_scorer._refuse_a_record_kept_apart(measured)
+    assert register_report(stored, checkpoint=checkpoint,
+                           registered_at="2026-12-16T00:00:00Z").outcome == "registered"
+    from src.utils.checkpoint_paths import WORKSPACE_MANIFEST  # the name, in a lower layer
+
+    assert WORKSPACE_MANIFEST == MANIFEST_FILENAME
+
+
+def test_f11_an_export_the_rule_refuses_removes_no_leftover_staging(tmp_path, monkeypatch):
+    """F11: the sweep of ended exports' staging ran before the start's comparison of
+    its folders, so an export refused for its registry (the source files folder set
+    at the registry) still removed an ended export's staging in the transfer folder.
+    The comparison comes first now: refused, "Nothing was started.", nothing removed.
+    A start that passes it sweeps first, as before (SPEC B.1 step 3)."""
+    import src.api.services.packages as packages
+    import src.api.services.training_manager as tm
+
+    manager = tm.TrainingManager()
+    records = tmp_path / "records"
+    manager.open_records(records)
+    monkeypatch.setattr(packages, "training_manager", manager)
+    monkeypatch.setattr("subprocess.Popen", lambda *a, **k: pytest.fail("a process started"))
+    made = _folders(tmp_path / "site", monkeypatch, **{**APART, "S": "R"})
+    job_id = manager.new_job_id("package_export")
+    staging = made["T"] / ".incoming" / job_id
+    staging.mkdir(parents=True)
+    (staging / "partial.bin").write_bytes(b"half")
+    tm._write_record(tm._record_path(records, job_id), {
+        "format": tm.RECORD_FORMAT, "job_id": job_id, "kind": "package_export",
+        "resource": tm.DATA, "owner_pid": os.getpid(),
+        "owner_identity": tm._process_identity(os.getpid()), "pid": None,
+        "started": "2026-12-16T00:00:00Z", "inputs": {"transfer_dir": str(made["T"])},
+        "status": "failed", "owned_paths": [str(staging)]})
+    form = packages.ExportForm("demo", "pkg2", False,
+                               model=packages.ModelChoice("demo", "gatv2/r/last.pt"),
+                               include_ancestors=True, include_results=True)
+    before = _digest(tmp_path / "site")
+    result = packages.start_export(form)
+    assert result["success"] is False, result
+    assert staging.exists() and _digest(tmp_path / "site") == before, "the sweep removed it"
+    assert result["error"].startswith(
+        f"The source files folder {made['R']} (set, not in effect) is the results registry "
+        f"{made['R']}"), result["error"]
+    assert result["error"].endswith("Nothing was started.")
+    monkeypatch.delenv(VARIABLE[S])
+    assert packages.start_export(form)["success"] is False  # the model is not listed
+    assert not staging.exists()  # past the rule, the sweep comes first, as before

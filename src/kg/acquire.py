@@ -519,11 +519,16 @@ def acquire(root: Path, items: Sequence[AcquireItem], *, job_id: str, policy: An
     a `root` that is, holds or lies in the workspaces folder, the registry or the
     transfer folder set is refused before its staging is made. A data job the
     runner started had its folders kept apart when it was started, and is not
-    checked again.
+    checked again. *(Fix round 2, F9:)* the places written are compared too,
+    each before anything is made: the job's staging and each role's folder here,
+    a file's digest folder at its publish (`source_store.publish`). A transfer
+    folder mounted whole at ``<root>/hpo`` is seen only there; checked at the
+    store alone, the file's claim and its folder were made in it.
 
     Raises:
-        ValueError: an unknown role, or a role listed twice, or a `root` the
-            write rule refuses (`server_settings.KeptApart`); nothing is done.
+        ValueError: an unknown role, or a role listed twice, or a `root`, a
+            staging or a role's folder the write rule refuses
+            (`server_settings.KeptApart`); nothing is done.
         BaseException: a cancel (`KeyboardInterrupt`) or an orphaned job
             (`JobOrphaned`), after the staging is removed; what was published
             before it stays.
@@ -540,6 +545,9 @@ def acquire(root: Path, items: Sequence[AcquireItem], *, job_id: str, policy: An
     if len(set(roles)) != len(roles):
         raise ValueError("a role is listed twice; a batch gets one file per role")
     staging = root / INCOMING / job_id
+    job_write_apart(KEY_SOURCES_DIR, staging, what="The source files' staging")
+    for role in roles:
+        job_write_apart(KEY_SOURCES_DIR, root / role, what=f"The {role} files' folder")
     ordered = sorted(items, key=lambda item: SOURCE_ROLES.index(item.role))
     results: List[ItemResult] = []
     try:

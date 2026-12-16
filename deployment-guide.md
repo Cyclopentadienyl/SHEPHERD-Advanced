@@ -3055,7 +3055,12 @@ export SHEPHERD_INTAKE_DIR=/srv/shepherd/intake
   資料夾，不另讀設定；手動加上 `--progress-file` 的命令，與不加時一樣會和設定比對。*2026-12-16，修正第 1
   輪：* 整個 bind mount 到另一個資料夾之內的資料夾，在那裡同樣視為它本身；以路徑指定的 workspace，其訓練
   run、基因 fixture 與 checkpoint 旁的評估紀錄，都以 workspace 本身的目錄判斷；「Create suggested folder」
-  不會建立隨後 Save 會拒絕的資料夾；Settings 的 Apply 不會在規則拒絕的位置建立 GPU 鎖檔。
+  不會建立隨後 Save 會拒絕的資料夾；Settings 的 Apply 不會在規則拒絕的位置建立 GPU 鎖檔。*2026-12-16，
+  修正第 2 輪：* 路徑依實際寫入的位置判斷（`X/lnk/..` 是 `lnk` 所連到資料夾的上一層，與 Settings 的讀法
+  相同）；每次寫入都在它自己的位置判斷，而不只判斷它所屬的資料夾，所以整個掛載在 registry 的
+  `sources/`、Source files 資料夾某個 role 的資料夾、`.incoming` 或 workspace 的 `runs/` 的資料夾，命令與
+  服務啟動的工作都會在那裡發現；run 版面上方的資料夾，只有含 `split_manifest.json` 時才視為 workspace；
+  規則拒絕的匯出不會刪除先前匯出留下的暫存。
 - **拒絕訊息的內容**（2026-12-16）：兩個位置、各自的來源（「in effect」、「set, not in effect」或參數名稱）、
   兩者必須分開的原因，以及修正方式：改用另一個資料夾或其外的位置，或在 Settings › Data locations 修正
   資料夾，並列出要檢查的變數（啟動時設定的變數優先於 Settings）。不會移動、覆寫或刪除任何內容。命令的
@@ -3070,7 +3075,8 @@ export SHEPHERD_INTAKE_DIR=/srv/shepherd/intake
   路徑、不存在的磁碟、位於 repository 內的資料夾）在修正前不受保護。確認工作由服務啟動的檢查，是為了防止
   誤用，不是安全邊界：手動執行的命令若把工作擁有者變數設為其父程序的 pid，並另外放入一份屬於它的未結束
   工作紀錄，就會略過比對。訓練在取得 GPU 鎖之後才被拒絕時，會在它自己的 Workspaces 資料夾留下空的鎖檔
-  （BACKLOG 103）。
+  （BACKLOG 103）。整個掛載在工作資料夾內、但比服務啟動工作時能指出的位置更深之處的資料夾（已存在的來源
+  檔 digest 資料夾、匯入加入的測試結果版本），手動執行命令時會發現，服務啟動的工作則不會（2026-12-16）。
 - *已知問題（2026-12-15）：* 因為沒有設定、也沒有參數指定資料夾而被拒絕時，`acquire_sources.py`、
   `export_package.py`、`import_package.py` 與 `export_results.py` 的結束碼為 2，
   `build_knowledge_graph.py`、`train_model.py`、`measure_scorer.py` 與 `import_cohort.py` 則為 1。

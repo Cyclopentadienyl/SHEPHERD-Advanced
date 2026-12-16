@@ -302,6 +302,7 @@ __all__ = [
     "transfer_directory",
     "workspaces_root",
     "write_apart",
+    "written_place",
 ]
 
 
@@ -1180,6 +1181,26 @@ def _as_resolved(value: Any) -> Optional[Path]:
         return path
 
 
+def written_place(target: Any) -> Path | None:
+    """**The place the system writes for `target`**, as the write rule compares it:
+    made absolute against the working directory without folding ``..``, then
+    resolved (`_as_resolved`, as Settings resolves a folder); None for a value that
+    is not a path.
+
+    **A ``..`` after a link is the link's parent** (fix round 2 of the write rule,
+    F8, 2026-12-16): the system follows ``X/lnk`` before it reads the ``..`` after
+    it, so ``X/lnk/../x``, with ``lnk`` a link to ``T/inner``, is written at
+    ``T/x``. `os.path.abspath` folds ``lnk/..`` away first, so the place compared
+    was ``X/x``, apart from everything, and the write went into the transfer
+    folder while Settings refused the same value. Reads nothing but the path's
+    links; writes nothing."""
+    try:
+        path = Path(os.fspath(target))
+    except TypeError:
+        return None
+    return _as_resolved(path.absolute())
+
+
 def _apart_refusal(key: str, resolved: Path,
                    beside: Mapping[str, Iterable[Any]],
                    origins: Mapping[str, str] | None = None) -> str | None:
@@ -1724,11 +1745,13 @@ def _write_refusal(key: str, target: Any, what: str,
     ``W/mnt/x`` lies inside it by another path, and was written into while the
     same place reached outside the workspaces folder, or through a link, was
     refused. By path, an overlap of the target is always one of its folder too.
+    The target is the place the system writes (`written_place`: a ``..`` after a
+    link is not folded away first; fix round 2, F8).
 
     Raises:
         KeptApart: the place compared overlaps a folder `KEPT_APART` keeps `key`
             from (`WRITE_IN_FOLDER`, `WRITE_AT_PATH`)."""
-    path = _as_resolved(os.path.abspath(os.fspath(target)))
+    path = written_place(target)
     if path is None:
         return
     anchor = None
@@ -1792,7 +1815,7 @@ def save_apart(key: str, value: Any, environ: Mapping[str, str] | None = None) -
 
     Raises:
         DirectoryRefused: the Save's refusal, in its words."""
-    resolved = _as_resolved(os.path.abspath(os.fspath(value)))
+    resolved = written_place(value)
     refusal = (None if resolved is None
                else _apart_refusal(key, resolved, apart_values(key, environ=environ)))
     if refusal is not None:

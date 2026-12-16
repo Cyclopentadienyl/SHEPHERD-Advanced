@@ -1097,6 +1097,38 @@ def test_an_import_starts_with_plain_inputs_and_owns_only_its_staging(world, mad
         assert _owned_path_problem(path, job_id, inputs) is None
 
 
+def test_f9_an_import_into_a_workspace_here_compares_its_run_places_at_the_start(
+        world, made, drive, b, manager, monkeypatch):
+    """Fix round 2 of the write rule, F9, through the service: the start compared the
+    import's folders only, and its child, which the runner proves it started, keeps
+    the places it was given, so a transfer folder mounted whole at ``<ws>/runs``
+    would take the runs. The places the job writes below its folders (each new run's
+    place in the workspace here) are compared in the start's one reading: refused,
+    "Nothing was started."; without the mount, the job starts."""
+    from src.api.services import packages
+    from src.config import server_settings
+    from tests.unit.test_write_rule import _SecondPath
+
+    root, _sources = b
+    package = _on(drive, made["model"])
+    here = _same_dataset(world, root, "here").resolve()
+    monkeypatch.setattr("subprocess.Popen", lambda *a, **k: pytest.fail("a process started"))
+    reached = []
+    monkeypatch.setattr(manager, "_data_start_locked", lambda *a: reached.append(a[1]) or "")
+    sha256 = packages.preview_import(package.name).item.manifest_sha256
+    reuse = packages.ImportForm(package.name, sha256, None, "here")
+    monkeypatch.setattr(server_settings, "os", _SecondPath({here / "runs": drive.resolve()}))
+    result = packages.start_import(reuse)
+    assert result["success"] is False, result
+    assert f"lies inside, by another path, the transfer folder {drive.resolve()}" in \
+        result["error"], result["error"]
+    assert result["error"].endswith("Nothing was started.")
+    assert reached == [] and not (here / "runs").exists()
+    monkeypatch.setattr(server_settings, "os", os)
+    assert packages.start_import(reuse)["success"]
+    assert len(reached) == 1
+
+
 # =============================================================================
 # Lane Q5 (SPEC I.2.1, I.2.2, I.3.8): Models' two boxes, the lineage, the test
 # results, and the drive's names

@@ -2502,7 +2502,8 @@ class TrainingManager:
                        inputs: Mapping[str, Any],
                        owned_paths: Sequence[Path],
                        folders: Mapping[str, Path],
-                       workspace: Path | None = None) -> Dict[str, Any]:
+                       workspace: Path | None = None,
+                       writes: Sequence[tuple[str, Path, str]] = ()) -> Dict[str, Any]:
         """**Start a data job** (a source download batch, a workspace build):
         the script its `JOB_TYPES` row names, with `args`, and the runner's own
         ``--job-id <job_id> --progress-file <file>`` appended, in the data
@@ -2526,7 +2527,14 @@ class TrainingManager:
         each other and with every folder set, in effect or set and not in
         effect (`server_settings.command_folders_apart`, ``in_effect`` True),
         before the record is written and the child started; a write inside one
-        of them is the folder's own decision (the anchor rule). So the child,
+        of them is the folder's own decision (the anchor rule). *(Fix round 2 of
+        the write rule, F9:)* so are the places the job writes below them, in
+        the same comparison (`command_folders_apart`'s ``writes``): each owned
+        path, for the folder of `folders` it lies in, and `writes`, the places
+        the caller knows its child writes (``(key, place, words)``: a run's
+        place in the workspace an import adds to, a role's folder); a folder
+        mounted whole at one of them is seen there, which the folders alone
+        never show. So the child,
         which the runner proves it started (`job_progress.started_by_runner`),
         keeps the places it was given and reads no setting, and a Settings
         change since does not change its choice.
@@ -2586,10 +2594,15 @@ class TrainingManager:
             problem = _owned_path_problem(path, job_id, plain)
             if problem:
                 return refused(f"The job may not own that path: {problem}.")
+        staged = [(key, Path(path), "The job's staging") for path in owned
+                  if isinstance(path, Path)
+                  for key, folder in folders.items()
+                  if folder is not None and Path(folder) in path.parents]
         try:
             server_settings.command_folders_apart(
                 folders, flags={},
-                workspace=(workspace, server_settings.IN_EFFECT) if workspace else None)
+                workspace=(workspace, server_settings.IN_EFFECT) if workspace else None,
+                writes=[*staged, *writes])
         except server_settings.DirectoryRefused as exc:
             # The command's words start lowercase ("the transfer folder ..."); a
             # service answer is a sentence of its own.
@@ -2881,8 +2894,10 @@ class TrainingManager:
         `server_settings.write_apart`): each leftover is removed only where
         Settings would allow the folder its kind stages in (`LEFTOVER_KEYS`: a
         package's, the transfer folder); one in a place the rule refuses is left,
-        and said. So an export start the rule refuses afterwards
-        (`start_data_job`) has removed nothing either.
+        and said. *(Fix round 2, F11:)* an export's start makes the rule's
+        comparison of all its folders before it calls this
+        (`packages._export_kept_apart`), so a start the rule refuses, for
+        whichever folder, has removed nothing.
 
         Raises:
             ValueError: `kind` is not a data job type whose staging is swept.

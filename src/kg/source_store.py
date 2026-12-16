@@ -548,6 +548,27 @@ def _kept_problem(target: Path, receipt: Receipt) -> Optional[Tuple[str, Optiona
     return (_KEPT_DIFFERS, KEPT_COPY_DIFFERS) if digest != receipt.sha256 else None
 
 
+def _write_rule(directory: Path) -> None:
+    """**The write rule at the place a file is kept** (fix round 2 of the write
+    rule, F9, 2026-12-16; `job_progress.job_write_apart`): its digest folder,
+    ``<root>/<role>/<sha256>``, only where Settings would allow the source files
+    folder, so a folder mounted whole below the store is seen where the file
+    lands. A data job the runner started had its places compared when it was
+    started.
+
+    Raises:
+        SourceRefused: the place overlaps a folder the source files folder is kept
+            apart from, in the rule's words; nothing was made."""
+    from src.config.deployment_settings import KEY_SOURCES_DIR
+    from src.config.server_settings import DirectoryRefused
+    from src.utils.job_progress import job_write_apart
+
+    try:
+        job_write_apart(KEY_SOURCES_DIR, directory, what="The source file's folder")
+    except DirectoryRefused as exc:
+        raise SourceRefused(f"{exc} Nothing was kept.", level_reached="buildable") from None
+
+
 def publish(root: Path, role: str, staged: Path, receipt: Receipt) -> StoredSource:
     """Keep the checked file `staged` as `<root>/<role>/<sha256>/<name>` and
     add its receipt. **In this order:**
@@ -600,8 +621,12 @@ def publish(root: Path, role: str, staged: Path, receipt: Receipt) -> StoredSour
     way is said fact and consequence first (`RECEIPT_IN_THE_WAY`), then "no
     receipt was added", then each receipt's own why, which names it.
 
+    **The write rule at its place** (fix round 2, F9; `_write_rule`): the digest
+    folder is compared before it is made.
+
     Raises:
-        SourceRefused: the receipt is not for this role, the file kept under
+        SourceRefused: the receipt is not for this role, the place the write
+            rule refuses (nothing made), the file kept under
             the same digest is not those bytes (nothing is replaced; cause
             `KEPT_COPY_DIFFERS`, or None when it could not be looked at), or a
             receipt kept beside it cannot be used (no receipt is added; cause
@@ -616,6 +641,7 @@ def publish(root: Path, role: str, staged: Path, receipt: Receipt) -> StoredSour
     if receipt.filename not in CANONICAL_NAMES[role].values():
         raise SourceRefused(f"{receipt.filename!r} is not a {role} file name")
     directory = root / role / receipt.sha256
+    _write_rule(directory)
     os.makedirs(directory, exist_ok=True)
     target = directory / receipt.filename
     kept_as = f"the copy kept as {receipt.sha256[:12]}"

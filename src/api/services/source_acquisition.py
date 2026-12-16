@@ -108,17 +108,26 @@ class _Plan(NamedTuple):
     staging: Path
 
 
-def _sources_root(environ: Optional[Mapping[str, str]]) -> Path:
+def _sources_root(environ: Optional[Mapping[str, str]], job_id: str | None = None,
+                  roles: Sequence[str] = ()) -> Path:
     """The source files folder in effect, **kept apart as Settings keeps it** (the
     write rule, 2026-12-16): its reader compares it with the older folders in
     effect; this also compares it with a newer one set and not in effect (a
-    transfer folder set at its path), before the job's staging is made in it."""
+    transfer folder set at its path), before the job's staging is made in it.
+    *(Fix round 2, F9:)* the places the job writes are compared with it, in this
+    one reading: its staging, made here, and each role's folder, where its child
+    keeps the file (a data job the runner started is not checked again), so a
+    folder mounted whole at ``.incoming`` or at ``<root>/hpo`` is seen."""
     setting = server_settings.sources_directory(environ)
     if not setting.available:
         raise AcquisitionRefused(setting.problem)
+    root = Path(setting.value)
+    writes = [(KEY_SOURCES_DIR, root / role, f"The {role} files' folder") for role in roles]
+    if job_id is not None:
+        writes.insert(0, (KEY_SOURCES_DIR, root / _INCOMING / job_id, "The source files' staging"))
     try:
         server_settings.command_folders_apart({KEY_SOURCES_DIR: setting.value}, flags={},
-                                              environ=environ)
+                                              environ=environ, writes=writes)
     except server_settings.DirectoryRefused as exc:
         said = str(exc)
         raise AcquisitionRefused(f"{said[:1].upper()}{said[1:]} Nothing was started.") from None
@@ -173,7 +182,7 @@ def _plan(items: Sequence[RequestItem], *, job_id: str,
         if item.method not in CHOICES:
             raise AcquisitionRefused(f"{str(item.method)[:40]!r} is not a way to get a file "
                                      f"({', '.join(CHOICES)}).")
-    root = _sources_root(environ)
+    root = _sources_root(environ, job_id, roles)
     staging = root / _INCOMING / job_id
 
     settings = None

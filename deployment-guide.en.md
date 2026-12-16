@@ -3032,6 +3032,13 @@ A **workspace** is one directory in the Workspaces folder: its graph export (`kg
   its path is judged by its own directory for its runs, its gene fixture and the evaluation
   records beside its checkpoints alike; Create suggested folder never makes a folder the Save after
   it would refuse; and Settings' Apply never makes a GPU lock file where the rule refuses it.
+  *2026-12-16, fix round 2:* a path is judged where it lands (`X/lnk/..` is the parent of the
+  folder `lnk` links to, as Settings reads it); each write is judged at its own place, not only at
+  its folder, so a folder mounted whole at `sources/` of the registry, at a role's folder of the
+  Source files folder, at `.incoming` or at a workspace's `runs/` is seen there, by a command and
+  by a job the service starts; a folder above a run's layout is taken for a workspace only when it
+  holds its `split_manifest.json`; and an export the rule refuses removes no staging an earlier
+  export left.
 - **What a refusal says** (2026-12-16): both places, where each came from ("in effect", "set, not
   in effect", or the flag), why the two are kept apart, and the fix: name another folder or a place
   outside it, or correct the folders in Settings › Data locations, with the variables to look at (a
@@ -3051,7 +3058,10 @@ A **workspace** is one directory in the Workspaces folder: its graph export (`kg
   the service started a job guards against mistakes and is not a security boundary: a command run
   by hand with the job owner variable set to its parent's pid and an open job record planted for it
   skips the comparison. A training refused once it holds the GPU lock leaves the empty lock file in
-  its own Workspaces folder (BACKLOG 103).
+  its own Workspaces folder (BACKLOG 103). A folder mounted whole deeper inside a job's folders than
+  the service can name when it starts the job (a stored file's digest folder already there, the
+  test results' versions an import adds) is seen by the command run by hand, not by that job
+  (2026-12-16).
 - *Known issue (2026-12-15):* a command refused because nothing is set and no flag names the
   folder exits with status 2 from `acquire_sources.py`, `export_package.py`,
   `import_package.py` and `export_results.py`, and with status 1 from
