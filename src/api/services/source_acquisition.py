@@ -120,7 +120,8 @@ def _sources_root(environ: Optional[Mapping[str, str]]) -> Path:
         server_settings.command_folders_apart({KEY_SOURCES_DIR: setting.value}, flags={},
                                               environ=environ)
     except server_settings.DirectoryRefused as exc:
-        raise AcquisitionRefused(f"{exc} Nothing was started.") from None
+        said = str(exc)
+        raise AcquisitionRefused(f"{said[:1].upper()}{said[1:]} Nothing was started.") from None
     return setting.value
 
 

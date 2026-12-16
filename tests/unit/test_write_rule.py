@@ -719,6 +719,7 @@ def test_a_data_jobs_folders_are_kept_apart_before_its_record_and_its_child(tmp_
             folders=folders(folders_of),
             workspace=workspace(folders_of) if workspace else None)
         assert result["success"] is False, (kind, result)
+        assert result["error"][:1].isupper(), result["error"]
         assert words in result["error"] and result["error"].endswith(
             "Settings › Data locations (Ref: SHEPHERD_TRANSFER_DIR). Nothing was started."
             if workspace else "Nothing was started."), result["error"]
@@ -813,3 +814,21 @@ def test_cuda_serving_refused_by_the_rule_names_the_two_folders_and_no_path(tmp_
     assert str(tmp_path) not in refused.message
     assert builds.calls == []
     assert _digest(made["W"]) == before
+
+
+def test_the_sources_service_checks_before_its_staging_is_made(tmp_path, monkeypatch):
+    """D6: the Get keeps its in-process staging mkdir, with the check before it: a
+    transfer folder set at the source files folder (G8) refuses the start before
+    ``.incoming`` is made there; apart, the folder is given."""
+    from src.api.services import source_acquisition
+
+    made = _folders(tmp_path, monkeypatch, **{**APART, "T": "S"})
+    before = _digest(tmp_path)
+    with pytest.raises(source_acquisition.AcquisitionRefused) as raised:
+        source_acquisition._sources_root(None)
+    assert str(raised.value).startswith(f"The transfer folder {made['S']} (set, not in effect) "
+                                        f"is the source files folder {made['S']} (in effect).")
+    assert str(raised.value).endswith("Nothing was started.")
+    assert _digest(tmp_path) == before
+    _folders(tmp_path / "apart", monkeypatch, **APART)
+    assert source_acquisition._sources_root(None) == (tmp_path / "apart" / "S").resolve()

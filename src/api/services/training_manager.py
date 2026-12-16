@@ -2586,7 +2586,9 @@ class TrainingManager:
                 folders, flags={},
                 workspace=(workspace, server_settings.IN_EFFECT) if workspace else None)
         except server_settings.DirectoryRefused as exc:
-            return refused(str(exc))
+            # The command's words start lowercase ("the transfer folder ..."); a
+            # service answer is a sentence of its own.
+            return refused(f"{str(exc)[:1].upper()}{str(exc)[1:]}")
 
         with self._lock:
             error = self._data_start_locked(kind_row, job_id, args, plain, owned)
