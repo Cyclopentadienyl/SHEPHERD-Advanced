@@ -317,20 +317,26 @@ def _kept_apart(root: Path, args: argparse.Namespace) -> None:
     ``--sources-dir`` naming the workspaces folder no longer lists its files
     as a workspace, and (Codex's recheck of 116ce00c, 2026-12-15) from the
     transfer folder in effect, so ``--sources-dir`` naming it keeps no file
-    among the packages. A job the service started (``--progress-file``) reads
-    no setting: the service kept its folder apart when it started it.
+    among the packages. A job the runner started reads no setting: the service
+    kept its folder apart when it started it (`start_data_job`). **Only the
+    runner's proof counts** (`job_progress.started_by_runner`: its pid is this
+    process's parent, beside an open record it owns; the owner's decision D3,
+    2026-12-16): a ``--progress-file`` given by hand proves nothing and is
+    compared in effect, exit 2 as without it (BACKLOG 107).
 
     Raises:
         UsageError: it overlaps one of them; nothing was done.
     """
     from src.config.deployment_settings import KEY_SOURCES_DIR
     from src.config.server_settings import DirectoryRefused, command_folders_apart
+    from src.utils.job_progress import started_by_runner
 
+    progress_file = getattr(args, "progress_file", None)
     try:
         command_folders_apart(
             {KEY_SOURCES_DIR: root},
             flags={KEY_SOURCES_DIR: "--sources-dir"} if args.sources_dir is not None else {},
-            in_effect=getattr(args, "progress_file", None) is None)
+            in_effect=not (progress_file is not None and started_by_runner(progress_file)))
     except DirectoryRefused as exc:
         raise UsageError(str(exc).rstrip().rstrip(".")) from None
 

@@ -731,3 +731,85 @@ def test_a_data_jobs_folders_are_kept_apart_before_its_record_and_its_child(tmp_
                                         inputs={}, owned_paths=[], folders=folders)
         assert result["success"] is True, result
     assert len(reached) == 4
+
+
+# --------------------------------------------------------------------------- BACKLOG 107
+def test_a_progress_file_given_by_hand_is_compared_in_effect(tmp_path, monkeypatch):
+    """BACKLOG 107: ``--progress-file`` given by hand to acquire_sources.py,
+    export_package.py or import_package.py skipped the comparison with the folders
+    in effect, and wrote the source file, the package or the workspace into the
+    workspaces folder. It proves nothing now (D3): each is refused exactly as
+    without it (exit 2 by the command), nothing written; only the runner's proof
+    (`started_by_runner`) leaves a job to compare its own folders."""
+    import acquire_sources
+    import export_package
+    import import_package
+
+    from tests.unit.test_data_locations_explicit import (
+        _acquire_request,
+        _export_request,
+        _import_request,
+    )
+
+    made = _folders(tmp_path, monkeypatch, **APART)
+    package = tmp_path / "package"
+    package.mkdir()
+    (made["W"] / "ws1").mkdir()
+    before = _tree(tmp_path)
+    by_hand = str(tmp_path / "home" / "by-hand.progress.json")
+    cases = (
+        (acquire_sources.UsageError, lambda *more: _acquire_request(
+            made["W"], **({"progress_file": Path(more[1])} if more else {}))),
+        (export_package.UsageError, lambda *more: _export_request(
+            "--transfer-dir", str(made["W"]), *more)),
+        (import_package.UsageError, lambda *more: _import_request(
+            package, "--sources-dir", str(made["W"]), *more)),
+    )
+    for refused, run in cases:
+        with pytest.raises(refused) as without:
+            run()
+        with pytest.raises(refused) as with_file:
+            run("--progress-file", by_hand)
+        assert str(with_file.value) == str(without.value)
+        assert "kept apart" in str(with_file.value)
+    assert _tree(tmp_path) == before
+
+
+# --------------------------------------------------------------------------- E6: CUDA serving
+def test_cuda_serving_refused_by_the_rule_names_the_two_folders_and_no_path(tmp_path,
+                                                                           monkeypatch):
+    """D2, E6: with the workspaces folder the transfer folder set, CUDA inference
+    is refused before any candidate is read, no lock file is made, and the words
+    say which two folders overlap and where to correct them, naming no path (the
+    record of a refusal keeps its words)."""
+    pytest.importorskip("fastapi")
+    import src.api.main as api
+    import src.api.services.training_manager as tm
+    from tests.fixtures.serving_lifecycle import (
+        StubBuilds,
+        checkpoint,
+        fake_cuda,
+        reload,
+        served_workspace,
+    )
+
+    for name in ("pipeline", "kg", "_current_data_dir", "_current_checkpoint_path"):
+        monkeypatch.setattr(api.app_state, name, None)
+    fake_cuda(monkeypatch)
+    builds = StubBuilds().install(monkeypatch)
+    monkeypatch.setattr(tm, "training_manager", tm.TrainingManager())
+    made = _folders(tmp_path, monkeypatch, **W_IS_T)
+    workspace = served_workspace(made["X"] / "ws")
+    model = checkpoint(workspace, "a")
+    before = _digest(made["W"])
+
+    refused = reload(workspace, model, "cuda")
+
+    assert refused.success is False
+    assert ("CUDA inference is refused: the GPU lock is not taken in the workspaces folder "
+            "while it overlaps the transfer folder set") in refused.message, refused.message
+    assert "Settings › Data locations" in refused.message
+    assert "Ref: SHEPHERD_WORKSPACES_ROOT, SHEPHERD_TRANSFER_DIR" in refused.message
+    assert str(tmp_path) not in refused.message
+    assert builds.calls == []
+    assert _digest(made["W"]) == before

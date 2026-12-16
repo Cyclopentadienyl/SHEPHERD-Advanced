@@ -284,14 +284,18 @@ def _kept_apart(args: argparse.Namespace, folders: dict[str, Path | None],
     apart from the workspace exported, `workspace_dir` (``--workspace-dir``,
     else the one listed as ``--workspace-name`` in the workspaces folder in
     effect), so a package is never written inside the workspace it carries
-    while the workspaces folder in effect is elsewhere. A job the service
-    started (``--progress-file``) compares the folders it is given and reads
-    no setting: the service kept them apart when it started it.
+    while the workspaces folder in effect is elsewhere. A job the runner
+    started compares the folders it is given and reads no setting: the service
+    kept them apart when it started it (`start_data_job`). **Only the runner's
+    proof counts** (`job_progress.started_by_runner`; the owner's decision D3,
+    2026-12-16): a ``--progress-file`` given by hand proves nothing and is
+    compared in effect, exit 2 as without it (BACKLOG 107).
 
     Raises:
         UsageError: two of them overlap; nothing was done.
     """
     from src.config.server_settings import IN_EFFECT, DirectoryRefused, command_folders_apart
+    from src.utils.job_progress import started_by_runner
 
     given = {KEY_TRANSFER_DIR: ("--transfer-dir", args.transfer_dir),
              KEY_SOURCES_DIR: ("--sources-dir", args.sources_dir),
@@ -300,7 +304,8 @@ def _kept_apart(args: argparse.Namespace, folders: dict[str, Path | None],
         command_folders_apart(
             folders, flags={key: flag for key, (flag, value) in given.items()
                             if value is not None},
-            in_effect=args.progress_file is None,
+            in_effect=not (args.progress_file is not None
+                           and started_by_runner(args.progress_file)),
             workspace=(workspace_dir, "--workspace-dir" if args.workspace_dir is not None
                        else IN_EFFECT))
     except DirectoryRefused as exc:
