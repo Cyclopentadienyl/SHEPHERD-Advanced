@@ -4025,7 +4025,13 @@ Training Console 現在是分成三部分的一個頁面：上方橫跨整頁的
   共用的狀態標記，形狀與文字搭配顏色：閒置或停止時是灰色 ○，只有工作執行中才是藍色的轉圈，
   啟動或停止中是 ■，完成是綠色 ●，只有失敗才是紅色 ✕。失敗或停止的 run 永遠不會是綠色。閒置是
   正常狀態，所以它的狀態標籤是一般的淡色文字，不是膠囊。不論 run 檢視顯示哪個 run，狀態標籤永遠
-  是訓練工作的。
+  是訓練工作的。*2026-12-17（BACKLOG 117，GB10 實機驗收報告）：* 工作執行中，epoch 是正在進行的那一輪，
+  取自該工作的進度檔（之前顯示的是最後完成的一輪，跑第 3 輪時顯示「RUNNING · epoch 2/100」）；進度檔
+  暫時不存在或讀到半份時，沿用該工作上一次的有效讀數，狀態標籤不會退回 Starting。run 以停止或失敗結束後，
+  狀態標籤說的是已完成幾輪，不推測在哪一輪結束：「Stopped · 2 of 100 epochs completed」、「FAILED · 2 of
+  100 epochs completed」（第 3 輪中途失敗的 run 之前顯示「FAILED · epoch 2 of 100」），沒有完成紀錄時只顯示
+  「FAILED」。狀態標籤旁的細進度條計算已完成的工作：進行中那一輪之前的輪數，加上該輪已完成的 batch，
+  所以只有一輪的工作從 0 % 開始，不會一開始就滿格；進度條的寬度與螢幕閱讀器讀到的數值是同一個數字。
 - **Run name**，在 Dataset 旁邊。自 2026-11-24 起，bar 分為兩組：要設定的（Dataset 與 Run name，
   其下是資料行）與要執行的（Start、Continue… 與 Stop，其下是工作的狀態）。只有資料行是資料集的身分、
   動作旁沒有任何說明，而且這一列放得下時（例如選了資料集的 1850 × 960），它才排成一行；較窄時，兩組
@@ -4114,7 +4120,9 @@ Training Console 現在是分成三部分的一個頁面：上方橫跨整頁的
   directory, so no log"）。接著是輸出的最後幾行，放在「Last output (N lines)」之下：視窗高度至少 1000 px 時展開，較矮的視窗則收合成這一行，讓圖表保有空間（你展開或收合
   後，在橫幅顯示這次失敗的 run 時會保持；下一次失敗的 run 重新依視窗決定）；一次顯示四行，其餘在框內捲動（窄視窗中全部顯示）。Dismiss 會在這個
   瀏覽器分頁中隱藏橫幅。run bar 中的每則通知都把名稱與路徑當作文字顯示，不論 workspace 或 run
-  名稱含有什麼字元。
+  名稱含有什麼字元。*2026-12-17（BACKLOG 117）：* 紀錄中有完成輪數時，標題會說明已完成幾輪：
+  "✕ Training failed (2 of 100 epochs completed): Process exited with code 1"；第 3 輪中途失敗的
+  run 之前顯示 "Training failed at epoch 2 of 100"。
 
 **參數，「for the next base run」**：新 base 會讀取的每一項設定，每一欄都從不設定時 run 會採用的
 值開始（參考 recipe 的值，`src/config/recipe.py` 的 BASE；recipe 未設定者則為本版本的預設值）。
@@ -4308,6 +4316,10 @@ nothing can be continued」（只留下其他檔案的 run，例如 `best.pt`，
 寫出檔名，因為那是該檔案的狀態，不是 run 的結尾：「best.pt: 2 of 4 epochs completed · can be
 continued」）；沒有 run 目錄的
 run（在建立 run 目錄之前就被拒絕）會如實說明：沒有 checkpoint、沒有日誌，也沒有可畫的圖。
+*2026-12-17（BACKLOG 117）：*「Running · epoch 12 of 100」是正在進行的那一輪（之前顯示最後完成的一輪）；
+唯讀瀏覽器看工作自己的 run 時，以停止或失敗結束的 run 顯示「Stopped · 2 of 100 epochs completed」或
+「Failed · 2 of 100 epochs completed」（之前是「epoch 2 of 100」），已完成的 run 照舊顯示
+「Completed · epoch 60 of 60」。
 **Details ›** 收著較少看的資訊：run 的資料夾（相對於 workspace 根目錄）、它的 checkpoint 與日誌在該
 資料夾中的位置（執行中為最新的 checkpoint）、checkpoint 的模型指紋（12 個十六進位字元；Copy 會複製
 完整的 64 個），以及它使用的資料集：與 run bar 相同時寫「same as the run bar」，否則是它的指紋與

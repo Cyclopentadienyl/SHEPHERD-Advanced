@@ -4242,7 +4242,16 @@ a run.
   colour: a grey ○ while idle or stopped, the blue spinner only while a job runs, ■ while it starts
   or stops, a green ● when it completed, the red ✕ only when it failed. A failed or stopped run is
   never green. Idle is the normal state, so its pill is plain muted text, not a lozenge. The pill
-  is always the training job's, whatever run the run view shows.
+  is always the training job's, whatever run the run view shows. *2026-12-17 (BACKLOG 117, the
+  GB10 report):* while a job runs, its epoch is the one in progress, from the job's progress file
+  (it read the last epoch completed, "RUNNING · epoch 2/100" during the third); a progress file
+  missing or read half-written keeps the job's last reading, so the pill never falls back to
+  Starting. Once a run ended stopped or failed, the pill says the epochs it completed, never the
+  epoch it ended in: "Stopped · 2 of 100 epochs completed", "FAILED · 2 of 100 epochs completed"
+  (it read "FAILED · epoch 2 of 100" for a run that failed during its third), and "FAILED" alone
+  when the run recorded none. The thin progress bar beside the pill counts completed work: the
+  epochs before the one in progress and that epoch's batches done, so a one-epoch job starts at
+  0 %, never full; its width and the value a screen reader reads are the same number.
 - **Run name**, beside Dataset. Since 2026-11-24 the bar is two groups: what you set (Dataset and
   Run name, the facts line under them) and what you do (Start, Continue… and Stop, the job's
   state under them). It stands on one line only while the facts line is the dataset's identity
@@ -4354,7 +4363,10 @@ a run.
   shows that failed run; the next failed run's starts by the window again);
   four lines show at a time, the rest scroll in the box (in a narrow window all of them show).
   Dismiss hides the banner for this browser tab. Every notice in the run bar shows names and
-  paths as text, whatever characters a workspace or run name holds.
+  paths as text, whatever characters a workspace or run name holds. *2026-12-17 (BACKLOG 117):*
+  the headline says how many epochs the run completed when its record holds a count, "✕ Training
+  failed (2 of 100 epochs completed): Process exited with code 1"; it read "Training failed at
+  epoch 2 of 100" for a run that failed during its third epoch.
 
 **Parameters, "for the next base run"**: every setting a new base takes, each starting at the
 value the run takes without it (the reference recipe's, `src/config/recipe.py` BASE, or this
@@ -4612,7 +4624,11 @@ that kept only another file, a `best.pt` say, is read from that file, and the li
 first, since it is that file's state, not the run's end: "best.pt: 2 of 4 epochs completed · can
 be continued"); a run that has no run
 directory (refused before it made its run directory) says so, with no checkpoint, no log and
-nothing to chart. **Details ›** holds what is read less often: the run's folder (relative to the
+nothing to chart. *2026-12-17 (BACKLOG 117):* "Running · epoch 12 of 100" is the epoch in
+progress (it read the last one completed); for a read-only browser the job's own run, once ended
+stopped or failed, reads "Stopped · 2 of 100 epochs completed" or "Failed · 2 of 100 epochs
+completed" (it read "epoch 2 of 100"), a completed one "Completed · epoch 60 of 60" as before.
+**Details ›** holds what is read less often: the run's folder (relative to the
 workspaces root), its checkpoint and its log by their place in that folder (the newest
 checkpoint while it runs), the checkpoint's model fingerprint (12 hex digits; Copy gives all 64),
 and the dataset it used: "same as the run bar" when it is, else its fingerprint with Copy; its
