@@ -891,7 +891,8 @@ class FinetuneInputs:
 class _Child:
     """One task of a Fine-tune start: queued, then its own training job
     (running, stopping, completed, failed, stopped), or never started
-    (cancelled by a stop, or refused when the slot would not take it)."""
+    (cancelled by a stop or because the start's first child could not start,
+    or refused when the slot would not take it)."""
 
     task: str
     status: str = "queued"
@@ -1304,6 +1305,17 @@ def _count(value: Any) -> bool:
     return isinstance(value, int) and not isinstance(value, bool) and value >= 0
 
 
+def _written_before(reading: dict[str, Any], other: dict[str, Any]) -> bool:
+    """Whether progress `reading` was written before `other`, by the time
+    `MetricsLogger` stamps on each (``timestamp``); False when either has none
+    that can be read (BACKLOG 117, fix round 2, N2)."""
+    try:
+        return (datetime.fromisoformat(reading["timestamp"])
+                < datetime.fromisoformat(other["timestamp"]))
+    except (KeyError, TypeError, ValueError):
+        return False
+
+
 def _signal_name(returncode: int) -> str:
     try:
         return signal.Signals(-returncode).name
@@ -1474,7 +1486,8 @@ class TrainingManager:
         #: The last training request (as started, with its run directory).
         self._config: Optional[Dict[str, Any]] = None
         #: The latest Fine-tune start's children (`start_finetune`), shown
-        #: until another training start replaces it.
+        #: with a job that is one of them, until another training start
+        #: replaces it.
         self._finetune: Optional[_Finetune] = None
 
         #: The directory of the run started last (contract M3a-2). Named here
@@ -1766,7 +1779,8 @@ class TrainingManager:
                       job_id: Optional[str] = None,
                       owned_paths: Sequence[Path] = (),
                       progress_path: Optional[Path] = None,
-                      record_path: Optional[Path] = None) -> Tuple[Optional[_Job], str]:
+                      record_path: Optional[Path] = None,
+                      child: _Child | None = None) -> Tuple[Optional[_Job], str]:
         """Launch `argv` as a job of `kind` in its slot and start its monitor.
         Called under the lock, after `_slot_refusal_locked` found the slot
         free.
@@ -1786,7 +1800,9 @@ class TrainingManager:
         interrupted. A record that cannot be written refuses the start,
         nothing started. A training job keeps its own `run_dir` and request
         (`config`), which its status reads; a job whose process could not
-        start keeps its request and no run directory (BACKLOG 117).
+        start keeps its request and no run directory (BACKLOG 117). A Fine-tune
+        child's job (`child`) is that child's whether it started or not, so its
+        status shows its own Fine-tune start (fix round 2, N1).
         """
         job_id = job_id or _new_job_id(kind.name)
         started = datetime.now()
@@ -1841,7 +1857,7 @@ class TrainingManager:
             self._last[kind.name] = _Job(kind, job_id, started, status="failed",
                                          error_message=error, inputs=inputs, ended=ended,
                                          owned_paths=list(owned_paths), record_path=record_path,
-                                         config=config)
+                                         config=config, child=child)
             for path in cleanup:
                 _remove(path)
             # The job existed, and ended other than completed: what it owned
@@ -1858,7 +1874,7 @@ class TrainingManager:
                    reports_dir=reports_dir,
                    reports_before=set(reports_before or ()), outcome_path=outcome_path,
                    group=_job_group(process), owned_paths=list(owned_paths),
-                   progress_path=progress_path, record_path=record_path)
+                   progress_path=progress_path, record_path=record_path, child=child)
         self._last[kind.name] = job
         self._slots[kind.resource] = job
         if record is not None:
@@ -2191,7 +2207,9 @@ class TrainingManager:
         the parent's stage first (README §8, regression 7), so a start every
         child would refuse starts none (decision 3). Then the first child
         starts; each next one starts when the one before has ended, whatever
-        its ending, unless a stop cancelled the rest. **Between children the
+        its ending, unless a stop cancelled the rest; a first child that
+        cannot start ends the start, its job's status showing this start with
+        the rest cancelled. **Between children the
         slot's rules decide** (`_slot_refusal_locked`): when the GPU lock is
         held elsewhere, or the backend is stopping, the remaining children are
         refused and say why; nothing waits. Every child is bound to the
@@ -2316,10 +2334,18 @@ class TrainingManager:
             if refusal:
                 return {"success": False, "error": refusal,
                         "status": self._status_locked("training")}
-            error = self._launch_child_locked(sequence, sequence.children[0])
+            first = sequence.children[0]
+            error = self._launch_child_locked(sequence, first)
+            latest = self._last.get("training")
+            if latest is not None and latest.child is first:
+                # The job the status shows is this start's first child, running
+                # or failed to start: the status shows this start, never the
+                # one before (fix round 2, N1). A child that failed before its
+                # job existed leaves the job and the start shown as they were.
+                self._finetune = sequence
             if error is not None:
+                sequence.end_queued("cancelled", "Cancelled: the first child could not start.")
                 return {"success": False, "error": error, "status": "failed"}
-            self._finetune = sequence
             return {"success": True, "finetune": sequence.describe(), "status": "running"}
 
     def _launch_child_locked(self, sequence: _Finetune, child: _Child) -> Optional[str]:
@@ -2362,11 +2388,11 @@ class TrainingManager:
             cmd += ["--expect-dataset-sha256", sequence.expected_dataset_fingerprint]
         job, error = self._spawn_locked(kind, cmd, inputs={"config_path": str(config_path),
                                                            "finetune_task": child.task},
-                                        cleanup=[config_path], run_dir=run_dir, config=config)
+                                        cleanup=[config_path], run_dir=run_dir, config=config,
+                                        child=child)
         if job is None:
             child.status, child.error = "failed", error
             return error
-        job.child = child
         child.status, child.job_id, child.run_dir = "running", job.job_id, str(run_dir)
         self._config = config
         self.run_dir = run_dir
@@ -3640,8 +3666,9 @@ class TrainingManager:
         + 1, the one conversion), its `batch`, `total_batches`, `phase` and
         the run's target (`total_epochs`) come from one valid progress reading
         of this job: the file's, else the last one this service read of the
-        same job and run directory, kept only while that job is the latest (a
-        file missing or read half-written is not a restart, D4); with none
+        same job and run directory, kept only while that job is the latest and
+        replaced only by a reading the logger wrote no earlier (a file missing
+        or read half-written is not a restart, D4); with none
         yet, no epoch (the job is starting). The
         history's last entry is `latest_metrics`; `completed_epochs` is how
         many epochs it records completed (the WebUI's progress bar counts
@@ -3660,7 +3687,10 @@ class TrainingManager:
             config = result["config"] or {}
             run_dir = job.run_dir if job is not None else None
             result["run_dir"] = str(run_dir) if run_dir is not None else None
-            result["finetune"] = (self._finetune.describe() if self._finetune is not None
+            # The Fine-tune start this job is a child of, never another's.
+            sequence = self._finetune
+            result["finetune"] = (sequence.describe() if sequence is not None and job is not None
+                                  and any(child is job.child for child in sequence.children)
                                   else None)
             kept = self._progress_kept
         result["gpu"] = self.gpu_state()
@@ -3682,8 +3712,12 @@ class TrainingManager:
             if progress is not None:
                 with self._lock:
                     # Kept while this job is the latest: a query that took an
-                    # older job never replaces the newer job's reading.
-                    if self._last.get("training") is job:
+                    # older job never replaces the newer job's reading, nor a
+                    # query's older reading of this job a newer one (N2).
+                    held = self._progress_kept
+                    if self._last.get("training") is job and not (
+                            held is not None and held[0] == key
+                            and _written_before(progress, held[1])):
                         self._progress_kept = (key, progress)
             elif kept is not None and kept[0] == key:
                 progress = kept[1]

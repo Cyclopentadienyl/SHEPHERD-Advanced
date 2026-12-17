@@ -479,6 +479,38 @@ class TestTheEpochInProgress:
         assert (status["job_id"], status["current_epoch"], status.get("total_epochs"),
                 status.get("batch")) == ("job-newer", 4, 7, 6)
 
+    def test_a_querys_older_reading_never_replaces_the_newer_reading_of_the_same_job(
+            self, tmp_path, monkeypatch):
+        """Fix round 2, N2: two queries of one job (two tabs, a client). The first
+        read epoch 3 at 5/8; at that point (the interleaving point, after its read)
+        epoch 3 ended, epoch 4 began and a second query read it, 2/8. The first
+        query then kept its older reading, so the next missing read went back to
+        "epoch 3/5" after "epoch 4/5"."""
+        manager = TrainingManager()
+        run = LoggedRun(manager, tmp_path / "run", job_id="job-1", total=5, batches=8)
+        run.reach(0, 3, 5, 8)
+        original, seen = manager._read_progress_file, []
+
+        def turn(*args):
+            reading = original(*args)
+            if not seen:
+                seen.append(None)
+                run.finish()
+                run.begin(3, 2)
+                seen.append(manager.get_status())
+            return reading
+
+        manager._read_progress_file = turn
+        first = manager.get_status()
+        manager._read_progress_file = original
+        assert (first["current_epoch"], first.get("batch")) == (3, 5)
+        assert (seen[1]["current_epoch"], seen[1].get("batch")) == (4, 2)
+        run.progress_file.unlink()
+        status = manager.get_status()
+        assert (status["job_id"], status["current_epoch"], status.get("total_epochs"),
+                status.get("batch")) == ("job-1", 4, 5, 2)
+        assert _http_status(manager, monkeypatch)["current_epoch"] == 4
+
     def test_a_history_read_half_written_does_not_move_the_epoch(self, tmp_path):
         """It read 2, then 3 while the history was half-written, then 2 again."""
         manager = TrainingManager()

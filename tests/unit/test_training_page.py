@@ -652,15 +652,18 @@ def test_a_completed_epoch_counts_whole_and_a_missing_reading_is_not_a_restart(t
      "Stopped · 2 of 100 epochs completed."),
     ("failed in epoch 3", "FAILED · 2 of 100 epochs completed",
      "Failed · 2 of 100 epochs completed."),
-    ("failed in epoch 1", "FAILED", ""),
+    ("failed in epoch 1", "FAILED", "Failed."),
+    ("stopped in epoch 1", "Stopped", "Stopped."),
 ], ids=["finished", "stopped early", "stopped in epoch 3", "failed in epoch 3",
-        "failed in epoch 1"])
+        "failed in epoch 1", "stopped in epoch 1"])
 def test_an_ended_run_says_the_epochs_it_completed_never_the_one_it_ended_in(
         tmp_path, how, pill, caption):
     """D3 of BACKLOG 117: a run that failed during its third epoch read "Training
     failed at epoch 2 of 100", and its pill "FAILED · epoch 2 of 100". Once the
     process ended the words are the job's status and the epochs the run's
-    record completed; with none recorded, no count."""
+    record completed; with none recorded, no count. Fix round 2, N3: with none,
+    the read-only caption lost its state word too ("checkpoint details are an
+    operator control"); it keeps the pill's ("Failed. Checkpoint …")."""
     total = 3 if how == "finished" else 100
     manager, run = _logged(tmp_path, total=total,
                            batches=8 if how in ("finished", "stopped early") else 625)

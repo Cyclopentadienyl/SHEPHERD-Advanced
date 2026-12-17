@@ -163,8 +163,9 @@ def log_epochs(run_dir: Path, *, total: int, batches: int, completed: int) -> No
 def end_as(run: LoggedRun, how: str) -> None:
     """`run` (of 100 epochs, of 3 for "finished") ended `how`: "finished" and
     "stopped early" after completing three epochs, "stopped in epoch 3" and
-    "failed in epoch 3" at batch 202 of 625 of its third, "failed in epoch 1"
-    with none completed; its logs as training left them."""
+    "failed in epoch 3" at batch 202 of 625 of its third, "stopped in epoch 1"
+    and "failed in epoch 1" with none completed; its logs as training left
+    them."""
     if how in ("finished", "stopped early"):
         run.reach(0, 3, 8, 8)
         run.finish()
@@ -173,8 +174,9 @@ def end_as(run: LoggedRun, how: str) -> None:
         run.reach(0, 3, 202, 625)
         run.end("stopped" if how.startswith("stopped") else "failed",
                 None if how.startswith("stopped") else "synthetic failure")
-    elif how == "failed in epoch 1":
+    elif how in ("stopped in epoch 1", "failed in epoch 1"):
         run.reach(0, 1, 5, 625)
-        run.end("failed", "synthetic failure")
+        run.end("stopped" if how.startswith("stopped") else "failed",
+                None if how.startswith("stopped") else "synthetic failure")
     else:
         raise ValueError(how)

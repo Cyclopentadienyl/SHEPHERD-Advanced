@@ -2644,8 +2644,10 @@ def run_snapshot_html(run: Optional[RunRef], status: Mapping[str, Any], *, opera
         epochs = _epochs(status)
         return _state(f'Running{" · " + r.e(epochs) if epochs else ""}')
     if not operator:
-        state = (f"{ended} · {_epochs(status)}. " if s in ("completed", "stopped", "failed")
-                 and _epochs(status) else "")
+        # An ended job's state word, with its count when its record holds one
+        # ("Failed. Checkpoint …" when it completed none; fix round 2, N3).
+        state = ((f"{ended} · {_epochs(status)}. " if _epochs(status) else f"{ended}. ")
+                 if s in ("completed", "stopped", "failed") else "")
         return _state(f'{r.e(state)}{"Checkpoint" if state else "checkpoint"} details are an '
                       'operator control')
     if not snapshot:

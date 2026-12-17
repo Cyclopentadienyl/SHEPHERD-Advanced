@@ -383,6 +383,71 @@ def test_a_job_whose_process_cannot_start_shows_no_run_and_no_epoch_of_the_job_b
                     "Too many open files")
 
 
+@pytest.mark.parametrize("tasks, refused_by", [
+    (("patients_like_me",), "the system"),
+    (("gene", "patients_like_me"), "the system"),
+    (("patients_like_me",), "its run directory"),
+], ids=["one task", "two tasks", "no run directory"])
+def test_a_finetune_start_whose_first_child_cannot_start_shows_its_own_children(
+        base, popen, monkeypatch, tasks, refused_by):
+    """BACKLOG 117, fix round 2, N1: Fine-tune #1 (disease, gene) completed; the
+    system refused the process of Fine-tune #2's first child. The status, the
+    route and the Fine-tune card paired the new failed job with Fine-tune #1's
+    children ("Disease ● Completed", "Gene ● Completed"), and the job read as no
+    Fine-tune child, until the next start. They show the failed start's own
+    children; the ones queued behind the first are cancelled. A child that
+    failed before its job existed leaves the job shown, with its own start."""
+    from src.webui.components import finetune_page as fp
+    from tests.fixtures.logged_run import log_epochs
+    from tests.unit.test_training_api import _http_status
+
+    first, second = FakeProcess(pid=1), FakeProcess(pid=2)
+    calls = popen(first, second)
+    manager = TrainingManager()
+    assert manager.start_finetune(_inputs(base, "disease", "gene",
+                                          settings={"num_epochs": 3}))["success"]
+    log_epochs(Path(manager.get_status()["run_dir"]), total=3, batches=8, completed=3)
+    first.finish(0)
+    _wait(lambda: len(calls.calls) == 2)
+    log_epochs(Path(manager.get_status()["run_dir"]), total=3, batches=8, completed=3)
+    second.finish(0)
+    _wait(lambda: manager.active_job() is None)
+    earlier = manager.get_status()
+    earlier_children = [(c["task"], c["status"], c["job_id"])
+                        for c in earlier["finetune"]["children"]]
+    assert [child[:2] for child in earlier_children] == [("disease", "completed"),
+                                                         ("gene", "completed")]
+
+    def refused(*args, **kwargs):
+        raise OSError(24, "Too many open files")
+
+    monkeypatch.setattr("subprocess.Popen" if refused_by == "the system"
+                        else "src.utils.checkpoint_paths.propose_run_dir", refused)
+    answer = manager.start_finetune(_inputs(base, *tasks))
+    assert (answer["success"], answer["status"]) == (False, "failed")
+    status = manager.get_status()
+    http = _http_status(manager, monkeypatch)
+    children = [(c["task"], c["status"], c["job_id"]) for c in status["finetune"]["children"]]
+    card = re.sub(r"<[^>]+>", " ", fp.job_card_html(status, operator=True))
+    if refused_by == "its run directory":
+        # No job of the new start exists: the job shown, and its start, stay #1's.
+        assert (status["job_id"], status["status"]) == (earlier["job_id"], "completed")
+        assert children == earlier_children
+        assert manager.job_state("training") == (earlier["job_id"], "completed", True)
+        assert http["finetune"] == status["finetune"]
+        return
+    assert status["status"] == "failed" and status["run_dir"] is None
+    assert status["job_id"] not in {job for _task, _status, job in earlier_children}
+    assert children == [(tasks[0], "failed", None)] + [
+        (task, "cancelled", None) for task in tasks[1:]], "the failed start's own children"
+    assert status["finetune"]["children"][0]["error"].startswith(
+        "The training process could not be started")
+    assert http["finetune"] == status["finetune"] and http["job_id"] == status["job_id"]
+    assert manager.job_state("training") == (status["job_id"], "failed", True)
+    assert "Completed" not in card and "Disease" not in card
+    assert "Patients-like-me" in card and "Failed" in card
+
+
 @pytest.mark.parametrize("change, fragment", [
     (dict(tasks=()), "one to three tasks"),
     (dict(tasks=("disease", "disease")), "more than once"),
