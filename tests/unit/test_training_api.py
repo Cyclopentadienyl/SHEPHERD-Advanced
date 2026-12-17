@@ -17,7 +17,7 @@ import json
 import os
 import subprocess
 import tempfile
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any, Dict
 from unittest.mock import MagicMock, patch, PropertyMock
@@ -510,6 +510,37 @@ class TestTheEpochInProgress:
         assert (status["job_id"], status["current_epoch"], status.get("total_epochs"),
                 status.get("batch")) == ("job-1", 4, 5, 2)
         assert _http_status(manager, monkeypatch)["current_epoch"] == 4
+
+    @pytest.mark.parametrize("step", [timedelta(minutes=-2), timedelta(minutes=-60)],
+                             ids=["back 2 min", "back 60 min"])
+    def test_a_clock_step_back_never_makes_an_older_reading_outrank_a_newer_one(
+            self, tmp_path, monkeypatch, step):
+        """N5: the logger stamps the host's local wall clock. After it steps back,
+        the reading kept before the step (epoch 4 at 2/8) must still give way to
+        the run's newer ones (epoch 5 at 3/8), so a missing read keeps epoch 5."""
+        import src.training.callbacks as callbacks
+
+        offset = [timedelta(0)]
+
+        class Shifted(datetime):
+            @classmethod
+            def now(cls, tz=None):
+                return datetime.now(tz) + offset[0]
+
+        monkeypatch.setattr(callbacks, "datetime", Shifted)
+        manager = TrainingManager()
+        run = LoggedRun(manager, tmp_path / "run", job_id="job-1", total=10, batches=8)
+        run.reach(0, 4, 2, 8)
+        assert manager.get_status()["current_epoch"] == 4
+        offset[0] = step
+        run.begin(3, 6)
+        run.finish()
+        run.begin(4, 3)
+        assert (manager.get_status()["current_epoch"], manager.get_status()["batch"]) == (5, 3)
+        run.progress_file.unlink()
+        status = manager.get_status()
+        assert (status["current_epoch"], status.get("batch")) == (5, 3)
+        assert _http_status(manager, monkeypatch)["current_epoch"] == 5
 
     def test_a_history_read_half_written_does_not_move_the_epoch(self, tmp_path):
         """It read 2, then 3 while the history was half-written, then 2 again."""

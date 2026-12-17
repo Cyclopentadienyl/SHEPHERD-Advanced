@@ -1305,15 +1305,28 @@ def _count(value: Any) -> bool:
     return isinstance(value, int) and not isinstance(value, bool) and value >= 0
 
 
+def _run_position(reading: dict[str, Any]) -> tuple[int, ...] | None:
+    """Where progress `reading` stands in its run, as `MetricsLogger` writes
+    them in order: "initializing", then "training" by epoch and batch, then
+    "completed"; None when it cannot be placed."""
+    phase = reading.get("phase")
+    if phase == "initializing":
+        return (0,)
+    if phase == "completed":
+        return (2,)
+    epoch, batch = reading.get("epoch"), reading.get("batch")
+    if phase == "training" and _count(epoch) and _count(batch):
+        return (1, epoch, batch)
+    return None
+
+
 def _written_before(reading: dict[str, Any], other: dict[str, Any]) -> bool:
-    """Whether progress `reading` was written before `other`, by the time
-    `MetricsLogger` stamps on each (``timestamp``); False when either has none
-    that can be read (BACKLOG 117, fix round 2, N2)."""
-    try:
-        return (datetime.fromisoformat(reading["timestamp"])
-                < datetime.fromisoformat(other["timestamp"]))
-    except (KeyError, TypeError, ValueError):
-        return False
+    """Whether progress `reading` of one job was written before `other`, by
+    where each stands in the run (BACKLOG 117, fix round 2, N2), never by its
+    wall-clock ``timestamp``, which a clock step back reorders (N5); False when
+    either cannot be placed."""
+    mine, theirs = _run_position(reading), _run_position(other)
+    return mine is not None and theirs is not None and mine < theirs
 
 
 def _signal_name(returncode: int) -> str:
@@ -3667,7 +3680,8 @@ class TrainingManager:
         the run's target (`total_epochs`) come from one valid progress reading
         of this job: the file's, else the last one this service read of the
         same job and run directory, kept only while that job is the latest and
-        replaced only by a reading the logger wrote no earlier (a file missing
+        replaced only by one no earlier in the run (its phase, epoch and batch,
+        never the host's clock, N5) (a file missing
         or read half-written is not a restart, D4); with none
         yet, no epoch (the job is starting). The
         history's last entry is `latest_metrics`; `completed_epochs` is how
