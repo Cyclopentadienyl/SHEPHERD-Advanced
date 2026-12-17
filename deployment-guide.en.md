@@ -4433,7 +4433,10 @@ second notice beside it. Where the form is wide
 enough (the deployment window) it is two columns, the base on the left and its children's
 settings, Device and Run name on the right, so it fits with nothing expanded (B27-1); the job
 panel's **Stop** is drawn only while a child of this page's start runs or stops (NEW-training-
-finetune-7), as the Training run bar's.
+finetune-7), as the Training run bar's. *2026-12-17 (BACKLOG 117, fix round 2):* a start whose
+first child's process cannot start (the system refused it) is the job card's start: its first task
+"✕ Failed" with why, the tasks after it "○ Cancelled"; it showed the previous start's children,
+"● Completed", beside the new failed job until the next start.
 **Data Paths and its Save Path are gone**: the workspace
 is the run bar's choice, and the dashboard no longer reads or writes
 `.shepherd_training_config.json` in the server's working directory (a file left there is
@@ -4632,6 +4635,8 @@ nothing to chart. *2026-12-17 (BACKLOG 117):* "Running · epoch 12 of 100" is th
 progress (it read the last one completed); for a read-only browser the job's own run, once ended
 stopped or failed, reads "Stopped · 2 of 100 epochs completed" or "Failed · 2 of 100 epochs
 completed" (it read "epoch 2 of 100"), a completed one "Completed · epoch 60 of 60" as before.
+*2026-12-17 (BACKLOG 117, fix round 2):* one that completed no epoch reads "Stopped." or
+"Failed." before "Checkpoint details are an operator control" (it lost the word).
 **Details ›** holds what is read less often: the run's folder (relative to the
 workspaces root), its checkpoint and its log by their place in that folder (the newest
 checkpoint while it runs), the checkpoint's model fingerprint (12 hex digits; Copy gives all 64),

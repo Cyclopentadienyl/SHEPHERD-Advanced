@@ -4170,6 +4170,9 @@ be set.」（NEW-training-finetune-6）；按下 Start 後，同一行改為它�
 weight must be set.」，旁邊不再多一則通知。表單夠寬時（部署視窗）分成兩欄：左邊是 base，右邊是子模型的
 設定、Device 與 Run name，因此什麼都不展開時能完整顯示（B27-1）；工作面板的 **Stop** 只在本頁啟動的
 子模型執行或停止中時才顯示（NEW-training-finetune-7），與 Training 的 run bar 相同。
+*2026-12-17（BACKLOG 117，修正第 2 輪）：* 第一個子模型的程序無法啟動（被系統拒絕）時，工作卡顯示的是
+這次啟動：第一個任務「✕ Failed」並附原因，其後的任務「○ Cancelled」；之前會把上一次啟動的子模型
+（「● Completed」）和新的失敗工作放在一起顯示，直到下一次啟動。
 **Data Paths 與它的 Save Path 已移除**：workspace 由 run bar 選擇，儀表板不再
 讀取或寫入伺服器工作目錄中的 `.shepherd_training_config.json`（留在那裡的檔案會被忽略；是否
 提供「Save as the default dataset」是擁有者要決定的問題）。參數放不進視窗時（兩個收合區都收合時，
@@ -4322,7 +4325,8 @@ run（在建立 run 目錄之前就被拒絕）會如實說明：沒有 checkpoi
 *2026-12-17（BACKLOG 117）：*「Running · epoch 12 of 100」是正在進行的那一輪（之前顯示最後完成的一輪）；
 唯讀瀏覽器看工作自己的 run 時，以停止或失敗結束的 run 顯示「Stopped · 2 of 100 epochs completed」或
 「Failed · 2 of 100 epochs completed」（之前是「epoch 2 of 100」），已完成的 run 照舊顯示
-「Completed · epoch 60 of 60」。
+「Completed · epoch 60 of 60」。*2026-12-17（BACKLOG 117，修正第 2 輪）：* 一輪都沒完成的 run，在
+「Checkpoint details are an operator control」之前顯示「Stopped.」或「Failed.」（之前少了這個字）。
 **Details ›** 收著較少看的資訊：run 的資料夾（相對於 workspace 根目錄）、它的 checkpoint 與日誌在該
 資料夾中的位置（執行中為最新的 checkpoint）、checkpoint 的模型指紋（12 個十六進位字元；Copy 會複製
 完整的 64 個），以及它使用的資料集：與 run bar 相同時寫「same as the run bar」，否則是它的指紋與
