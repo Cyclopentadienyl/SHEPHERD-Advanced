@@ -4252,6 +4252,10 @@ a run.
   when the run recorded none. The thin progress bar beside the pill counts completed work: the
   epochs before the one in progress and that epoch's batches done, so a one-epoch job starts at
   0 %, never full; its width and the value a screen reader reads are the same number.
+  *2026-12-17 (BACKLOG 117, fix round 1):* an epoch counts whole only once it is done: its last
+  batch counts with the epoch's end (validation follows it), so the bar reads 100 only once the
+  run's last epoch is recorded, never by rounding (it read 100 during the last epoch's validation,
+  and from 99.95 % up).
 - **Run name**, beside Dataset. Since 2026-11-24 the bar is two groups: what you set (Dataset and
   Run name, the facts line under them) and what you do (Start, Continue… and Stop, the job's
   state under them). It stands on one line only while the facts line is the dataset's identity
