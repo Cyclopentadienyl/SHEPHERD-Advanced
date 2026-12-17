@@ -557,7 +557,7 @@ def test_a_stopped_run_shows_stopped_and_where_it_can_be_continued(checkpoints):
     assert outcome["dataset_fingerprint"] == checkpoints["state"]["row"]["dataset_fingerprint"]
 
     kind, words = tc.pill_state({"status": "stopped", "current_epoch": 1, "total_epochs": 2})
-    assert kind == "stopped" and words.startswith("Stopped · epoch 1 of 2")
+    assert kind == "stopped" and words == "Stopped · 1 of 2 epochs completed"
     assert tc.PILL_KIND[kind] == "grey"
     sentence = tc._snapshot_sentence(outcome)
     assert sentence.startswith("Paused at epoch 1 of 2")

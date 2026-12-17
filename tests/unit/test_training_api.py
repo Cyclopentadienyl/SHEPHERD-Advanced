@@ -31,6 +31,7 @@ pytest.importorskip("pydantic")
 from src.api.services.training_manager import TrainingManager
 from src.config.model_types import WRITTEN_BEFORE_SPEC
 from tests.fixtures.job_processes import FakeProcess
+from tests.fixtures.logged_run import TABLE, LoggedRun, end_as
 from tests.fixtures.operator_access import OPERATOR_BASE_URL, operator_mode
 
 
@@ -334,6 +335,202 @@ class TestTrainingManagerMetrics:
 
         metrics = manager.get_metrics_history()
         assert metrics == {"train": [], "validation": []}
+
+
+# ==============================================================================
+# The epoch in progress (the GB10 report of 2026-12-17, BACKLOG 117)
+# ==============================================================================
+def _http_status(manager, monkeypatch) -> dict[str, Any]:
+    """GET /api/v1/training/status in memory, answered from `manager`."""
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+
+    from src.api.routes.training import router
+
+    monkeypatch.setattr("src.api.routes.training.training_manager", manager)
+    operator_mode(monkeypatch)
+    app = FastAPI()
+    app.include_router(router, prefix="/api/v1")
+    response = TestClient(app, base_url=OPERATOR_BASE_URL).get("/api/v1/training/status")
+    assert response.status_code == 200
+    return response.json()
+
+
+class TestTheEpochInProgress:
+    """**The status says the epoch in progress** (the GB10 report, BACKLOG 117).
+    While training ran, `get_status` filled `current_epoch` from the last epoch
+    the history completed before the progress file's epoch in progress, so every
+    running epoch after a run's first read one short (Disease's third epoch at
+    202/625 read "epoch 2/100"). The real `MetricsLogger` writes both files
+    here (`tests.fixtures.logged_run`), and the service and the route are read
+    as the page and a client read them."""
+
+    @pytest.mark.parametrize("name, mode, start, ordinal, total, batches, batch", TABLE,
+                             ids=[row[0] for row in TABLE])
+    def test_while_it_runs_the_epoch_is_the_one_in_progress(self, tmp_path, monkeypatch, name,
+                                                            mode, start, ordinal, total, batches,
+                                                            batch):
+        manager = TrainingManager()
+        run = LoggedRun(manager, tmp_path / "run", job_id="job-1", total=total, batches=batches,
+                        mode=mode)
+        run.reach(start, ordinal, batch, batches)
+        status = manager.get_status()
+        assert (status["current_epoch"], status["total_epochs"]) == (ordinal, total)
+        assert (status["batch"], status["total_batches"], status["phase"]) == (batch, batches,
+                                                                               "training")
+        # The history keeps the epochs it completed (the charts', the CSV's).
+        logged = [entry["epoch"] for entry in manager.get_metrics_history()["train"]]
+        assert logged == list(range(start, ordinal - 1))
+        # The route says the same, with its fields as they were: no batch, nothing added.
+        from src.api.routes.training import TrainingStatusResponse
+
+        http = _http_status(manager, monkeypatch)
+        assert (http["current_epoch"], http["total_epochs"]) == (ordinal, total)
+        assert set(http) == set(TrainingStatusResponse.model_fields)
+        if mode == "child":
+            # A Fine-tune child reads the same service.
+            assert status["finetune"]["children"][0]["status"] == "running"
+
+    def test_initializing_is_a_start_with_no_epoch(self, tmp_path):
+        manager = TrainingManager()
+        LoggedRun(manager, tmp_path / "run", job_id="job-1", total=100, batches=8)
+        status = manager.get_status()
+        assert (status["phase"], status["current_epoch"], status["total_epochs"]) == (
+            "initializing", None, 100)
+
+    def test_validation_and_the_epochs_end_keep_the_epoch_in_progress(self, tmp_path):
+        """Validation runs after the epoch's batches, before its end is logged; the
+        reading stays the epoch's; at its end the history has it, and the epoch said
+        is still the one the reading is in until the next one begins."""
+        manager = TrainingManager()
+        run = LoggedRun(manager, tmp_path / "run", job_id="job-1", total=100, batches=8)
+        run.reach(0, 3, 8, 8)
+        run.validate()
+        validating = manager.get_status()
+        assert (validating["current_epoch"], validating["batch"]) == (3, 8)
+        run.finish()
+        ended = manager.get_status()
+        assert (ended["current_epoch"], ended["batch"]) == (3, 8)
+        assert ended["latest_metrics"]["epoch"] == 2
+        run.begin(3, 0)
+        assert manager.get_status()["current_epoch"] == 4
+
+    @pytest.mark.parametrize("damage", ["missing", "half-written"])
+    def test_a_progress_file_missing_or_half_written_keeps_the_last_reading(self, tmp_path,
+                                                                            damage):
+        manager = TrainingManager()
+        run = LoggedRun(manager, tmp_path / "run", job_id="job-1", total=100, batches=625,
+                        mode="child")
+        run.reach(0, 3, 202, 625)
+        assert manager.get_status()["current_epoch"] == 3
+        if damage == "missing":
+            run.progress_file.unlink()
+        else:
+            run.progress_file.write_text("{")
+        status = manager.get_status()
+        assert (status["current_epoch"], status["total_epochs"], status["batch"],
+                status["total_batches"], status["phase"]) == (3, 100, 202, 625, "training")
+
+    @pytest.mark.parametrize("where", ["another run directory", "the same run directory"])
+    def test_a_reading_is_never_carried_to_another_job(self, tmp_path, where):
+        """With no valid reading of its own yet, a job is starting: the last
+        reading is kept for its own job only (its id and run directory)."""
+        manager = TrainingManager()
+        first = LoggedRun(manager, tmp_path / "run", job_id="job-1", total=100, batches=625)
+        first.reach(0, 3, 202, 625)
+        assert manager.get_status()["current_epoch"] == 3
+        second = LoggedRun(manager, tmp_path / ("next" if where.startswith("another") else "run"),
+                           job_id="job-2", total=50, batches=10)
+        second.progress_file.write_text("{")
+        status = manager.get_status()
+        assert status["job_id"] == "job-2"
+        assert (status["current_epoch"], status.get("batch"), status.get("phase")) == (
+            None, None, None)
+
+    def test_a_history_read_half_written_does_not_move_the_epoch(self, tmp_path):
+        """It read 2, then 3 while the history was half-written, then 2 again."""
+        manager = TrainingManager()
+        run = LoggedRun(manager, tmp_path / "run", job_id="job-1", total=100, batches=625,
+                        mode="child")
+        run.reach(0, 3, 202, 625)
+        seen = [manager.get_status()["current_epoch"]]
+        whole = run.history_file.read_bytes()
+        run.history_file.write_text("{")
+        seen.append(manager.get_status()["current_epoch"])
+        run.history_file.write_bytes(whole)
+        seen.append(manager.get_status()["current_epoch"])
+        assert seen == [3, 3, 3]
+
+    @pytest.mark.parametrize("how, total, completed, status_word", [
+        ("finished", 3, 3, "completed"),
+        ("stopped early", 100, 3, "completed"),
+        ("stopped in epoch 3", 100, 2, "stopped"),
+        ("failed in epoch 3", 100, 2, "failed"),
+        # No epoch completed and no checkpoint: no count is guessed.
+        ("failed in epoch 1", 100, None, "failed"),
+    ], ids=["finished", "stopped early", "stopped in epoch 3", "failed in epoch 3",
+            "failed in epoch 1"])
+    def test_once_it_ended_the_epoch_is_the_count_completed(self, tmp_path, monkeypatch, how,
+                                                           total, completed, status_word):
+        """`on_train_end` writes the reading "completed" in the trainer's cleanup,
+        after a stop or a failure too: once the process has ended, the count is
+        the history's, and no batch, total of batches or phase is said."""
+        manager = TrainingManager()
+        run = LoggedRun(manager, tmp_path / "run", job_id="job-1", total=total,
+                        batches=8 if how in ("finished", "stopped early") else 625)
+        end_as(run, how)
+        status = manager.get_status()
+        assert status["status"] == status_word
+        assert (status["current_epoch"], status["total_epochs"]) == (completed, total)
+        assert not {"batch", "total_batches", "phase"} & set(status)
+        assert _http_status(manager, monkeypatch)["current_epoch"] == completed
+
+    def test_with_no_history_the_count_is_the_snapshots_own_record(self, tmp_path):
+        from src.utils.checkpoint_io import write_checkpoint
+
+        manager = TrainingManager()
+        run = LoggedRun(manager, tmp_path / "run", job_id="job-1", total=100, batches=625)
+        end_as(run, "stopped in epoch 3")
+        run.history_file.unlink()
+        (run.run_dir / "checkpoints").mkdir()
+        write_checkpoint({"epoch": 1, "checkpoint_kind": "training_state",
+                          "progress": {"completed_epochs": 2, "end": None,
+                                       "stage": {"start_epoch": 0, "target_epochs": 100}}},
+                         run.run_dir / "checkpoints" / "last.pt")
+        status = manager.get_status()
+        assert status["outcome"]["completed_epochs"] == 2
+        assert (status["current_epoch"], status["total_epochs"]) == (2, 100)
+
+    @pytest.mark.parametrize("point", ["gpu_state", "_read_progress_file"])
+    def test_one_query_answers_for_one_job_though_another_starts_meanwhile(self, tmp_path,
+                                                                           monkeypatch, point):
+        """A controlled interleaving point: the newer job takes the runner after
+        the status took the older job and before it read that job's files. It
+        read the newer job's 33/70 and 99 epochs beside the older job's id."""
+        manager = TrainingManager()
+        newer = LoggedRun(manager, tmp_path / "job-newer", job_id="job-newer", total=99,
+                          batches=70, mode="child")
+        newer.begin(0, 33)
+        older = LoggedRun(manager, tmp_path / "job-older", job_id="job-older", total=5,
+                          batches=10)
+        older.begin(0, 2)
+        original = getattr(manager, point)
+
+        def handoff(*args):
+            # The status holds no lock here, and never while it reads a file.
+            assert manager._lock.acquire(blocking=False), "the status holds the lock here"
+            manager._lock.release()
+            newer.take()
+            return original(*args)
+
+        monkeypatch.setattr(manager, point, handoff)
+        status = manager.get_status()
+        assert manager.get_job_status_word("training") == "running"
+        assert manager._last["training"] is newer.job
+        assert (status["job_id"], Path(status["run_dir"]).name) == ("job-older", "job-older")
+        assert (status["current_epoch"], status["total_epochs"], status["batch"],
+                status["total_batches"]) == (1, 5, 2, 10)
+        assert status["finetune"] is None and status["config"]["num_epochs"] == 5
 
 
 class TestTrainingManagerCheckpoints:

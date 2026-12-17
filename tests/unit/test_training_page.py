@@ -55,6 +55,7 @@ from src.webui.components import renderers as r  # noqa: E402
 from src.webui.components.help import HIT_TARGET  # noqa: E402
 from src.webui.components import display  # noqa: E402
 from src.webui.components import training_console as tc  # noqa: E402
+from tests.fixtures.logged_run import TABLE, LoggedRun, end_as  # noqa: E402
 from tests.fixtures.operator_access import gradio_request, operator_mode  # noqa: E402
 from tests.fixtures.served_page import ServedSession, served  # noqa: E402
 
@@ -531,11 +532,15 @@ def test_datasets_use_for_training_reaches_the_run_bar():
     ({"status": "completed", "current_epoch": 60, "total_epochs": 60,
       "start_time": "2026-10-18T14:20:00", "end_time": "2026-10-18T15:01:07"}, "ok",
      "Completed · epoch 60 of 60", "00:41:07 elapsed"),
+    # Once a run ended stopped or failed, the epochs it completed (BACKLOG 117: "epoch 7"
+    # read as the epoch it ended in, which was the eighth).
     ({"status": "stopped", "current_epoch": 7, "total_epochs": 60}, "grey",
-     "Stopped · epoch 7 of 60", None),
+     "Stopped · 7 of 60 epochs completed", None),
     ({"status": "failed", "current_epoch": 7, "total_epochs": 60,
       "start_time": "2026-10-19T08:15:00", "end_time": "2026-10-19T08:24:12"}, "red",
-     "FAILED · epoch 7 of 60", "00:09:12 elapsed"),
+     "FAILED · 7 of 60 epochs completed", "00:09:12 elapsed"),
+    ({"status": "failed", "current_epoch": 0, "total_epochs": 1}, "red",
+     "FAILED · 0 of 1 epoch completed", None),
 ])
 def test_the_status_pill(status, kind, words, details):
     """The state and how far it got, with at most one " · " (the WebUI skill
@@ -577,6 +582,130 @@ def test_a_failed_or_stopped_run_is_never_green():
     for status in ("failed", "stopped"):
         html = tc.pill_html({"status": status})
         assert "shep-pill-ok" not in html
+
+
+# --------------------------------------------------------------------------- the epoch in progress
+def _caption(status, run_dir):
+    """The Viewing caption of the job's own run, as a read-only request reads it."""
+    html = tc.run_snapshot_html({"job": True, "path": str(run_dir)}, status, operator=False,
+                                snapshot=None)
+    return re.sub(r"<[^>]+>", "", html)
+
+
+def _logged(tmp_path, **kwargs):
+    from src.api.services.training_manager import TrainingManager
+
+    manager = TrainingManager()
+    return manager, LoggedRun(manager, tmp_path / "run", job_id="j", **kwargs)
+
+
+@pytest.mark.parametrize("name, mode, start, ordinal, total, batches, batch", TABLE,
+                         ids=[row[0] for row in TABLE])
+def test_the_pill_the_caption_and_the_bar_read_the_epoch_in_progress(
+        tmp_path, name, mode, start, ordinal, total, batches, batch):
+    """The GB10 report (2026-12-17): the pill, the Viewing caption and the run
+    bar said the last completed epoch while the next one ran ("RUNNING · epoch
+    2/100" in the third). From the real logger's files through the service:
+    the epoch in progress; the bar counts completed work, the epoch in progress
+    by its batches, so a one-epoch job at batch 0 is 0 %, never full; the
+    charts keep the completed epochs."""
+    manager, run = _logged(tmp_path, total=total, batches=batches, mode=mode)
+    run.reach(start, ordinal, batch, batches)
+    status = manager.get_status()
+    assert tc.pill_state(status) == ("running", f"RUNNING · epoch {ordinal}/{total}")
+    assert tc.pill_details(status).startswith(f"batch {batch}/{batches}, ")
+    assert _caption(status, run.run_dir) == f"Running · epoch {ordinal} of {total}"
+    progress = _view(status)["progress"]
+    assert progress == pytest.approx((ordinal - 1 + batch / batches) / total) and progress < 1
+    charted = tc._by_epoch(manager.get_metrics_history()["train"], "train_loss")
+    assert list(charted) == list(range(start + 1, ordinal))
+
+
+def test_a_completed_epoch_counts_whole_and_a_missing_reading_is_not_a_restart(tmp_path):
+    """At an epoch's end the bar counts it whole (the history has it) while the
+    pill still names the epoch the reading is in; a progress file missing or
+    read half-written keeps the job's last reading: never "Starting · the
+    process is starting", never an epoch back."""
+    manager, run = _logged(tmp_path, total=3, batches=8)
+    run.reach(0, 3, 5, 8)
+    assert _view(manager.get_status())["progress"] == pytest.approx((2 + 5 / 8) / 3)
+    run.finish()
+    ended = manager.get_status()
+    assert tc.pill_state(ended)[1] == "RUNNING · epoch 3/3"
+    assert _view(ended)["progress"] == 1.0
+    run.begin(2, 5)
+    for damage in ("{", None):
+        if damage is None:
+            run.progress_file.unlink()
+        else:
+            run.progress_file.write_text(damage)
+        status = manager.get_status()
+        assert tc.pill_state(status) == ("running", "RUNNING · epoch 3/3")
+        assert tc.pill_details(status).startswith("batch 5/8, ")
+        assert _caption(status, run.run_dir) == "Running · epoch 3 of 3"
+
+
+@pytest.mark.parametrize("how, pill, caption", [
+    ("finished", "Completed · epoch 3 of 3", "Completed · epoch 3 of 3."),
+    ("stopped early", "Completed · epoch 3 of 100", "Completed · epoch 3 of 100."),
+    ("stopped in epoch 3", "Stopped · 2 of 100 epochs completed",
+     "Stopped · 2 of 100 epochs completed."),
+    ("failed in epoch 3", "FAILED · 2 of 100 epochs completed",
+     "Failed · 2 of 100 epochs completed."),
+    ("failed in epoch 1", "FAILED", ""),
+], ids=["finished", "stopped early", "stopped in epoch 3", "failed in epoch 3",
+        "failed in epoch 1"])
+def test_an_ended_run_says_the_epochs_it_completed_never_the_one_it_ended_in(
+        tmp_path, how, pill, caption):
+    """D3 of BACKLOG 117: a run that failed during its third epoch read "Training
+    failed at epoch 2 of 100", and its pill "FAILED · epoch 2 of 100". Once the
+    process ended the words are the job's status and the epochs the run's
+    record completed; with none recorded, no count."""
+    total = 3 if how == "finished" else 100
+    manager, run = _logged(tmp_path, total=total,
+                           batches=8 if how in ("finished", "stopped early") else 625)
+    end_as(run, how)
+    status = manager.get_status()
+    assert tc.pill_state(status)[1] == pill
+    assert "batch" not in (tc.pill_details(status) or "")
+    assert _caption(status, run.run_dir) == (
+        f"{caption + ' ' if caption else ''}{'Checkpoint' if caption else 'checkpoint'} details "
+        "are an operator control")
+    banner, _key = tc._build_error_banner_payload(status if status["status"] == "failed" else {},
+                                                  None)
+    if status["status"] != "failed":
+        assert banner is None
+    else:
+        count = " (2 of 100 epochs completed)" if how == "failed in epoch 3" else ""
+        assert _lead(banner) == f"Training failed{count}: synthetic failure"
+        assert "at epoch" not in banner
+
+
+@pytest.mark.parametrize("ordinal, total, batches, batch, percent", [
+    (1, 1, 8, 0, "0"),
+    (3, 100, 625, 202, "2.3"),
+    (3, 4, 8, 0, "50"),
+])
+def test_the_bars_width_and_its_read_value_are_one_number(root, monkeypatch, ordinal, total,
+                                                          batches, batch, percent):
+    """The rendered bar: its visual width and its aria-valuenow are the same
+    number, the completed work's (they were 100 and 100.0 at batch 0 of a
+    one-epoch job, 3 and 3.0 for 2.3 %)."""
+    from src.api.services.training_manager import TrainingManager
+
+    monkeypatch.setattr(tc, "_get_pyg_warning", lambda: None)
+    manager = TrainingManager()
+    run = LoggedRun(manager, root / "demo" / "runs" / "gatv2" / "20261217-090000_run_e3e3e3",
+                    job_id="j", total=total, batches=batches)
+    run.reach(0, ordinal, batch, batches)
+    monkeypatch.setattr(tc.training_manager, "get_status", manager.get_status)
+    monkeypatch.setattr(tc.training_manager, "run_dir", run.run_dir)
+    pieces = tc.render(tc.workspace_state("demo"), {}, {}, [], READ_ONLY)["pieces"]
+    now = re.search(r'role="progressbar"[^>]* aria-valuenow="([^"]+)"', pieces["pill"]).group(1)
+    width = re.search(r'<i style="width:([^"%]+)%"', pieces["pill"]).group(1)
+    assert now == width == percent
+    assert f"RUNNING · epoch {ordinal}/{total}" in re.sub(r"<[^>]+>", "", pieces["pill"])
+    assert f"Running · epoch {ordinal} of {total}" in re.sub(r"<[^>]+>", "", pieces["head"])
 
 
 def test_the_idle_fact_is_said_once_as_plain_muted_text_and_stop_is_not_drawn(root, operator,
@@ -631,7 +760,8 @@ def test_the_run_bars_actions_and_their_one_reason():
     running = _view({"status": "running", "current_epoch": 3, "total_epochs": 12})
     assert (running["start"], running["cont"], running["stop"]) == (False, False, True)
     assert running["phrase"] == "" and "in use by the running job" in running["facts"]
-    assert running["progress"] == 0.25 and running["one_line"] is True
+    # The bar counts completed work (BACKLOG 117): epoch 3 in progress, its batch unknown.
+    assert running["progress"] == pytest.approx(2 / 12) and running["one_line"] is True
     confirming = _view({"status": "running", "job_id": "j1"}, mode={"confirm": "j1"})
     assert confirming["stop"] is False
     # A confirmation asked for an earlier job is not this job's.
@@ -2125,7 +2255,8 @@ def test_new_epochs_reach_the_charts_and_the_run_head_while_nobody_acts(
     rows = page.shown("shep-train-charts")["rev"]
     assert "recorded at the first checkpoint" in page.shown("shep-train-run-head")
     log.write_text(json.dumps(_metrics(2)))
-    job.status = {**RUNNING, "current_epoch": 2}
+    # Two epochs logged, the third in progress: the bar counts the two completed (BACKLOG 117).
+    job.status = {**RUNNING, "current_epoch": 3}
     changed = page.tick()
     assert {"charts", "pill"} <= set(changed)
     assert page.shown("shep-train-charts")["rev"] > rows
@@ -2528,7 +2659,7 @@ def test_the_banners_lead_with_their_condition_by_the_shared_mark():
     # means for this training, the probe's own words under its Details.
     failed, slower = html.split('<div class="shep-train-said">')[1:]
     assert 'class="shep-nb shep-nb-error"' in failed and 'role="alert"' in failed and "✕" in failed
-    assert _lead(failed) == "Training failed at epoch 7 of 60: Process exited with code 1"
+    assert _lead(failed) == "Training failed (7 of 60 epochs completed): Process exited with code 1"
     assert 'class="shep-nb shep-nb-warn"' in slower and "▲" in slower and "✕" not in slower
     assert _lead(slower) == tc.SLOWER_LEAD
     assert r.e(warning) in slower[slower.index("<details"):]

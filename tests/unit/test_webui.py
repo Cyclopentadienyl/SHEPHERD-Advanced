@@ -286,7 +286,7 @@ class TestErrorBanner:
         html, _key = _build_error_banner_payload(
             {"error_message": f"Process exited with code 1\n\n--- Last output ---\n{tail}",
              "current_epoch": 7, "total_epochs": 60}, None, run="gatv2/20261019-081500_run_7b10e4")
-        assert "Training failed at epoch 7 of 60: Process exited with code 1" in html
+        assert "Training failed (7 of 60 epochs completed): Process exited with code 1" in html
         assert "gatv2/20261019-081500_run_7b10e4" in html[html.index("<details"):]
         assert "line 29" in html and f"line {29 - BANNER_TAIL_LINES}" not in html
         assert 'data-act="dismiss"' in html

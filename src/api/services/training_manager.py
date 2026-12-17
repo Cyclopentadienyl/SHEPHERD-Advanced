@@ -1293,6 +1293,12 @@ def _recorded_dataset(record: Any) -> Optional[str]:
     return value if isinstance(value, str) and _SHA256.fullmatch(value) else None
 
 
+def _count(value: Any) -> bool:
+    """A whole number of zero or more (an epoch index or count as a log or a
+    record holds it), never a bool."""
+    return isinstance(value, int) and not isinstance(value, bool) and value >= 0
+
+
 def _signal_name(returncode: int) -> str:
     try:
         return signal.Signals(-returncode).name
@@ -1471,6 +1477,10 @@ class TrainingManager:
         #: refused run leaves nothing behind; its logs are read from inside it.
         self.run_dir: Optional[Path] = None
         self._snapshot_cache: Optional[tuple] = None
+        #: The last valid progress reading `get_status` read, with whose it is
+        #: (the job's id and run directory): kept for that job only, while a
+        #: read finds the file missing or half-written (BACKLOG 117, D4).
+        self._progress_kept: tuple[tuple[str | None, str], dict[str, Any]] | None = None
 
     @property
     def log_dir(self) -> Optional[Path]:
@@ -3584,63 +3594,103 @@ class TrainingManager:
             return {"job_type": job_type, "job_id": None, "lines": []}
         return {"job_type": job_type, "job_id": job.job_id, "lines": job.tail()}
 
-    def _read_progress_file(self) -> Optional[Dict[str, Any]]:
-        """Read the lightweight progress.json file."""
-        if self.log_dir is None:
+    def _read_progress_file(self, log_dir: Path | None) -> dict[str, Any] | None:
+        """The run's progress reading (`MetricsLogger`'s ``progress.json`` in
+        `log_dir`, the logs of the run a status read took), or None when it is
+        absent or not one whole JSON object (read half-written)."""
+        if log_dir is None:
             return None
-        progress_file = self.log_dir / "progress.json"
+        progress_file = log_dir / "progress.json"
         if not progress_file.exists():
             return None
         try:
             with open(progress_file) as f:
-                return json.load(f)
+                reading = json.load(f)
         except (json.JSONDecodeError, OSError):
             return None
+        return reading if isinstance(reading, dict) else None
 
     def get_status(self) -> Dict[str, Any]:
         """Get current training status snapshot, with the GPU slot (`gpu`):
-        a test run holding it shows there, never as training."""
+        a test run holding it shows there, never as training.
+
+        **One job per query** (BACKLOG 117, D5): the job, its run directory,
+        the configuration and the Fine-tune start are taken once, under the
+        lock; the progress reading, the metrics history and the end's snapshot
+        are then read from that run directory, outside the lock (never while
+        holding it for a checkpoint), so a job started meanwhile never lends
+        this answer its files.
+
+        **While the job's process runs** (running, or stopping) the epoch in
+        progress (`current_epoch`, counted from 1: the reading's 0-based epoch
+        + 1, the one conversion), its `batch`, `total_batches`, `phase` and
+        the run's target (`total_epochs`) come from one valid progress reading
+        of this job: the file's, else the last one this service read of the
+        same job and run directory (a file missing or read half-written is not
+        a restart, D4); with none yet, no epoch (the job is starting). The
+        history's last entry is `latest_metrics`; `completed_epochs` is how
+        many epochs it records completed (the WebUI's progress bar counts
+        completed work, D2), never the epoch in progress (it read one short,
+        the GB10 report of 2026-12-17).
+
+        **Once it ended** (D3) `current_epoch` is the epochs the run completed,
+        by its metrics history, else its last snapshot's own record, else
+        None; no batch, total of batches or phase is said: the trainer writes
+        the reading "completed" in its cleanup after a stop or a failure too.
+        """
         with self._lock:
             result = self._job_fields(self._last.get("training"))
             result["config"] = self._config
-            result["run_dir"] = str(self.run_dir) if self.run_dir is not None else None
+            config = self._config or {}
+            run_dir = self.run_dir
+            result["run_dir"] = str(run_dir) if run_dir is not None else None
             result["finetune"] = (self._finetune.describe() if self._finetune is not None
                                   else None)
+            kept = self._progress_kept
         result["gpu"] = self.gpu_state()
+        if run_dir is None:
+            return result
+        from src.utils.checkpoint_paths import run_log_dir
+
+        log_dir = run_log_dir(run_dir)
+        metrics = self._read_latest_metrics(run_dir)
+        if metrics:
+            result["latest_metrics"] = metrics
+        done = metrics.get("epoch") if metrics else None
+        done = done + 1 if _count(done) else None
+
+        if result["status"] in BUSY_STATUSES:
+            result["current_epoch"] = None
+            key = (result["job_id"], str(run_dir))
+            progress = self._read_progress_file(log_dir)
+            if progress is not None:
+                self._progress_kept = (key, progress)
+            elif kept is not None and kept[0] == key:
+                progress = kept[1]
+            if progress is not None:
+                epoch = progress.get("epoch")
+                result["phase"] = progress.get("phase")
+                result["batch"] = progress.get("batch")
+                result["total_batches"] = progress.get("total_batches")
+                result["current_epoch"] = epoch + 1 if _count(epoch) else None
+                # The run's own count (its active stage's end), which an
+                # inherited or extended run does not carry in the request.
+                result["total_epochs"] = progress.get("total_epochs") or config.get("num_epochs")
+            result["completed_epochs"] = done
+            return result
 
         # How the run stands, from its last snapshot's own record, once the
         # process is not running: finished, paused, stopped early, or where it
         # can be continued from (contract M3a).
         if result["status"] in ("stopped", "completed", "failed"):
-            result["outcome"] = self.latest_snapshot()
-
-        # Read progress file for real-time batch-level progress
-        progress = self._read_progress_file()
-        if progress:
-            result["phase"] = progress.get("phase")
-            result["batch"] = progress.get("batch")
-            result["total_batches"] = progress.get("total_batches")
-
-        # Augment with latest metrics from log files
-        metrics = self._read_latest_metrics()
-        if metrics:
-            # Convert 0-indexed epoch to 1-indexed for display
-            raw_epoch = metrics.get("epoch")
-            result["current_epoch"] = (raw_epoch + 1) if raw_epoch is not None else None
-            # The run's own count (its active stage's end), which an inherited
-            # or extended run does not carry in the request.
-            result["total_epochs"] = (progress or {}).get("total_epochs") or (
-                self._config.get("num_epochs") if self._config else None
-            )
-            result["latest_metrics"] = metrics
-        elif progress:
-            # No epoch-level metrics yet; use progress file for epoch info
-            raw_epoch = progress.get("epoch")
-            result["current_epoch"] = (raw_epoch + 1) if raw_epoch is not None else None
-            result["total_epochs"] = progress.get("total_epochs") or (
-                self._config.get("num_epochs") if self._config else None
-            )
-
+            snapshot = self.latest_snapshot(run_dir)
+            result["outcome"] = snapshot
+            recorded = (snapshot or {}).get("completed_epochs")
+            if done is None and (snapshot or {}).get("readable") and _count(recorded):
+                done = recorded
+        result["current_epoch"] = result["completed_epochs"] = done
+        progress = self._read_progress_file(log_dir)
+        result["total_epochs"] = (progress or {}).get("total_epochs") or config.get("num_epochs")
         return result
 
     def get_metrics_history(self, run_dir: Optional[Path] = None) -> Dict[str, Any]:
@@ -3669,25 +3719,23 @@ class TrainingManager:
             logger.warning(f"Failed to read metrics log: {e}")
             return {"train": [], "validation": []}
 
-    def _read_latest_metrics(self) -> Optional[Dict[str, Any]]:
-        """Read the most recent metrics entry from log files."""
-        log_file = self._find_latest_log_file()
+    def _read_latest_metrics(self, run_dir: Path) -> dict[str, Any] | None:
+        """The last entry of `run_dir`'s metrics history (its last completed
+        epoch, 0-based as logged), or None: none yet, or the file read
+        half-written."""
+        log_file = self.metrics_log_file(run_dir)
         if log_file is None:
             return None
 
         try:
             with open(log_file) as f:
                 data = json.load(f)
-            train_history = data.get("train", [])
-            if train_history:
+            train_history = data.get("train", []) if isinstance(data, dict) else None
+            if train_history and isinstance(train_history[-1], dict):
                 return train_history[-1]
         except (json.JSONDecodeError, OSError):
             pass
         return None
-
-    def _find_latest_log_file(self) -> Optional[Path]:
-        """Find the most recently modified training log file."""
-        return self.metrics_log_file()
 
     def metrics_log_file(self, run_dir: Optional[Path] = None) -> Optional[Path]:
         """The most recently modified training log file of `run_dir` (the run

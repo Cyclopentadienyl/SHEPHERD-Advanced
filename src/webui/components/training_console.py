@@ -1555,10 +1555,29 @@ def _elapsed(status: Mapping[str, Any]) -> Optional[str]:
 
 
 def _epochs(status: Mapping[str, Any], sep: str = " of ") -> Optional[str]:
+    """How far the training job got, from the shared status (`get_status`):
+    the epoch in progress while it runs ("epoch 12/100"), a completed run's
+    last epoch ("epoch 60 of 60"), and for a run that ended stopped or failed
+    the epochs it completed (`_completed_words`), never a guess at the epoch
+    it ended in (BACKLOG 117)."""
     epoch, total = status.get("current_epoch"), status.get("total_epochs")
     if epoch is None:
         return None
+    if status.get("status") in ("stopped", "failed"):
+        return _completed_words(status)
     return f"epoch {epoch}{sep}{total}" if total else f"epoch {epoch}"
+
+
+def _completed_words(status: Mapping[str, Any]) -> str | None:
+    """An ended run's epochs completed, as the run view says a checkpoint's
+    (`_epochs_done`): "2 of 100 epochs completed", "1 epoch completed" with no
+    target; None when the run's record holds no count. Once the job ended the
+    status's `current_epoch` is that count (BACKLOG 117, D3): a run that
+    failed during its third epoch completed 2, and read "failed at epoch 2"."""
+    done = status.get("current_epoch")
+    if done is None:
+        return None
+    return _epochs_done({"completed_epochs": done, "target_epochs": status.get("total_epochs")})
 
 
 #: **The status table of the training jobs** (K6 decision 9): each state's
@@ -1588,7 +1607,8 @@ def job_status_html(status: str, words: Optional[str] = None) -> str:
 def pill_state(status: Mapping[str, Any]) -> Tuple[str, str]:
     """``(kind, words)`` for the status pill: the job's state and, after at
     most one " · " (the WebUI skill §5), how far it got ("RUNNING · epoch
-    12/100", "Completed · epoch 60 of 60"; a start's phase). The rest, its
+    12/100", "Completed · epoch 60 of 60", "FAILED · 2 of 100 epochs
+    completed": `_epochs`; a start's phase). The rest, its
     batch and how long it has run, is the pill's details (`pill_details`)."""
     s = status.get("status") or "idle"
     if s == "idle":
@@ -1769,6 +1789,32 @@ def run_bar_view(status: Mapping[str, Any], ws: Mapping[str, Any], mode: Mapping
     return view
 
 
+def completed_work(status: Mapping[str, Any]) -> float | None:
+    """**The run bar's progress, the work completed** (BACKLOG 117, D2), as a
+    fraction of the run's target: the epochs before the one in progress, plus
+    that epoch's batches done when both its batch and its batches are known,
+    and at least the epochs the run's history records completed (an epoch
+    counts whole only once done: at its end, and in the final validation);
+    clamped to [0, 1], so a one-epoch job at batch 0 is 0 %, never full. None
+    with no epoch in progress or no target (the bar is not drawn). It read
+    the epoch in progress over the target, 100 % as a one-epoch job began."""
+    epoch, total = status.get("current_epoch"), status.get("total_epochs")
+    if not _whole(epoch) or epoch < 1 or not _whole(total) or total < 1:
+        return None
+    done = float(epoch - 1)
+    batch, batches = status.get("batch"), status.get("total_batches")
+    if _whole(batch) and _whole(batches) and batches > 0:
+        done += min(max(batch, 0), batches) / batches
+    completed = status.get("completed_epochs")
+    if _whole(completed):
+        done = max(done, float(completed))
+    return max(0.0, min(1.0, done / total))
+
+
+def _whole(value: Any) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool)
+
+
 def _run_bar_actions(status: Mapping[str, Any], ws: Mapping[str, Any], mode: Mapping[str, Any],
                      *, access: Any, active: Optional[Mapping[str, Any]],
                      gpu: Optional[Mapping[str, Any]]) -> Dict[str, Any]:
@@ -1791,9 +1837,7 @@ def _run_bar_actions(status: Mapping[str, Any], ws: Mapping[str, Any], mode: Map
                             "phrase": "", "one_line": False,
                             "notice": None if row else shown.get("notice"), "also": also,
                             "drawer_reason": ""}
-    epoch, total = status.get("current_epoch"), status.get("total_epochs")
-    if s == "running" and isinstance(epoch, int) and isinstance(total, int) and total > 0:
-        view["progress"] = max(0.0, min(1.0, epoch / total))
+    view["progress"] = completed_work(status) if s == "running" else None
 
     def phrase(cause: Any, *, locked: bool = False, then: str = "") -> None:
         """An action-level cause beside the actions (R-WHY), then a link of its own."""
@@ -2029,14 +2073,15 @@ def _render_error_block(message: str, *, headline: str = "Training failed",
                         run: Optional[str] = None, run_dir: Optional[Path] = None,
                         job: Optional[str] = None) -> str:
     """**A failed run's notice** (`renderers.notice_block`, an error: ✕, red, at body size;
-    LR-D7): what happened and its cause in the job's own words, the lead ("Training failed at
-    epoch 3 of 10: …", its first sentence whole), then what the reader can do (`FAILED_NEXT`);
-    under its one "Details ›" the technical part: the rest of the job's message, the last
-    error line the run printed (`last_error_line`), the run, where its log is, and the output's
-    last lines (monospace, escaped). The disclosure is kept as the reader left it while the
-    notice names the same failed job (`job`, else `run`: `keep_as`); Dismiss after it. Every
-    text the run printed goes through the one redaction of a printed line (`printed_scrub`),
-    whoever calls, and then is escaped: the redaction reads text, never the markup around it."""
+    LR-D7): what happened and its cause in the job's own words, the lead ("Training failed (2 of
+    10 epochs completed): …", its first sentence whole), then what the reader can do
+    (`FAILED_NEXT`); under its one "Details ›" the technical part: the rest of the job's
+    message, the last error line the run printed (`last_error_line`), the run, where its log
+    is, and the output's last lines (monospace, escaped). The disclosure is kept as the reader
+    left it while the notice names the same failed job (`job`, else `run`: `keep_as`); Dismiss
+    after it. Every text the run printed goes through the one redaction of a printed line
+    (`printed_scrub`), whoever calls, and then is escaped: the redaction reads text, never the
+    markup around it."""
     scrub = printed_scrub(workspaces_root()[0])
     first, _sep, tail = str(message).partition("\n\n--- Last output ---\n")
     every = tail.splitlines() if tail else []
@@ -2084,8 +2129,9 @@ def _build_error_banner_payload(
     key_parts: List[str] = []
     error_msg = status_info.get("error_message")
     if error_msg:
-        epoch = _epochs(status_info)
-        headline = f"Training failed at {epoch}" if epoch else "Training failed"
+        # The epochs the run completed, never the epoch it failed in (BACKLOG 117).
+        done = _completed_words(status_info)
+        headline = f"Training failed ({done})" if done else "Training failed"
         blocks.append(_render_error_block(error_msg, headline=headline, run=run, run_dir=run_dir,
                                           job=status_info.get("job_id")))
         key_parts.append("ERR:" + str(error_msg))
@@ -3041,9 +3087,11 @@ def render(ws: Optional[Mapping[str, Any]], mode: Optional[Mapping[str, Any]],
     cache["banner_key"] = banner_key
 
     progress = view["progress"]
+    # One number for what is drawn and what is read (the bar's width, its aria-valuenow).
+    percent = f"{round(progress * 100, 1):g}" if progress is not None else None
     bar = (f'<span class="shep-rb-progress" role="progressbar" aria-valuemin="0" aria-valuemax="100" '
-           f'aria-valuenow="{round(progress * 100)}" aria-label="Training progress">'
-           f'<i style="width:{progress * 100:.1f}%"></i></span>' if progress is not None else "")
+           f'aria-valuenow="{percent}" aria-label="Training progress">'
+           f'<i style="width:{percent}%"></i></span>' if percent is not None else "")
     classes = ["shep-runbar"]
     if mode.get("drawer"):
         classes.append("shep-rb-drawer")
