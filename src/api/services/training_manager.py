@@ -1235,8 +1235,13 @@ class _Job:
     #: test run's job directory).
     cleanup: List[Path] = field(default_factory=list)
     #: A training job's own run directory, where its snapshot is read after a
-    #: stop (never the run directory of a job started since).
+    #: stop (never the run directory of a job started since); None for one
+    #: whose process could not start (nothing claimed it).
     run_dir: Optional[Path] = None
+    #: A training job's own request (its configuration, with its run
+    #: directory), which its status shows: never the request of a job started
+    #: before it (BACKLOG 117).
+    config: Optional[Dict[str, Any]] = None
     #: The report store listed before launch (test runs).
     reports_dir: Optional[Path] = None
     reports_before: Set[str] = field(default_factory=set)
@@ -1753,6 +1758,7 @@ class TrainingManager:
     def _spawn_locked(self, kind: JobType, argv: List[str], *,
                       inputs: Dict[str, Any], cleanup: Sequence[Path] = (),
                       run_dir: Optional[Path] = None,
+                      config: dict[str, Any] | None = None,
                       reports_dir: Optional[Path] = None,
                       reports_before: Optional[Set[str]] = None,
                       outcome_path: Optional[Path] = None,
@@ -1778,7 +1784,9 @@ class TrainingManager:
         started (status ``starting``) and again with its pid after: a service
         that dies in between leaves a record its next start reads as
         interrupted. A record that cannot be written refuses the start,
-        nothing started.
+        nothing started. A training job keeps its own `run_dir` and request
+        (`config`), which its status reads; a job whose process could not
+        start keeps its request and no run directory (BACKLOG 117).
         """
         job_id = job_id or _new_job_id(kind.name)
         started = datetime.now()
@@ -1829,9 +1837,11 @@ class TrainingManager:
         except (OSError, ValueError) as e:
             error = f"The {kind.name} process could not be started: {e}"
             ended = datetime.now()
+            # Its own request, and no run directory: its process never claimed one.
             self._last[kind.name] = _Job(kind, job_id, started, status="failed",
                                          error_message=error, inputs=inputs, ended=ended,
-                                         owned_paths=list(owned_paths), record_path=record_path)
+                                         owned_paths=list(owned_paths), record_path=record_path,
+                                         config=config)
             for path in cleanup:
                 _remove(path)
             # The job existed, and ended other than completed: what it owned
@@ -1844,7 +1854,8 @@ class TrainingManager:
             return None, error
 
         job = _Job(kind, job_id, started, process=process, inputs=inputs,
-                   cleanup=list(cleanup), run_dir=run_dir, reports_dir=reports_dir,
+                   cleanup=list(cleanup), run_dir=run_dir, config=config,
+                   reports_dir=reports_dir,
                    reports_before=set(reports_before or ()), outcome_path=outcome_path,
                    group=_job_group(process), owned_paths=list(owned_paths),
                    progress_path=progress_path, record_path=record_path)
@@ -2115,7 +2126,8 @@ class TrainingManager:
             if expected_dataset_fingerprint is not None:
                 cmd += ["--expect-dataset-sha256", expected_dataset_fingerprint]
             job, error = self._spawn_locked(kind, cmd, inputs={"config_path": str(config_path)},
-                                            cleanup=[config_path], run_dir=run_dir)
+                                            cleanup=[config_path], run_dir=run_dir,
+                                            config=config)
             if job is None:
                 return {"success": False, "error": error, "status": "failed"}
 
@@ -2350,7 +2362,7 @@ class TrainingManager:
             cmd += ["--expect-dataset-sha256", sequence.expected_dataset_fingerprint]
         job, error = self._spawn_locked(kind, cmd, inputs={"config_path": str(config_path),
                                                            "finetune_task": child.task},
-                                        cleanup=[config_path], run_dir=run_dir)
+                                        cleanup=[config_path], run_dir=run_dir, config=config)
         if job is None:
             child.status, child.error = "failed", error
             return error
@@ -3614,20 +3626,23 @@ class TrainingManager:
         """Get current training status snapshot, with the GPU slot (`gpu`):
         a test run holding it shows there, never as training.
 
-        **One job per query** (BACKLOG 117, D5): the job, its run directory,
-        the configuration and the Fine-tune start are taken once, under the
-        lock; the progress reading, the metrics history and the end's snapshot
-        are then read from that run directory, outside the lock (never while
-        holding it for a checkpoint), so a job started meanwhile never lends
-        this answer its files.
+        **One job per query** (BACKLOG 117, D5): the job, its own run
+        directory and request (`_Job.run_dir`, `_Job.config`: a job whose
+        process could not start has no run directory, never the run of the job
+        before it) and the Fine-tune start are taken once, under the lock; the
+        progress reading, the metrics history and the end's snapshot are then
+        read from that run directory, outside the lock (never while holding it
+        for a checkpoint), so a job started meanwhile never lends this answer
+        its files.
 
         **While the job's process runs** (running, or stopping) the epoch in
         progress (`current_epoch`, counted from 1: the reading's 0-based epoch
         + 1, the one conversion), its `batch`, `total_batches`, `phase` and
         the run's target (`total_epochs`) come from one valid progress reading
         of this job: the file's, else the last one this service read of the
-        same job and run directory (a file missing or read half-written is not
-        a restart, D4); with none yet, no epoch (the job is starting). The
+        same job and run directory, kept only while that job is the latest (a
+        file missing or read half-written is not a restart, D4); with none
+        yet, no epoch (the job is starting). The
         history's last entry is `latest_metrics`; `completed_epochs` is how
         many epochs it records completed (the WebUI's progress bar counts
         completed work, D2), never the epoch in progress (it read one short,
@@ -3639,10 +3654,11 @@ class TrainingManager:
         the reading "completed" in its cleanup after a stop or a failure too.
         """
         with self._lock:
-            result = self._job_fields(self._last.get("training"))
-            result["config"] = self._config
-            config = self._config or {}
-            run_dir = self.run_dir
+            job = self._last.get("training")
+            result = self._job_fields(job)
+            result["config"] = job.config if job is not None else None
+            config = result["config"] or {}
+            run_dir = job.run_dir if job is not None else None
             result["run_dir"] = str(run_dir) if run_dir is not None else None
             result["finetune"] = (self._finetune.describe() if self._finetune is not None
                                   else None)
@@ -3664,7 +3680,11 @@ class TrainingManager:
             key = (result["job_id"], str(run_dir))
             progress = self._read_progress_file(log_dir)
             if progress is not None:
-                self._progress_kept = (key, progress)
+                with self._lock:
+                    # Kept while this job is the latest: a query that took an
+                    # older job never replaces the newer job's reading.
+                    if self._last.get("training") is job:
+                        self._progress_kept = (key, progress)
             elif kept is not None and kept[0] == key:
                 progress = kept[1]
             if progress is not None:

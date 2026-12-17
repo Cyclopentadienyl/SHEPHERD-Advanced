@@ -24,6 +24,7 @@ Module: tests/unit/test_finetune_children.py
 """
 from __future__ import annotations
 
+import re
 import shutil
 import time
 from pathlib import Path
@@ -330,6 +331,56 @@ def test_what_fails_in_starting_a_child_never_stops_the_monitor(base, popen, mon
     assert f"could not be started ({tm.UNEXPECTED_IN_LOG})" in children[1]["error"]
     assert "the run directory vanished" not in children[1]["error"]
     assert manager.get_status()["status"] == "completed"
+
+
+@pytest.mark.parametrize("before", ["a completed child", "a completed training"])
+def test_a_job_whose_process_cannot_start_shows_no_run_and_no_epoch_of_the_job_before(
+        base, popen, monkeypatch, before):
+    """BACKLOG 117 (fix round 1, F3): a training job whose process the system
+    refused (`Popen` raised: too many open files) has no run directory and
+    completed no epoch. Its status read the run started before it, a
+    Fine-tune's previous child or a plain training, with that run's epochs and
+    request: "FAILED · 3 of 3 epochs completed", "Training failed (3 of 3
+    epochs completed): The training process could not be started: …"."""
+    from src.webui.components import training_console as tc
+    from tests.fixtures.logged_run import log_epochs
+    from tests.unit.test_training_api import _http_status
+
+    def refused(argv, **kwargs):
+        raise OSError(24, "Too many open files")
+
+    first = FakeProcess(pid=1)
+    popen(first)
+    manager = TrainingManager()
+    if before == "a completed child":
+        assert manager.start_finetune(_inputs(base, "disease", "gene",
+                                              settings={"num_epochs": 3}))["success"]
+    else:
+        assert manager.start_training({"data_dir": str(base[0]), "learning_stage": "base",
+                                       "device": "cpu", "num_epochs": 3})["success"]
+    earlier = manager.get_status()
+    log_epochs(Path(earlier["run_dir"]), total=3, batches=8, completed=3)
+    if before == "a completed child":
+        monkeypatch.setattr("subprocess.Popen", refused)
+        first.finish(0)  # the next child is started as this one ends
+        _wait(lambda: _children(manager) == [("disease", "completed"), ("gene", "failed")])
+    else:
+        first.finish(0)
+        _wait(lambda: manager.active_job() is None)
+        assert manager.get_status()["current_epoch"] == 3
+        monkeypatch.setattr("subprocess.Popen", refused)
+        assert not manager.start_finetune(_inputs(base, "gene"))["success"]
+    status = manager.get_status()
+    assert status["status"] == "failed" and status["job_id"] != earlier["job_id"]
+    assert (status["run_dir"], status.get("current_epoch")) == (None, None)
+    assert status["config"]["task"] == "gene", "its own request"
+    http = _http_status(manager, monkeypatch)
+    assert (http["run_dir"], http["current_epoch"], http["config"]["task"]) == (None, None, "gene")
+    assert tc.pill_state(status) == ("failed", "FAILED")
+    banner, _key = tc._build_error_banner_payload(status, None)
+    lead = re.search(r'<span class="shep-st-w shep-st-\w+">([^<]*)</span>', banner).group(1)
+    assert lead == ("Training failed: The training process could not be started: [Errno 24] "
+                    "Too many open files")
 
 
 @pytest.mark.parametrize("change, fragment", [

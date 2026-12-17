@@ -1791,24 +1791,41 @@ def run_bar_view(status: Mapping[str, Any], ws: Mapping[str, Any], mode: Mapping
 
 def completed_work(status: Mapping[str, Any]) -> float | None:
     """**The run bar's progress, the work completed** (BACKLOG 117, D2), as a
-    fraction of the run's target: the epochs before the one in progress, plus
-    that epoch's batches done when both its batch and its batches are known,
-    and at least the epochs the run's history records completed (an epoch
-    counts whole only once done: at its end, and in the final validation);
-    clamped to [0, 1], so a one-epoch job at batch 0 is 0 %, never full. None
-    with no epoch in progress or no target (the bar is not drawn). It read
-    the epoch in progress over the target, 100 % as a one-epoch job began."""
+    fraction of the run's target, from the one reading the pill reads: the
+    epochs before the one in progress, plus that epoch's batches done when
+    both its batch and its batches are known. An epoch counts whole only once
+    done: its last batch counts with its end (validation and the epoch's
+    record come after it), so a written last batch is not yet the epoch, and
+    the epoch in progress counts whole once the run's history records it
+    (`completed_epochs` equal to it: at its end, and in the final
+    validation). A history ahead of the reading (its writes failing) does not
+    move the bar away from the pill's epoch. Clamped to [0, 1], so a
+    one-epoch job at batch 0 is 0 %, and 1 only once the last epoch is
+    recorded. None with no epoch in progress or no target (the bar is not
+    drawn). It read the epoch in progress over the target, 100 % as a
+    one-epoch job began."""
     epoch, total = status.get("current_epoch"), status.get("total_epochs")
     if not _whole(epoch) or epoch < 1 or not _whole(total) or total < 1:
         return None
     done = float(epoch - 1)
     batch, batches = status.get("batch"), status.get("total_batches")
     if _whole(batch) and _whole(batches) and batches > 0:
-        done += min(max(batch, 0), batches) / batches
+        done += min(max(batch, 0), batches - 1) / batches
     completed = status.get("completed_epochs")
-    if _whole(completed):
-        done = max(done, float(completed))
+    if _whole(completed) and completed == epoch:
+        done = float(epoch)
     return max(0.0, min(1.0, done / total))
+
+
+def bar_percent(progress: float) -> str:
+    """The run bar's one number, for its width and its aria-valuenow (the
+    WebUI skill: the same number), in percent to 0.1: "100" only once the work
+    is all done (`completed_work` 1), never by rounding (99.96 % reads
+    "99.9")."""
+    value = round(progress * 100, 1)
+    if progress < 1 and value >= 100:
+        value = 99.9
+    return f"{value:g}"
 
 
 def _whole(value: Any) -> bool:
@@ -2201,12 +2218,14 @@ def workspace_of_run(run_dir: Any) -> Optional[str]:
 
 
 def _runner_run(status: Mapping[str, Any], cache: Dict[str, Any]) -> Optional[RunRef]:
-    """The run the job runner started last, named by its listed workspace
-    (``<workspace>/<arch>/<run>``) or, when the workspace is not listed, by
-    its job (``job:<id>``). The workspace's name is looked up once per run
-    and session (`workspace_of_run`)."""
-    run_dir = training_manager.run_dir
-    if run_dir is None or (status.get("status") or "idle") == "idle":
+    """The run of the training job `status` names (its own ``run_dir``: a job
+    started since the status was read never lends it its run; BACKLOG 117),
+    named by its listed workspace (``<workspace>/<arch>/<run>``) or, when the
+    workspace is not listed, by its job (``job:<id>``); None for a job with no
+    run directory (its process could not start). The workspace's name is
+    looked up once per run and session (`workspace_of_run`)."""
+    run_dir = status.get("run_dir")
+    if not run_dir or (status.get("status") or "idle") == "idle":
         return None
     key = str(run_dir)
     named = cache.get("runner_ws")
@@ -2361,9 +2380,12 @@ def resolve_run(run_id: Any) -> Optional[Path]:
     if not isinstance(run_id, str) or len(run_id) > 400:
         return None
     if run_id.startswith("job:"):
-        status = training_manager.get_job_status_word("training")
-        job_id = training_manager.get_status().get("job_id") if status != "idle" else None
-        return training_manager.run_dir if job_id and run_id == f"job:{job_id}" else None
+        if training_manager.get_job_status_word("training") == "idle":
+            return None
+        # The job and its run from one status (BACKLOG 117).
+        status = training_manager.get_status()
+        job_id, run_dir = status.get("job_id"), status.get("run_dir")
+        return Path(run_dir) if job_id and run_dir and run_id == f"job:{job_id}" else None
     parts = run_id.split("/")
     if len(parts) != 3 or not all(parts):
         return None
@@ -3088,7 +3110,7 @@ def render(ws: Optional[Mapping[str, Any]], mode: Optional[Mapping[str, Any]],
 
     progress = view["progress"]
     # One number for what is drawn and what is read (the bar's width, its aria-valuenow).
-    percent = f"{round(progress * 100, 1):g}" if progress is not None else None
+    percent = bar_percent(progress) if progress is not None else None
     bar = (f'<span class="shep-rb-progress" role="progressbar" aria-valuemin="0" aria-valuemax="100" '
            f'aria-valuenow="{percent}" aria-label="Training progress">'
            f'<i style="width:{percent}%"></i></span>' if percent is not None else "")

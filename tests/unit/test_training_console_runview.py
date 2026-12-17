@@ -75,8 +75,11 @@ def runs(root, monkeypatch):  # noqa: F811
     return base
 
 
-def _job(monkeypatch, base, status):
-    monkeypatch.setattr(tc.training_manager, "run_dir", base / JOB)
+def _job(monkeypatch, base, status, run=None):
+    run = run or base / JOB
+    monkeypatch.setattr(tc.training_manager, "run_dir", run)
+    # The job's own run is in its status, as the service gives it (BACKLOG 117).
+    status = {**status, "run_dir": str(run)}
     monkeypatch.setattr(tc.training_manager, "get_status", lambda: json.loads(json.dumps(status)))
     word = status.get("status") or "idle"
     monkeypatch.setattr(tc.training_manager, "get_job_status_word", lambda job_type: word)
@@ -188,8 +191,7 @@ def test_the_run_viewed_is_offered_first_when_it_is_not_listed(runs, monkeypatch
     """The training job's run before its directory is made, or in a
     workspace the run bar no longer shows, is the run viewed and offered
     first, so the select always holds the run shown."""
-    _job(monkeypatch, runs, RUNNING)
-    monkeypatch.setattr(tc.training_manager, "run_dir", runs / "20261023-080000_fresh_aaaaaa")
+    _job(monkeypatch, runs, RUNNING, run=runs / "20261023-080000_fresh_aaaaaa")
     ws = tc.workspace_state("demo")
     pieces = _pieces(ws, {}, operator)
     choices, value = pieces["view"]
@@ -410,7 +412,6 @@ def test_a_listed_run_that_ended_before_its_first_validation_says_it_logged_none
     ended = {c["id"]: c for c in tc.training_chart_series(token)["charts"]}
     assert ended["mrr"]["empty"] == ended["hits"]["empty"] == tc.NO_VALIDATION_LOGGED
     assert ended["loss"]["series"] and ended["lr"]["series"]
-    _job(monkeypatch, runs, RUNNING)
-    monkeypatch.setattr(tc.training_manager, "run_dir", run)
+    _job(monkeypatch, runs, RUNNING, run=run)
     live = {c["id"]: c for c in tc.training_chart_series(token)["charts"]}
     assert live["mrr"]["empty"] == live["hits"]["empty"] == tc.WAITING_FOR_VALIDATION

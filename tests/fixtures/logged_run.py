@@ -8,7 +8,8 @@ run's ``logs/progress.json`` and its metrics history: an epoch begun at a batch,
 an epoch completed, the end that ``on_train_end`` writes after a finish, a stop
 or a failure alike. No model, no process: what the status service reads is
 what training writes. The runner's own record (the job's status, its error)
-is set as its monitor sets it.
+is set as its monitor sets it. `log_epochs` writes an ended run's logs for a
+job the runner itself started (its process a stand-in).
 
 The cases of the GB10 report (`BACKLOG` 117: the running epoch was one short)
 use it in `tests/unit/test_training_api.py` (the service and the route) and
@@ -60,10 +61,12 @@ class LoggedRun:
     def __init__(self, manager: TrainingManager, run_dir: Path, *, job_id: str, total: int,
                  batches: int, mode: str = "new", workspace: Path | None = None) -> None:
         self.manager, self.run_dir = manager, Path(run_dir)
-        self.job = _Job(JOB_TYPES["training"], job_id, datetime.now(), run_dir=self.run_dir)
         stage = "finetune" if mode in ("child", "extend") else "base"
         self.config: dict[str, Any] = {"learning_stage": stage, "num_epochs": total,
                                        "run_dir": str(self.run_dir)}
+        self.job = _Job(JOB_TYPES["training"], job_id, datetime.now(), run_dir=self.run_dir)
+        # The job's own request, as the runner records it with the job.
+        self.job.config = self.config
         self.finetune: _Finetune | None = None
         if mode in ("resume", "extend"):
             self.config["resume_from"] = "parent.pt"
@@ -138,6 +141,23 @@ class LoggedRun:
             self.job.error_message = error
             if self.job.child is not None:
                 self.job.child.status = status
+
+
+def log_epochs(run_dir: Path, *, total: int, batches: int, completed: int) -> None:
+    """The logs of a run in `run_dir` that completed `completed` epochs of
+    `total` and ended, as the real `MetricsLogger` writes them (a job the
+    runner started, its process a stand-in)."""
+    trainer = SimpleNamespace(state=SimpleNamespace(epoch=0), stage_end=lambda: total,
+                              train_dataloader=range(batches))
+    logger = MetricsLogger(MetricsLoggerConfig(log_dir=str(run_log_dir(Path(run_dir))),
+                                               log_to_console=False))
+    logger.on_train_begin(trainer)
+    for epoch in range(completed):
+        trainer.state.epoch = epoch
+        logger.on_epoch_begin(trainer, epoch)
+        logger.on_batch_end(trainer, batches - 1, {"batch_loss": 0.5})
+        logger.on_epoch_end(trainer, epoch, {"train_loss": 0.5})
+    logger.on_train_end(trainer)
 
 
 def end_as(run: LoggedRun, how: str) -> None:

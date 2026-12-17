@@ -447,6 +447,38 @@ class TestTheEpochInProgress:
         assert (status["current_epoch"], status.get("batch"), status.get("phase")) == (
             None, None, None)
 
+    def test_a_query_of_an_older_job_never_replaces_the_newer_jobs_kept_reading(self, tmp_path):
+        """Fix round 1, F5: a query took the older job; at its read of the progress
+        file (the interleaving point) the newer job took the runner and a second
+        query (another tab, a client) read the newer job's reading. The first
+        query's reading of the older job then replaced it, so the newer job's next
+        missing read showed "Starting · the process is starting"."""
+        manager = TrainingManager()
+        newer = LoggedRun(manager, tmp_path / "job-newer", job_id="job-newer", total=7,
+                          batches=8)
+        newer.reach(0, 4, 6, 8)
+        older = LoggedRun(manager, tmp_path / "job-older", job_id="job-older", total=5,
+                          batches=8)
+        older.reach(0, 2, 3, 8)
+        original, seen = manager._read_progress_file, []
+
+        def handoff(*args):
+            if not seen:
+                seen.append(None)
+                newer.take()
+                seen.append(manager.get_status())
+            return original(*args)
+
+        manager._read_progress_file = handoff
+        first = manager.get_status()
+        manager._read_progress_file = original
+        assert (first["job_id"], first["current_epoch"]) == ("job-older", 2)
+        assert (seen[1]["job_id"], seen[1]["current_epoch"]) == ("job-newer", 4)
+        newer.progress_file.unlink()
+        status = manager.get_status()
+        assert (status["job_id"], status["current_epoch"], status.get("total_epochs"),
+                status.get("batch")) == ("job-newer", 4, 7, 6)
+
     def test_a_history_read_half_written_does_not_move_the_epoch(self, tmp_path):
         """It read 2, then 3 while the history was half-written, then 2 again."""
         manager = TrainingManager()

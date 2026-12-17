@@ -681,16 +681,58 @@ def test_an_ended_run_says_the_epochs_it_completed_never_the_one_it_ended_in(
         assert "at epoch" not in banner
 
 
+@pytest.mark.parametrize("total, batches", [(3, 8), (1, 8), (2, 1)],
+                         ids=["the last of three", "a one-epoch job", "one-batch epochs"])
+def test_a_written_last_batch_is_not_the_epoch_done(tmp_path, total, batches):
+    """Fix round 1, F2: the logger writes the last batch (b = B) when it falls 5 s
+    after the previous write, and always for a one-batch epoch; validation and the
+    epoch's end come after it. The bar read the last epoch whole then: 100 % while
+    the history still lacked it (a stop now loses that epoch). It counts whole
+    once the history records it."""
+    manager, run = _logged(tmp_path, total=total, batches=batches)
+    run.reach(0, total, batches, batches)
+    run.validate()
+    status = manager.get_status()
+    assert (status["batch"], status["total_batches"]) == (batches, batches)
+    assert tc.pill_state(status)[1] == f"RUNNING · epoch {total}/{total}"
+    progress = _view(status)["progress"]
+    assert progress == pytest.approx((total - 1 + (batches - 1) / batches) / total)
+    assert progress < 1
+    run.finish()
+    assert _view(manager.get_status())["progress"] == 1.0
+
+
+def test_a_reading_behind_the_history_moves_the_bar_with_the_pill(tmp_path):
+    """Fix round 1, F6: with the progress file's writes failing (the logger
+    swallows the error) and the history written to epoch 5, the pill said the
+    reading's "epoch 3/10" while the bar said the history's 50 %: one reading
+    for both."""
+    manager, run = _logged(tmp_path, total=10, batches=8)
+    run.reach(0, 3, 4, 8)
+    stale = run.progress_file.read_text()
+    run.finish()
+    run.reach(3, 6, 0, 8)
+    run.progress_file.write_text(stale)
+    status = manager.get_status()
+    assert status["completed_epochs"] == 5
+    assert tc.pill_state(status)[1] == "RUNNING · epoch 3/10"
+    assert tc.pill_details(status).startswith("batch 4/8, ")
+    assert _view(status)["progress"] == pytest.approx((2 + 4 / 8) / 10)
+
+
 @pytest.mark.parametrize("ordinal, total, batches, batch, percent", [
     (1, 1, 8, 0, "0"),
     (3, 100, 625, 202, "2.3"),
     (3, 4, 8, 0, "50"),
+    # Fix round 1, F1: 99.96 % was rounded to "100" before the last epoch was done.
+    (100, 100, 625, 600, "99.9"),
 ])
 def test_the_bars_width_and_its_read_value_are_one_number(root, monkeypatch, ordinal, total,
                                                           batches, batch, percent):
     """The rendered bar: its visual width and its aria-valuenow are the same
     number, the completed work's (they were 100 and 100.0 at batch 0 of a
-    one-epoch job, 3 and 3.0 for 2.3 %)."""
+    one-epoch job, 3 and 3.0 for 2.3 %), and "100" only once the work is all
+    done."""
     from src.api.services.training_manager import TrainingManager
 
     monkeypatch.setattr(tc, "_get_pyg_warning", lambda: None)
@@ -706,6 +748,37 @@ def test_the_bars_width_and_its_read_value_are_one_number(root, monkeypatch, ord
     assert now == width == percent
     assert f"RUNNING · epoch {ordinal}/{total}" in re.sub(r"<[^>]+>", "", pieces["pill"])
     assert f"Running · epoch {ordinal} of {total}" in re.sub(r"<[^>]+>", "", pieces["head"])
+
+
+def test_the_run_viewed_is_the_run_of_the_job_its_status_names(root, monkeypatch):
+    """Fix round 1, F4: a Fine-tune child's handoff that landed between the
+    render's status and its run paired the first job's status with the next
+    job's run: the next run's folder captioned "Running · epoch 3 of 5", the
+    first job's epoch and target."""
+    from src.api.services.training_manager import TrainingManager
+
+    monkeypatch.setattr(tc, "_get_pyg_warning", lambda: None)
+    manager = TrainingManager()
+    runs = root / "demo" / "runs" / "gatv2"
+    later = LoggedRun(manager, runs / "20261217-100000_run_bbbbbb", job_id="job-B", total=9,
+                      batches=8)
+    first = LoggedRun(manager, runs / "20261217-090000_run_aaaaaa", job_id="job-A", total=5,
+                      batches=8)
+    first.reach(0, 3, 0, 8)
+    read = manager.get_status
+
+    def status_then_handoff():
+        status = read()
+        later.take()  # the next job takes the runner, under its lock, once the status is read
+        return status
+
+    monkeypatch.setattr(manager, "get_status", status_then_handoff)
+    monkeypatch.setattr(tc, "training_manager", manager)
+    pieces = tc.render(tc.workspace_state("demo"), {}, {}, [], READ_ONLY)["pieces"]
+    assert pieces["view"][1] == "demo/gatv2/20261217-090000_run_aaaaaa"
+    head = re.sub(r"<[^>]+>", "", pieces["head"])
+    assert "Running · epoch 3 of 5" in head
+    assert "20261217-090000_run_aaaaaa" in head and "20261217-100000_run_bbbbbb" not in head
 
 
 def test_the_idle_fact_is_said_once_as_plain_muted_text_and_stop_is_not_drawn(root, operator,
@@ -999,14 +1072,14 @@ def test_the_run_shown_is_the_runners_else_the_workspaces_latest(root, monkeypat
     assert run["id"] == "demo/gatv2/20261018-142000_run_d41f8b" and run["latest"] is True
     job_run = root / "resampled" / "runs" / "sage" / "20261020-090000_run_aaaaaa"
     job_run.mkdir(parents=True)
-    monkeypatch.setattr(tc.training_manager, "run_dir", job_run)
-    run = tc._current_run({"status": "running", "job_id": "j1"}, ws, cache)
+    run = tc._current_run({"status": "running", "job_id": "j1", "run_dir": str(job_run)}, ws,
+                          cache)
     assert run["id"] == "resampled/sage/20261020-090000_run_aaaaaa" and run["latest"] is False
     assert run["workspace"] == "resampled"
     # A workspace the server does not list: the job names the run.
     outside = Path(str(root) + "-elsewhere") / "runs" / "gatv2" / "r"
-    monkeypatch.setattr(tc.training_manager, "run_dir", outside)
-    assert tc._current_run({"status": "running", "job_id": "j2"}, ws, {})["id"] == "job:j2"
+    assert tc._current_run({"status": "running", "job_id": "j2", "run_dir": str(outside)}, ws,
+                           {})["id"] == "job:j2"
 
 
 @pytest.mark.parametrize("run_id", [
@@ -1648,10 +1721,10 @@ def test_a_running_jobs_dataset_is_shown_and_the_select_disabled(root, monkeypat
     monkeypatch.setattr(tc, "_get_pyg_warning", lambda: None)
     job_run = root / "resampled" / "runs" / "gatv2" / "20261020-090000_run_bbbbbb"
     job_run.mkdir(parents=True)
-    monkeypatch.setattr(tc.training_manager, "run_dir", job_run)
     monkeypatch.setattr(tc.training_manager, "get_status",
                         lambda: {"status": "running", "job_id": "j", "current_epoch": 1,
-                                 "total_epochs": 4, "gpu": {"job": {"job_type": "training"}}})
+                                 "total_epochs": 4, "run_dir": str(job_run),
+                                 "gpu": {"job": {"job_type": "training"}}})
     rendered = tc.render(tc.workspace_state("demo"), {}, {}, [], operator)
     assert rendered["ws_changed"] is True and rendered["pieces"]["ws"]["name"] == "resampled"
     assert rendered["pieces"]["dataset"][1:] == ("resampled", False)
@@ -1686,6 +1759,8 @@ def _job_in_resampled(root, monkeypatch):
 
     def get_status():
         now = json.loads(json.dumps(job.status))
+        if (now.get("status") or "idle") != "idle":
+            now.setdefault("run_dir", str(job_run))  # the job's own run, as the service says
         if job.hold.is_set():
             job.hold.clear()
             job.entered.set()
@@ -2566,11 +2641,11 @@ def test_an_ended_run_with_no_checkpoint_is_headed_as_its_snapshot_says(root, mo
         job_run = root / "demo" / "runs" / "gatv2" / f"20261022-011234_auto_{int(made)}"
         if made:
             (job_run / "logs").mkdir(parents=True)
-        monkeypatch.setattr(tc.training_manager, "run_dir", job_run)
         for status, live in (("failed", False), ("running", True)):
-            monkeypatch.setattr(tc.training_manager, "get_status", lambda status=status: {
+            monkeypatch.setattr(tc.training_manager, "get_status", lambda status=status,
+                                job_run=job_run: {
                 "status": status, "job_id": "j", "error_message": _REFUSED_TAIL,
-                "gpu": {"job": None}})
+                "run_dir": str(job_run), "gpu": {"job": None}})
             pieces = tc.render(tc.workspace_state("demo"), {}, {}, [], operator)["pieces"]
             if live:
                 assert "recorded at the first checkpoint" in pieces["head"]
@@ -3079,7 +3154,8 @@ def test_a_live_run_reads_its_checkpoint_once_for_the_fingerprint(root, monkeypa
     monkeypatch.setattr(tc.training_manager, "latest_snapshot", lambda run_dir=None: reads.append(
         run_dir) or {"readable": True, "dataset_fingerprint": fp, "completed_epochs": len(reads),
                      "checkpoint": str(last)})
-    status = {"status": "running", "job_id": "j", "current_epoch": 2, "total_epochs": 9}
+    status = {"status": "running", "job_id": "j", "current_epoch": 2, "total_epochs": 9,
+              "run_dir": str(job_run)}
     monkeypatch.setattr(tc.training_manager, "get_status", lambda: status)
     cache = {}
     for epoch in range(2, 6):
@@ -3089,7 +3165,8 @@ def test_a_live_run_reads_its_checkpoint_once_for_the_fingerprint(root, monkeypa
         assert "same as the run bar</dd>" in rendered["pieces"]["head"]
         assert "same dataset as the run bar" in rendered["pieces"]["head"]
     assert len(reads) == 1
-    status = {"status": "completed", "job_id": "j", "current_epoch": 9, "total_epochs": 9}
+    status = {"status": "completed", "job_id": "j", "current_epoch": 9, "total_epochs": 9,
+              "run_dir": str(job_run)}
     tc.render(ws, {}, cache, [], operator)
     assert len(reads) == 2
 
