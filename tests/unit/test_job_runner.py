@@ -323,6 +323,52 @@ def test_a_lock_not_configured_refuses_every_start_before_anything(tmp_path, pop
     assert lock["unset"] is True and lock["configured"] is False and lock["problem"]
 
 
+@pytest.mark.parametrize("errno_name", ["EMFILE", "EACCES"])
+def test_a_lock_the_system_refuses_to_check_refuses_every_start_in_our_words(
+        tmp_path, popen, monkeypatch, caplog, inputs, errno_name):
+    """BACKLOG 117, R2 fix round 2 (N1 of the probe of `3816d3be`): with no descriptor
+    free, the first step of a GPU start that fails is the GPU lock's own check
+    (`gpu_lock._held` opens the lock file), and its refusal said "The GPU lock cannot be
+    used: the GPU lock <path> cannot be checked ([Errno 24] Too many open files:
+    '<path>') Nothing was started.", logging nothing: R2's words were reached only with
+    one to four descriptors free. A training and a test run refused there say the words of
+    a start the server could not make, by the cause's class, as a refused process does;
+    the status's lock says its class and the next step; the system's text is in the
+    service log only. Nothing is started. Fine-tune's children:
+    tests/unit/test_finetune_children.py."""
+    import errno
+    import logging
+
+    from src.utils import gpu_lock
+
+    marker = "S7R2_SYNTHETIC_LOCK_3a7f"
+    code = getattr(errno, errno_name)
+
+    def refused(path):
+        raise OSError(code, os.strerror(code), f"/srv/{marker}/{LOCK_FILE_NAME}")
+
+    monkeypatch.setattr(gpu_lock, "_held", refused)
+    calls = popen()
+    manager = TrainingManager()
+    with caplog.at_level(logging.WARNING):
+        replies = {"training": manager.start_training(base_start(tmp_path / "ws")),
+                   "the test run": manager.start_test(inputs)}
+        status = manager.get_status()
+    for subject, reply in replies.items():
+        said = (f"The server has too many open files, so {subject} did not start. Ask the "
+                "administrator to check the open-file limit, then try again."
+                if errno_name == "EMFILE" else
+                f"The server could not start the process for {subject}. Ask the administrator "
+                "to check the service log for the cause, then try again.")
+        assert (reply["success"], reply["error"]) == (False, said)
+    assert calls.calls == [] and status["status"] == "idle" and manager.run_dir is None
+    shown = json.dumps({"replies": replies, "status": status}, default=str)
+    assert [text for text in (marker, "Errno", os.strerror(code)) if text in shown] == []
+    assert marker in caplog.text, "the system's text is in the service log"
+    assert status["gpu"]["lock"]["refused_by_system"] == (
+        "too_many_open_files" if errno_name == "EMFILE" else "other")
+
+
 # --------------------------------------------------------------------------- serving
 def test_a_start_is_refused_while_this_service_serves_on_cuda_naming_inference(
         tmp_path, popen, inputs):

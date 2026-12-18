@@ -85,6 +85,7 @@ Module: src/utils/gpu_lock.py
 """
 from __future__ import annotations
 
+import errno
 import json
 import logging
 import os
@@ -122,6 +123,17 @@ SERVING_JOB_TYPE = "inference"
 STOP_INFERENCE = "stop inference first with POST /api/v1/pipeline/stop (an operator control)"
 #: The serving holder's command, as its description records it.
 SERVING_COMMAND = f"the SHEPHERD service's CUDA inference: {STOP_INFERENCE}"
+
+#: The system's refusals that say the server has too many files open: the
+#: process's own (EMFILE) or the whole system's (ENFILE). A start that meets one,
+#: at the lock's check (`lock_state`) or at its process
+#: (`training_manager.start_failure_words`), says so in one set of words.
+TOO_MANY_OPEN_FILES = frozenset({errno.EMFILE, errno.ENFILE})
+#: `lock_state`'s `refused_by_system`: the system refused the lock's check saying
+#: the server has too many open files (`OPEN_FILES`), or for any other cause
+#: (`OTHER_CAUSE`). A caller tells the class by it, never by the words.
+OPEN_FILES = "too_many_open_files"
+OTHER_CAUSE = "other"
 
 #: How long a taker keeps trying before it refuses: long enough to step over
 #: the runner's instant check, a holder that has just let go, or the forked
@@ -500,10 +512,12 @@ def lock_state(environ: Mapping[str, str] | None = None) -> dict[str, Any]:
     setting's own `unset`, never its words). A lock whose place overlaps a folder
     the workspaces folder is kept apart from is such a problem (the write rule,
     2026-12-16; `GpuLockKeptApart`), so the runner refuses every GPU start and
-    the dashboard's chip says why."""
+    the dashboard's chip says why. `refused_by_system` says the problem is the
+    system's refusal of a check (`OPEN_FILES`, `OTHER_CAUSE`; `_refused_check`),
+    None otherwise."""
     state: dict[str, Any] = {"configured": False, "path": None, "held_by": None,
                              "holder": None, "holder_alive": None, "problem": None,
-                             "unset": False}
+                             "unset": False, "refused_by_system": None}
     try:
         path = lock_location(environ)
     except GpuLockNotConfigured as exc:
@@ -511,7 +525,7 @@ def lock_state(environ: Mapping[str, str] | None = None) -> dict[str, Any]:
     except GpuLockMisconfigured as exc:
         return {**state, "problem": str(exc)}
     except OSError as exc:  # a check `lock_location` does not wrap: still a refusal
-        return {**state, "problem": f"the GPU lock's location cannot be checked ({exc})"}
+        return {**state, **_refused_check("the GPU lock's location", exc)}
     try:
         _lock_place_apart(path, environ)
     except GpuLockKeptApart as exc:
@@ -520,12 +534,34 @@ def lock_state(environ: Mapping[str, str] | None = None) -> dict[str, Any]:
     try:
         held = _held(path)
     except OSError as exc:
-        return {**state, "problem": f"the GPU lock {path} cannot be checked ({exc})"}
+        return {**state, **_refused_check(f"the GPU lock {path}", exc)}
     if held:
         holder = read_holder(path)
         state.update(held_by=describe_holder(holder), holder=holder,
                      holder_alive=_holder_alive(holder) if holder is not None else None)
     return state
+
+
+def _refused_check(what: str, exc: OSError) -> dict[str, Any]:
+    """**`lock_state`'s problem when the system refuses a check of the lock**
+    (an OSError opening the lock file, or a location check `lock_location`
+    does not wrap): the cause's class in our words and the next step, as a start
+    the server could not make says them, never the exception's text, which can
+    name a path or a limit (the WebUI skill's §9b); that is written to the
+    service log here, where it is caught. With no descriptor free, this check is
+    the first step of every GPU start that fails (BACKLOG 117, R2 fix round 2,
+    N1: it said "the GPU lock <path> cannot be checked ([Errno 24] Too many open
+    files: '<path>')" in every refusal, the status and the GPU chip, and nothing
+    was logged). `refused_by_system` gives a caller the class."""
+    logger.warning("%s cannot be checked: %s", what[:1].upper() + what[1:], exc)
+    if exc.errno in TOO_MANY_OPEN_FILES:
+        return {"problem": f"{what} cannot be checked because the server has too many open "
+                           "files. Ask the administrator to check the open-file limit, then "
+                           "try again.",
+                "refused_by_system": OPEN_FILES}
+    return {"problem": f"{what} cannot be checked. Ask the administrator to check the service "
+                       "log for the cause, then try again.",
+            "refused_by_system": OTHER_CAUSE}
 
 
 def training_step_lines(workspace: Path, environ: Mapping[str, str] | None = None) -> list[str]:

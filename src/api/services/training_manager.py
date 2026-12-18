@@ -135,7 +135,6 @@ from __future__ import annotations
 
 import contextlib
 import copy
-import errno
 import json
 import logging
 import os
@@ -164,7 +163,13 @@ from src.config import deployment_settings, server_settings
 from src.config.deployment_settings import KEY_REGISTRY, KEY_TRANSFER_DIR
 from src.config.atomic_json import ensure_directory, write_json_atomic
 from src.config.serving_device import requested_serving_device
-from src.utils.gpu_lock import STOP_INFERENCE, held_by_inference, lock_state
+from src.utils.gpu_lock import (
+    OPEN_FILES,
+    STOP_INFERENCE,
+    TOO_MANY_OPEN_FILES,
+    held_by_inference,
+    lock_state,
+)
 from src.utils.job_progress import (
     OPEN_STATUSES,
     OWNER_ENV,
@@ -473,25 +478,26 @@ JOB_TYPES: Dict[str, JobType] = {
     "package_import": JobType("package_import", "A package import", "No package import is running",
                               "scripts/import_package.py", "cancelled", resource=DATA),
 }
-#: The system's refusals of a process that say the server has too many files open: its
-#: own (EMFILE) or the whole system's (ENFILE).
-_TOO_MANY_OPEN_FILES = frozenset({errno.EMFILE, errno.ENFILE})
 
 
-def start_failure_words(kind: JobType, exc: BaseException) -> str:
+def start_failure_words(kind: JobType, exc: BaseException | None = None, *,
+                        open_files: bool = False) -> str:
     """**Why a job of `kind` did not start when its process could not be
     started** (`_spawn_locked`: `Popen` raised; for a Fine-tune child also the
     system's refusal before it, of its run directory or its configuration file,
-    `_launch_child_locked`, fix round 1, F1), the one message its start's
-    answer, the job, its record and every page say (Codex's review of
-    `768e217f`, S7-R2): the cause's class in our words, the next step and
-    where the details are, never the exception's text, which can name a path,
-    a limit or an argument (the WebUI skill's §9b); the caller writes that to
-    the service log. Too many open files has its own words; any other cause
+    `_launch_child_locked`, fix round 1, F1, and fix round 2, N2: its writing
+    too; for every GPU start, the system's refusal of the GPU lock's check,
+    `_slot_refusal_locked`, fix round 2, N1, `open_files` saying its class), the
+    one message its start's answer, the job, its record and every page say
+    (Codex's review of `768e217f`, S7-R2): the cause's class in our words, the
+    next step and where the details are, never the exception's text, which can
+    name a path, a limit or an argument (the WebUI skill's §9b); the caller
+    writes that to the service log. Too many open files has its own words
+    (`gpu_lock.TOO_MANY_OPEN_FILES`); any other cause, `exc` None included,
     is said as the process not started, the log having the cause. The job is
     named by its type's noun ("training", "the test run")."""
     subject = re.sub(r"^An? ", "the ", kind.noun).lower()
-    if isinstance(exc, OSError) and exc.errno in _TOO_MANY_OPEN_FILES:
+    if open_files or (isinstance(exc, OSError) and exc.errno in TOO_MANY_OPEN_FILES):
         return (f"The server has too many open files, so {subject} did not start. Ask the "
                 "administrator to check the open-file limit, then try again.")
     return (f"The server could not start the process for {subject}. Ask the administrator "
@@ -1726,10 +1732,12 @@ class TrainingManager:
         **Only a GPU start reads the deployment's GPU lock**: a job started
         elsewhere (a CLI over SSH) is refused here, naming its holder, and a
         lock setting that cannot be used refuses every GPU start rather than
-        running unlocked. **This service's CUDA inference** holding it is
-        named as such, with how to stop it (I8), by the one rule that names
-        it (`gpu_lock.held_by_inference`). Words only: the flock decides, and
-        starting a job never unloads a model. A data job never reads or takes
+        running unlocked; a check of it that the system refuses is said as a
+        start the server could not make (`start_failure_words`). **This
+        service's CUDA inference** holding it is named as such, with how to stop
+        it (I8), by the one rule that names it (`gpu_lock.held_by_inference`).
+        Words only: the flock decides, and starting a job never unloads a
+        model. A data job never reads or takes
         the GPU lock (C2), so it needs neither CUDA nor a workspaces root of
         the runner's.
         """
@@ -1748,6 +1756,11 @@ class TrainingManager:
         if wanted.resource != GPU:
             return None
         lock = lock_state()
+        if lock.get("refused_by_system"):
+            # The system refused the lock's check (with no descriptor free, the first step
+            # of a start that fails): a start the server could not make, said by the cause's
+            # class as at its process; `lock_state` logged the exception (R2 fix round 2, N1).
+            return start_failure_words(wanted, open_files=lock["refused_by_system"] == OPEN_FILES)
         if lock["problem"]:
             return f"The GPU lock cannot be used: {lock['problem']} Nothing was started."
         if lock["held_by"]:
@@ -2432,11 +2445,17 @@ class TrainingManager:
         try:
             with os.fdopen(temp_fd, "w") as f:
                 yaml.dump(config, f, default_flow_style=False)
-        except Exception:  # noqa: BLE001 - recorded on the child, its text in the log (§9b)
-            logger.exception("A finetune child's configuration could not be written")
+        except OSError as exc:
+            # The same file's refusal says what its opening's does (R2 fix round 2, N2: it
+            # said "Its configuration could not be written (an unexpected error, written to
+            # the service log).", with no next step).
             config_path.unlink(missing_ok=True)
-            child.status, child.error = ("failed", "Its configuration could not be written "
-                                         f"({UNEXPECTED_IN_LOG}).")
+            return refused_by_the_system(exc, "its configuration file could not be written")
+        except Exception:  # noqa: BLE001 - a fault of the write: any other cause's words (§9b)
+            logger.exception("The Fine-tune child %s could not be started: its configuration "
+                             "file could not be written", child.task)
+            config_path.unlink(missing_ok=True)
+            child.status, child.error = "failed", start_failure_words(kind)
             return child.error
         cmd = [sys.executable, str(PROJECT_ROOT / kind.script), "--config", str(config_path),
                "--expect-parent-sha256", sequence.parent_sha256]

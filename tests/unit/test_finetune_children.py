@@ -566,26 +566,32 @@ def test_a_process_that_cannot_start_says_its_cause_in_our_words_and_logs_the_sy
         _wait(lambda: manager.active_job() is None)
 
 
-@pytest.mark.parametrize("cause, said", [
-    ("too many open files", OPEN_FILES),
-    ("another OSError", NOT_STARTED),
-], ids=["EMFILE", "another OSError"])
-@pytest.mark.parametrize("refused", ["its configuration file", "its run directory"])
+@pytest.mark.parametrize("refused, cause, said", [
+    *[(refused, cause, said)
+      for refused in ("its configuration file", "its configuration's write", "its run directory")
+      for cause, said in (("too many open files", OPEN_FILES), ("another OSError", NOT_STARTED))],
+    # Not the system's: a fault of the write itself, in the same words (R2 fix round 2, N2).
+    ("its configuration's write", "a fault", NOT_STARTED),
+], ids=lambda value: {OPEN_FILES: "open-files words", NOT_STARTED: "not-started words"}.get(
+    value, value))
 @pytest.mark.parametrize("where", ["the first child", "a middle child"])
 def test_a_child_the_system_refuses_before_its_process_says_its_cause_in_our_words(
         base, monkeypatch, caplog, where, refused, cause, said):
     """S7-R2, fix round 1 (F1 of the probe of `b7e3df87`): a Fine-tune child whose
-    configuration file the system could not open (`tempfile.mkstemp`: under real
-    fd exhaustion it fails before the process, which needs more files), or whose
+    configuration file the system could not open (`tempfile.mkstemp`), or whose
     run directory it could not name (`propose_run_dir` raised an OSError), said
     "Its configuration could not be written ([Errno 24] Too many open files:
     '/tmp/…/train_config_x.yaml')." or the exception's text alone: in the
     start's 409 answer for the first child, in both Fine-tune cards for a middle
     one, and nothing in the service log. It says the words of a process that
     could not be started, by the cause's class; the exception's text is in the
-    service log only. Kept: a first child that failed before its job existed
-    leaves the job and the start shown as they were (fix round 2, N1); a middle
-    child Failed and the one after it started."""
+    service log only. R2 fix round 2 (N2 of the probe of `3816d3be`): the same
+    cause at the same file's write (`yaml.dump`) said "Its configuration could not
+    be written (an unexpected error, written to the service log).", with no next
+    step; it says the same words as at its opening, and a fault of the write
+    itself the words of any other cause. Kept: a first child that failed before
+    its job existed leaves the job and the start shown as they were (fix round 2,
+    N1); a middle child Failed and the one after it started."""
     import errno
     import json
     import logging
@@ -599,11 +605,13 @@ def test_a_child_the_system_refuses_before_its_process_says_its_cause_in_our_wor
     from tests.fixtures.operator_access import OPERATOR_BASE_URL, operator_mode
     from tests.unit.test_training_api import _http_status
 
-    raised = (OSError(errno.EMFILE, "Too many open files", f"/tmp/{MARKER}/train_config_x.yaml")
-              if cause == "too many open files" else OSError(errno.EACCES, MARKER))
+    raised = {"too many open files": OSError(errno.EMFILE, "Too many open files",
+                                             f"/tmp/{MARKER}/train_config_x.yaml"),
+              "another OSError": OSError(errno.EACCES, MARKER),
+              "a fault": yaml.representer.RepresenterError(MARKER)}[cause]
     refused_on = 1 if where == "the first child" else 2
-    seen = {"run directory": 0, "configuration file": 0}
-    real_mkstemp = tm.tempfile.mkstemp
+    seen = {"run directory": 0, "configuration file": 0, "configuration's write": 0}
+    real_mkstemp, real_dump = tm.tempfile.mkstemp, tm.yaml.dump
     from src.utils import checkpoint_paths
 
     real_propose = checkpoint_paths.propose_run_dir
@@ -615,6 +623,14 @@ def test_a_child_the_system_refuses_before_its_process_says_its_cause_in_our_wor
                 raise raised
         return real_mkstemp(*args, **kwargs)
 
+    def dump(data, *args, **kwargs):
+        if isinstance(data, dict) and data.get("learning_stage") == "finetune":
+            seen["configuration's write"] += 1
+            if refused == "its configuration's write" \
+                    and seen["configuration's write"] == refused_on:
+                raise raised
+        return real_dump(data, *args, **kwargs)
+
     def propose_run_dir(*args, **kwargs):
         seen["run directory"] += 1
         if refused == "its run directory" and seen["run directory"] == refused_on:
@@ -622,6 +638,7 @@ def test_a_child_the_system_refuses_before_its_process_says_its_cause_in_our_wor
         return real_propose(*args, **kwargs)
 
     monkeypatch.setattr(tm.tempfile, "mkstemp", mkstemp)
+    monkeypatch.setattr(tm.yaml, "dump", dump)
     monkeypatch.setattr(checkpoint_paths, "propose_run_dir", propose_run_dir)
     first, later = FakeProcess(pid=1), FakeProcess(pid=3)
     calls = Popens(first, later)
@@ -676,6 +693,128 @@ def test_a_child_the_system_refuses_before_its_process_says_its_cause_in_our_wor
             assert banner is None  # the job shown is the child started after it
     finally:
         later.finish(0)
+        _wait(lambda: manager.active_job() is None)
+
+
+@pytest.mark.parametrize("cause, said", [
+    ("too many open files", OPEN_FILES),
+    ("another OSError", NOT_STARTED),
+], ids=["EMFILE", "another OSError"])
+@pytest.mark.parametrize("where", ["the first child", "a middle child"])
+def test_a_child_refused_at_the_gpu_locks_check_by_the_system_says_its_cause_in_our_words(
+        base, monkeypatch, caplog, where, cause, said):
+    """BACKLOG 117, R2 fix round 2 (N1 of the probe of `3816d3be`): with no descriptor
+    free, the first step of a Fine-tune start, and of the next child's, that fails is the
+    GPU lock's own check (`gpu_lock._held` opens the lock file), never the configuration
+    file or the process. Its refusal said "The GPU lock cannot be used: the GPU lock <path>
+    cannot be checked ([Errno 24] Too many open files: '<path>') Nothing was started."
+    in the first child's 409 answer and its "Not started: ", and for a middle child on
+    every child after it, "Refused" in both Fine-tune cards and the status, read-only and
+    operator, while the service log had nothing. Each says the words of a start the server
+    could not make, by the cause's class, as a refused process does; the status's lock
+    says its class and the next step; the system's text is in the service log only. Kept:
+    the slot's refusal refuses every child after it, and no process is started; a first
+    child refused leaves the job and the start shown as they were."""
+    import errno
+    import json
+    import logging
+    import os
+
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+
+    from src.api.routes.training import router
+    from src.utils import gpu_lock
+    from src.webui.components import finetune_page as fp
+    from src.webui.components import training_console as tc
+    from tests.fixtures.operator_access import (
+        OPERATOR_BASE_URL,
+        gradio_request,
+        operator_mode,
+    )
+    from tests.unit.test_training_api import _http_status
+
+    code = errno.EMFILE if cause == "too many open files" else errno.EACCES
+    real_held, armed = gpu_lock._held, {"on": False}
+
+    def held(path):
+        if armed["on"]:
+            raise OSError(code, os.strerror(code), f"/srv/{MARKER}/{gpu_lock.LOCK_FILE_NAME}")
+        return real_held(path)
+
+    monkeypatch.setattr(gpu_lock, "_held", held)
+    first = FakeProcess(pid=1)
+    calls = Popens(first)
+    monkeypatch.setattr("subprocess.Popen", calls)
+    manager = TrainingManager()
+    try:
+        with caplog.at_level(logging.WARNING):
+            if where == "the first child":
+                # Through the route, as the Fine-tune page's Start reaches it.
+                armed["on"] = True
+                monkeypatch.setattr("src.api.routes.training.training_manager", manager)
+                operator_mode(monkeypatch)
+                app = FastAPI()
+                app.include_router(router, prefix="/api/v1")
+                answer = TestClient(app, base_url=OPERATOR_BASE_URL).post(
+                    "/api/v1/training/finetune",
+                    json={"data_dir": str(base[0]), "finetune_from": str(base[1]),
+                          "tasks": ["disease", "gene"], "device": "cpu",
+                          "settings": ONE_HOP})
+                reply = answer.json()
+                assert (answer.status_code, reply) == (409, {"detail": said})
+                assert tc.not_started(reply["detail"]) == f"Not started: {said}"
+                assert calls.calls == [], "no process was started"
+            else:
+                reply = manager.start_finetune(_inputs(base, "disease", "gene",
+                                                       "patients_like_me"))
+                assert reply["success"], reply
+                armed["on"] = True  # the system refuses it from here on
+                first.finish(0)  # the next child is started, or refused, as this one ends
+                _wait(lambda: manager.get_status()["finetune"]["children"][1]["status"]
+                      != "queued")
+            status = manager.get_status()
+            shown = {"reply": json.dumps(reply), "status": json.dumps(status, default=str),
+                     "operator's status": json.dumps(_http_status(manager, monkeypatch)),
+                     "read-only status": json.dumps(_http_status(manager, monkeypatch,
+                                                                 operator=False))}
+            cards = {access: fp.job_card_html(status, operator=access == "operator")
+                     for access in ("read-only", "operator")}
+            banner, _key = tc._build_error_banner_payload(status, None)
+            shown.update({f"{access} card": card for access, card in cards.items()},
+                         banner=banner or "")
+            monkeypatch.setattr(tc, "training_manager", manager)
+            monkeypatch.setattr(tc, "_get_pyg_warning", lambda: None)
+            for access in ("read-only", "operator"):
+                if access == "read-only":
+                    monkeypatch.delenv("SHEPHERD_DEPLOYMENT_MODE", raising=False)
+                else:
+                    operator_mode(monkeypatch)
+                request = gradio_request()
+                assert tc.operator_access(request).allowed is (access == "operator")
+                shown[f"{access} run bar"] = json.dumps(
+                    tc.render(None, {}, {}, [], request)["pieces"], default=str)
+        if where == "a middle child":
+            assert _children(manager) == [("disease", "completed"), ("gene", "refused"),
+                                          ("patients_like_me", "refused")]
+            assert [c["error"] for c in status["finetune"]["children"][1:]] == [said, said]
+            assert (status["status"], status["job_id"]) == ("completed",
+                                                            manager._last["training"].job_id)
+            assert len(calls.calls) == 1, "no child after it was started"
+            for card in cards.values():
+                assert said in " ".join(re.sub(r"<[^>]+>", " ", card).split())
+            assert banner is None  # the job shown is the child that completed
+        else:
+            # No job of this start exists: the job and the start shown stay as they were.
+            assert (status["status"], status["job_id"], status["finetune"]) == ("idle", None, None)
+        assert [place for place, text in shown.items()
+                if MARKER in text or "Errno" in text or os.strerror(code) in text] == []
+        assert MARKER in caplog.text, "the system's text is in the service log"
+        assert status["gpu"]["lock"]["refused_by_system"] == (
+            "too_many_open_files" if code == errno.EMFILE else "other")
+    finally:
+        armed["on"] = False
+        first.finish(0)
         _wait(lambda: manager.active_job() is None)
 
 

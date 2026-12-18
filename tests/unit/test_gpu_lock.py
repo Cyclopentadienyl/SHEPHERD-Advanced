@@ -148,7 +148,7 @@ def test_no_root_is_not_configured_and_refused_with_guidance(monkeypatch):
     assert isinstance(refused.value, GpuLockMisconfigured)
     assert lock_state() == {"configured": False, "path": None, "held_by": None,
                             "holder": None, "holder_alive": None, "problem": said,
-                            "unset": True}
+                            "unset": True, "refused_by_system": None}
 
 
 def test_the_location_is_the_server_settings_one_rule(monkeypatch, tmp_path):
@@ -219,6 +219,50 @@ def test_a_lock_state_never_raises_an_os_error_from_the_location(monkeypatch):
 
     monkeypatch.setattr(gpu_lock, "lock_location", unreadable)
     assert "cannot be checked" in lock_state()["problem"]
+
+
+#: A text only the system's exception holds: no status may say it (BACKLOG 117, R2 fix round 2).
+SYSTEMS_TEXT = "S7R2_LOCK_SYNTHETIC_5e1d"
+
+
+@pytest.mark.parametrize("errno_, said, refused_by", [
+    ("EMFILE", "because the server has too many open files. Ask the administrator to check the "
+               "open-file limit, then try again.", "too_many_open_files"),
+    ("ENFILE", "because the server has too many open files. Ask the administrator to check the "
+               "open-file limit, then try again.", "too_many_open_files"),
+    ("EACCES", "cannot be checked. Ask the administrator to check the service log for the cause, "
+               "then try again.", "other"),
+], ids=["EMFILE", "ENFILE", "EACCES"])
+@pytest.mark.parametrize("step", ["its location", "the lock file"])
+def test_a_check_the_system_refuses_says_its_class_never_its_text(root, monkeypatch, caplog,
+                                                                  step, errno_, said, refused_by):
+    """BACKLOG 117, R2 fix round 2 (N1 of the probe of `3816d3be`): with no descriptor free,
+    the lock's own check is the first file a GPU start opens, and an OSError there (or from
+    a location check `lock_location` does not wrap) became the problem "the GPU lock <path>
+    cannot be checked ([Errno 24] Too many open files: '<path>')", which every start's
+    refusal, the status and the GPU chip said, with nothing in the service log. The problem
+    says the cause's class and the next step, `refused_by_system` the class for a caller,
+    and the exception's text is in the service log only."""
+    import errno
+
+    raised = OSError(getattr(errno, errno_), os.strerror(getattr(errno, errno_)),
+                     f"/srv/{SYSTEMS_TEXT}/{LOCK_FILE_NAME}")
+
+    def refused(*args, **kwargs):
+        raise raised
+
+    monkeypatch.setattr(gpu_lock, "lock_location" if step == "its location" else "_held", refused)
+    with caplog.at_level(logging.WARNING, logger=gpu_lock.__name__):
+        state = lock_state()
+    assert [text for text in (SYSTEMS_TEXT, "Errno", os.strerror(getattr(errno, errno_)))
+            if text in json.dumps(state)] == []
+    assert SYSTEMS_TEXT in caplog.text, "the system's text is in the service log"
+    what = ("the GPU lock's location" if step == "its location"
+            else f"the GPU lock {root / LOCK_FILE_NAME}")
+    assert state["problem"].startswith(f"{what} cannot be checked")
+    assert state["problem"].endswith(said)
+    assert state["configured"] is (step == "the lock file") and state["unset"] is False
+    assert state["refused_by_system"] == refused_by
 
 
 # --------------------------------------------------------------------------- in one process
@@ -371,7 +415,7 @@ def test_probe_creates_nothing(root):
     assert list(root.iterdir()) == []
     assert lock_state() == {"configured": True, "path": str(root / LOCK_FILE_NAME),
                             "held_by": None, "holder": None, "holder_alive": None,
-                            "problem": None, "unset": False}
+                            "problem": None, "unset": False, "refused_by_system": None}
 
 
 #: How the not-configured refusal begins.
