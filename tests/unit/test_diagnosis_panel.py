@@ -5699,7 +5699,10 @@ def test_seven_exact_annotations_show_three_and_the_rest_one_click_away():
 def test_explanations_off_reads_not_requested_never_no_evidence():
     """C6: with explanations off, the table drew "—" and Paths "No path is
     listed for this candidate", which read as no evidence. Each says the
-    evidence was not asked for; the matches are still carried."""
+    evidence was not asked for; the matches are still carried. Fix round 1
+    (F3): Paths said "no path was asked for" beside a response carrying
+    paths (`reasoning_paths`); it lists them, saying what they leave out, and
+    a row with none says what was checked is not described."""
     from src.webui.components.renderers import status_mark
 
     result = _described_result(explanations=False)
@@ -5712,10 +5715,20 @@ def test_explanations_off_reads_not_requested_never_no_evidence():
     assert evidence == ("○ Not requested Explanations were off for this run (Options), so no "
                         "evidence package was asked for.")
     paths = _visible(dp.paths_html(first, result))
-    assert paths == ("Not requested: explanations were off for this run (Options), so no path "
-                     "was asked for.")
+    assert first["reasoning_paths"] == [["hpo:HP:0000002", "mondo:MONDO:0000001"],
+                                        ["hpo:HP:0000001", "hpo:HP:0000002", "mondo:MONDO:0000001"]]
+    assert paths == ("HP:0000002 → MONDO:0000001 HP:0000001 → HP:0000002 → MONDO:0000001 "
+                     "Listed without relations, kinds or a total: explanations were off for "
+                     "this run (Options).")
+    assert dp.segment_choices(first)[-1] == ("Paths 2", "paths")
     for text in (body, evidence, paths):
         assert "No path is listed" not in text and "—" not in _visible(text)
+        assert "no path was asked for" not in text
+    nothing = result["candidates"][4]
+    assert nothing["reasoning_paths"] is None
+    assert _visible(dp.paths_html(nothing, result)) == (
+        "No path is listed for this candidate. Explanations were off for this run (Options), "
+        "so what was checked is not described.")
 
 
 def test_the_report_carries_the_words_the_facts_and_each_steps_relation():
@@ -5760,3 +5773,70 @@ def test_the_described_evidence_is_escaped_wherever_it_is_drawn():
     # The report escapes Markdown's way: a backslash before each angle bracket.
     md = dp._format_evidence_detail(first, {})
     assert "\\<img" in md and not re.search(r"(?<!\\)<img", md)
+
+
+# Fix round 1 (2026-12-18), probe-1's F1, F2 and F4: more relations than a list
+# holds, and the Evidence ⓘ.
+def _served_result(edges, used=("P1",)):
+    """D1 over `edges` as the API sends it (explanations on), its evidence
+    built by the pipeline's own code (`test_reasoning._served`)."""
+    from src.api.routes.diagnose import _candidate_body
+    from tests.unit import test_reasoning as t
+
+    terms = [t._token_id(p).local_id for p in used]
+    result = _sample_result()
+    result.update(phenotype_input={"received": len(terms), "unknown": [], "repeats_removed": 0,
+                                   "used": terms}, _query_phenotypes=terms, _explanations=True,
+                  candidates=[_candidate_body(t._served(edges, used), True, True)])
+    return result
+
+
+def test_each_kind_is_counted_over_every_path_found_in_the_view_and_the_report():
+    """F1: sixteen gene relations found, the two-step check whole, ten
+    listed. Evidence and the report said "Indirect: 10 via a gene" beside
+    "at least 16 found, 6 more not shown", the written explanation "…and 7
+    more". Each kind is counted over every path found; what is not listed is
+    said as not shown."""
+    from tests.unit import test_reasoning as t
+
+    result = _served_result(t._MANY_GENES)
+    candidate = result["candidates"][0]
+    view = _visible(dp.evidence_html(candidate))
+    assert "Indirect 16 via a gene, never counted as matches" in view
+    assert "Paths at least 16 found, 6 more not shown" in view
+    detail = dp._format_evidence_detail(candidate, {})
+    assert "- **Indirect**: 16 via a gene, never counted as matches" in detail
+    assert "- **Paths**: at least 16 found, 6 more not shown" in detail
+    assert "- …and 13 more" in dp._build_results_report_md(result)
+
+
+def test_a_kind_the_row_names_is_listed_and_shown_under_paths():
+    """F2: the row read "Via gene and hierarchy" while every path listed was a
+    gene's (eleven gene relations came first in the stable order). The
+    hierarchy step is listed with its relation, direction and intermediate,
+    among the paths shown before "More paths", and counted in Evidence."""
+    from tests.unit import test_reasoning as t
+
+    result = _served_result(t._GENES_THEN_HIERARCHY)
+    candidate = result["candidates"][0]
+    shown = _visible(dp.paths_html(candidate, result))
+    assert shown.count("Via a gene") == 2
+    assert ("Via the hierarchy HP:0000001 ← is a HP:0000009 phenotype of → MONDO:0000001"
+            in shown)
+    assert "Indirect 11 via a gene, 1 via the hierarchy, never counted as matches" in _visible(
+        dp.evidence_html(candidate))
+    assert ("Via the hierarchy: HP:0000001 ←is a— HP:0000009 —phenotype of→ MONDO:0000001"
+            in dp._format_evidence_detail(candidate, {}))
+
+
+def test_the_evidence_help_names_every_state_the_column_shows():
+    """F4: the Evidence ⓘ named four states; the column shows seven. It names
+    each, within the help text's budget."""
+    from src.webui.components import help as h
+
+    _title, text = dp.TOPIC_HELP["dx-evidence"]
+    for status in dp._ev.EVIDENCE_STATUSES:
+        for support in (["gene"], ["hierarchy"]):
+            words = dp._ev.short_label({"status": status, "support": support}).split(",")[0]
+            assert words.lower() in text.lower(), words
+    assert h.budget_problems(text, h.TEXT_BUDGET) == ()

@@ -850,7 +850,7 @@ def test_a_cut_search_a_failed_read_no_match_and_explanations_off_read_apart(mon
         "whole": ("none_in_scope", "Nothing found within the checked scope"),
         "off": (None, None),
     }
-    assert "the limit of 1 paths per phenotype was reached" in limited.evidence_package["summary"]
+    assert "the limit of 1 path per phenotype was reached" in limited.evidence_package["summary"]
     assert "two-step relations could not be read" in unread.evidence_package["summary"]
     assert "read failed" not in unread.evidence_package["summary"]
     assert off.matching_phenotypes == [_token_id("P1").local_id]
@@ -940,3 +940,10 @@ def test_a_kind_found_is_listed_whatever_comes_before_it():
     assert ("**Via the hierarchy:**\n- P1 <--[is a]-- P9 --[phenotype of disease]--> D1"
             in candidate.explanation)
 
+
+def test_a_budget_of_one_is_said_in_the_singular():
+    """F4: a budget of one read "the limit of 1 paths per phenotype"."""
+    per_input = _explained("C2", search={"max_paths_per_source": 1}).evidence_package
+    in_all = _explained("A2", search={"max_total_paths": 1}).evidence_package
+    assert "the limit of 1 path per phenotype was reached" in per_input["summary"]
+    assert "the limit of 1 path in all was reached" in in_all["summary"]

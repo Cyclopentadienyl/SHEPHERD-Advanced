@@ -83,10 +83,11 @@ RELATION_WORDS = {
     "is_a": "is a",
 }
 
-#: The longer search's limits (`coverage.limits`), in words.
+#: The longer search's limits (`coverage.limits`), in words; each budget is
+#: said with its count ("1 path", "100 paths").
 LIMIT_WORDS = {
-    "paths_per_input": "the limit of {paths_per_input} paths per phenotype was reached",
-    "total_paths": "the limit of {total_paths} paths in all was reached",
+    "paths_per_input": "the limit of {paths_per_input} per phenotype was reached",
+    "total_paths": "the limit of {total_paths} in all was reached",
     "search_failed": "the search stopped on an error",
 }
 #: What the complete checks cover.
@@ -148,11 +149,17 @@ def short_label(package: Mapping[str, Any]) -> str:
     return evidence_label(status, matched=0, used=0)
 
 
+def _paths_of(count: Any) -> str:
+    """A budget's count with its noun: "1 path", "100 paths"."""
+    return f"{count} path" if count == 1 else f"{count} paths"
+
+
 def limit_words(coverage: Mapping[str, Any]) -> str:
     """The limits the longer search reached, in words ("" for none)."""
     return " and ".join(LIMIT_WORDS.get(limit, "a limit was reached").format(
-        paths_per_input=coverage.get("paths_per_input"),
-        total_paths=coverage.get("total_paths")) for limit in coverage.get("limits") or [])
+        paths_per_input=_paths_of(coverage.get("paths_per_input")),
+        total_paths=_paths_of(coverage.get("total_paths")))
+        for limit in coverage.get("limits") or [])
 
 
 def checked_sentence(coverage: Mapping[str, Any]) -> str:

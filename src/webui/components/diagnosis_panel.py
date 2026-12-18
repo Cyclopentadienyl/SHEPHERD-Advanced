@@ -707,24 +707,46 @@ def _format_task_table(candidates: List[Mapping[str, Any]], kind: str) -> str:
     return header + "\n".join("| " + " | ".join(row) + " |" for row in rows) + "\n\n" + note
 
 
+def _kind_counts(pkg: Mapping[str, Any],
+                 listed: list[Mapping[str, Any]]) -> dict[str, tuple[int, bool]]:
+    """How many paths of each kind the package found, and whether that is all
+    of them, from its `paths_by_kind` (counted over every path found, fix
+    round 1 of BACKLOG 118); a package without it is read from the paths it
+    lists, never all of them ("at least")."""
+    counts = pkg.get("paths_by_kind")
+    if isinstance(counts, Mapping):
+        return {kind: (int(c.get("found") or 0), bool(c.get("complete")))
+                for kind, c in counts.items() if isinstance(c, Mapping)}
+    kinds = [p.get("kind") for p in listed]
+    return {kind: (kinds.count(kind), False) for kind in _ev.PATH_KINDS if kind in kinds}
+
+
 def _evidence_facts(pkg: Mapping[str, Any]) -> list[tuple[str, str]]:
     """A described package's facts, as (key, plain words), for the page's
     Evidence view and the report alike: the exact matches of the phenotypes
-    used, the indirect and extended relations listed apart, how many paths
-    were found, what was checked completely and how far the longer search
-    went (BACKLOG 118, D2a)."""
+    used, the indirect and extended relations found, apart (each kind counted
+    over every path found, "at least" where that is not all of them, never
+    over the paths listed), how many paths were found and how many are not
+    listed, what was checked completely and how far the longer search went
+    (BACKLOG 118, D2a)."""
     listed = [p for p in pkg.get("paths") or [] if isinstance(p, Mapping)]
-    kinds = [p.get("kind") for p in listed]
+    counts = _kind_counts(pkg, listed)
+
+    def count(kind: str) -> str:
+        return _ev.paths_count(*counts[kind])
+
     facts = [("Direct annotation",
               f"{pkg.get('exact_matches', 0)} of {pkg.get('inputs_used', 0)} phenotypes used")]
-    via = [f"{kinds.count(kind)} {words}" for kind, words in (
+    via = [f"{count(kind)} {words}" for kind, words in (
         (_ev.GENE_PATH, "via a gene"), (_ev.HIERARCHY_PATH, "via the hierarchy"))
-        if kind in kinds]
+        if counts.get(kind, (0, False))[0]]
     if via:
         facts.append(("Indirect", ", ".join(via) + ", never counted as matches"))
-    extended = [len(p.get("nodes") or []) - 1 for p in listed if p.get("kind") == _ev.EXTENDED_PATH]
-    if extended:
-        facts.append(("Extended", f"{len(extended)} listed, shortest {min(extended)} steps"))
+    if counts.get(_ev.EXTENDED_PATH, (0, False))[0]:
+        steps = [len(p.get("nodes") or []) - 1 for p in listed
+                 if p.get("kind") == _ev.EXTENDED_PATH]
+        facts.append(("Extended", f"{count(_ev.EXTENDED_PATH)} found"
+                      + (f", shortest {min(steps)} steps" if steps else "")))
     found = pkg.get("paths_found") or 0
     if found:
         more = found - len(listed)
@@ -1785,9 +1807,9 @@ TOPIC_HELP = {
         "Evidence",
         "What the graph links this disease to among the phenotypes used: words, not a grade.\n\n"
         "- Direct annotation: a phenotype used is annotated to this disease\n"
-        "- Via gene, via hierarchy: two steps away, never counted as a match\n"
-        "- Extended relation: only longer paths, its shortest length said\n"
-        "- Search limited: nothing found yet, the longer search was cut short",
+        "- Not a match: Via gene, Via hierarchy (two steps), Extended relation (longer)\n"
+        "- Searched in full: Nothing found within the checked scope\n"
+        "- Absence unproven: Search limited, Could not be fully checked, Not requested",
     ),
     "dx-candidate": (
         "Candidate details",
@@ -2326,11 +2348,13 @@ def _listed_paths(candidate: Mapping[str, Any]) -> list[Mapping[str, Any]]:
 
 def _paths(candidate: Mapping[str, Any]) -> List[List[str]]:
     """The candidate's paths as node lists: every path a package of the
-    current rule lists, else a record's `direct_paths`."""
+    current rule lists, else a record's `direct_paths`; with no package
+    (explanations off), the paths the response carries (`reasoning_paths`)."""
     if _ev.is_described(candidate.get("evidence_package")):
         return [list(p["nodes"]) for p in _listed_paths(candidate)]
-    pkg = candidate.get("evidence_package") or {}
-    return [p for p in pkg.get("direct_paths") or [] if isinstance(p, list)]
+    pkg = candidate.get("evidence_package")
+    paths = pkg.get("direct_paths") if pkg else candidate.get("reasoning_paths")
+    return [[str(n) for n in p] for p in paths or [] if isinstance(p, list)]
 
 
 def segment_choices(candidate: Optional[Mapping[str, Any]]) -> List[Tuple[str, str]]:
@@ -2512,6 +2536,13 @@ def phenotypes_html(candidate: Mapping[str, Any],
 
 #: How many paths are shown at once; the rest one click away (R-3).
 PATHS_SHOWN = 3
+#: Under the paths a response carries without an evidence package
+#: (explanations off): what they leave out (BACKLOG 118, fix round 1).
+PATHS_UNEXPLAINED = ("Listed without relations, kinds or a total: explanations were off for "
+                     "this run (Options).")
+#: A candidate with no path, explanations off: what was checked is not said.
+NO_PATH_UNEXPLAINED = ("No path is listed for this candidate. Explanations were off for this "
+                       "run (Options), so what was checked is not described.")
 
 
 def _path_html(path: List[str], names: Mapping[str, str]) -> str:
@@ -2547,22 +2578,32 @@ def paths_html(candidate: Mapping[str, Any],
     """The candidate's paths: a package of the current rule's in its order
     (direct annotations first, then the relations via a gene or the hierarchy,
     then longer ones), each with its kind and each step's relation and
-    direction, the first `PATHS_SHOWN` shown and the rest under "More paths
-    (n) ›", then how many were found when not all are listed (BACKLOG 118).
+    direction, `PATHS_SHOWN` of them shown (the exact ones first, then the
+    first of each other kind, the package's own rule) and the rest under "More
+    paths (n) ›", then how many were found when not all are listed (BACKLOG 118).
     A record's direct paths, **shortest first**, as chips of named steps
     (each name first, its id muted), the rest the same way (R-3); the order
-    among paths of one length is the server's."""
+    among paths of one length is the server's. With explanations off there
+    is no package: the paths the response carries are drawn the same way,
+    with what they leave out (`PATHS_UNEXPLAINED`), so the view never says
+    no path was asked for beside a response that has one."""
     names = _names(result)
     listed = _listed_paths(candidate)
     if listed:
-        items = [_listed_path_html(path, names) for path in listed]
+        # The paths shown before "More paths" are cut by the package's own
+        # rule (`evidence_words.listed`): a kind the row names is never only
+        # behind the fold.
+        shown = _ev.listed(listed, PATHS_SHOWN, lambda path: path.get("kind"))
+        taken = {id(path) for path in shown}
+        items = [_listed_path_html(path, names)
+                 for path in shown + [p for p in listed if id(p) not in taken]]
     else:
         items = [_path_html(path, names) for path in sorted(_paths(candidate), key=len)]
+    unexplained = not candidate.get("evidence_package") and not bool(
+        (result or {}).get("_explanations", True))
     if not items:
-        if not candidate.get("evidence_package"):
-            return (f'<p class="shep-muted">{_e(NOT_REQUESTED_WORDS)}: explanations were off '
-                    "for this run (Options), so no path was asked for.</p>")
-        return '<p class="shep-muted">No path is listed for this candidate.</p>'
+        return (f'<p class="shep-muted">{_e(NO_PATH_UNEXPLAINED)}</p>' if unexplained
+                else '<p class="shep-muted">No path is listed for this candidate.</p>')
     html_ = f'<ol class="shep-dx-paths">{"".join(items[:PATHS_SHOWN])}</ol>'
     rest = items[PATHS_SHOWN:]
     if rest:
@@ -2575,6 +2616,8 @@ def paths_html(candidate: Mapping[str, Any],
         count = _ev.paths_count(found, bool(pkg.get("paths_found_complete")))
         html_ += (f'<p class="shep-note">Found: {_e(count)} path{"s" if found != 1 else ""}; '
                   f'{len(listed)} listed here.</p>')
+    if unexplained:
+        html_ += f'<p class="shep-note">{_e(PATHS_UNEXPLAINED)}</p>'
     return html_
 
 
