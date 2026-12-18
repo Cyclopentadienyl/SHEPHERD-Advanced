@@ -1447,6 +1447,18 @@ Markdown 報告會寫明所保存回應的版本。
 - **已移除，沒有別名：** `confidence_score`、`gnn_score`、`sp_score`、`reasoning_score` 與
   `confidence_label`（改為 `evidence_label`，`evidence_package` 內也一樣）。原本讀取這些欄位
   的用戶端，改讀該類型自己的欄位。
+- *2026-12-18（BACKLOG 118）：* 疾病列的證據在排序之後，只為回傳的列查一次（每個使用的表型對
+  該疾病的直接註記、經基因或經階層的兩步關聯，接著是有界搜尋的較長路徑），`evidence_label`
+  改為描述證據，不再依距離分級："Direct annotation x/y"（y 個使用的表型中有 x 個直接註記到
+  該疾病）、"Via gene, direct 0/y"、"Via hierarchy, direct 0/y"、"Extended relation, shortest n
+  steps"、"Search limited, nothing found yet"、"Nothing found within the checked scope" 或
+  "Could not be fully checked, direct x/y"；說明關閉時為 null，`matching_phenotypes` 照常填寫。
+  `evidence_package` 新增 `evidence_rule`（`evidence-description/v1`）、`status`、
+  `exact_matches`、`inputs_used`、`support`、`notes`、`paths`（每條含各步的 `relations`、
+  `directions` 與 `kind`）、`paths_found` 與 `paths_found_complete`（false 表示「至少」）以及
+  `coverage`（完整查核的深度、較長搜尋的深度與觸及的上限）；`direct_paths` 仍是前五條的節點清單。
+  形狀不變，`result_schema_version` 維持 3。沒有 `evidence_rule` 的紀錄出自舊規則：其 "Strong
+  path support"、"Weak path support" 與 "Insufficient evidence" 是依最短路徑長度的分組，不是信心。
 - **拒絕條件。** 服務無法計算的模型分數（圖中有、但節點對應中沒有對應列的表型）或不是有限值的
   分數，會拒絕整個結果：HTTP 500，
   `error` 以代碼開頭（`MODEL_TERM_UNAVAILABLE: …`、`NON_FINITE_SCORE: …`）。在已驗證的
@@ -1630,7 +1642,11 @@ WebUI 顯示的是**結果自己的身分**，絕不是狀態的：
 `num_direct_paths`、`supporting_genes` 與 `matching_phenotypes`（`num_analogies` 自 K8-4 起已隨
 類比證據移除）。自 T06 起，每種類型的候選欄位之後接著查詢的兩欄：`phenotypes_used`（結果計分的
 id，以 `; ` 連接）與 `phenotypes_not_used`（每個未使用的項目與原因，全部都使用時留空），每一列
-都相同；回應沒有說明其表型時，兩欄皆為 `not_reported`。沒有建立證據包時（說明關閉），路徑數留空。`score` 與 `similarity` 是候選欄位，
+都相同；回應沒有說明其表型時，兩欄皆為 `not_reported`。沒有建立證據包時（說明關閉），路徑數留空。
+*2026-12-18（BACKLOG 118）：* 欄位與順序不變；`evidence_label` 是該列的描述（"Direct annotation
+1/2"、"Via gene, direct 0/2" 等；說明關閉時為 "Not requested"），`evidence_summary` 說明找到什麼、
+哪些已完整查核、較長搜尋查到多遠，`num_direct_paths` 仍是證據包 `direct_paths`（前五條，任何
+類型）的條數，不是直接註記數。舊規則的紀錄照原樣匯出。`score` 與 `similarity` 是候選欄位，
 不屬於下方的身分欄位。基因結果的 SP 上下界與 patients-like-me
 結果的參考 cohort 版本，每一列都相同。
 
@@ -3678,6 +3694,14 @@ Phenotypes 是 "k / N"，即 N 個使用的表型中，圖直接標註到該疾�
 Matching phenotypes 把使用的表型分成 "Annotated to this disease (k)" 與 "Not annotated"；Paths
 以具名步驟顯示最短的三條路徑，其餘收在 "More paths (n) ›" 之下：所服務的圖是結果自己的圖時，
 詞彙名稱在前、id 淡色在後。
+*2026-12-18（BACKLOG 118）：* Evidence 欄說明找到什麼，數量留給旁邊的 Phenotypes（"○ Direct
+annotation"、"○ Via gene"、"○ Extended relation"、"▲ Search limited, nothing found yet"、"○ Not
+requested"），附 ⓘ；標記不分級（▲ 只用在無法證明「沒有」的地方）。Evidence 以該列的描述與數量
+作答（"Direct annotation 1/2"），接著是事實：Direct annotation、Indirect（經基因或經階層，不計入
+匹配）、Extended、Paths（"at least n found"）、Checked 與 Longer paths（搜尋被截斷時為 ▲ Search
+limited）。Paths 列出每條路徑的類型，以及每一步依邊方向寫出的關係（"← has phenotype"）。舊規則的
+結果保留原標籤與標記，表格下方與其 Evidence 寫明 "Earlier rule: this label grouped the row by the
+length of the shortest path found. It is not a confidence."；報告亦同。
 
 **身分抽屜**蓋在細節面板上，有兩個檢視。"Model in use" 是所服務模型的資料，每一節都展開（自 T06
 起：有警告時 Warnings 在最前，接著 Identity，附完整 digest 與 Copy；Data；Evidence；Uses 一節在

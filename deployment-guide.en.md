@@ -1071,6 +1071,22 @@ K8-4: such a file is refused at load (below, "No model, no answer").
   `reasoning_score` and `confidence_label` (now `evidence_label`, inside
   `evidence_package` too). A client that read them reads the kind's own fields
   instead.
+- *2026-12-18 (BACKLOG 118):* a disease row's evidence is found once for the rows returned,
+  after the ranking (every phenotype used checked against the row's direct annotations, the
+  two-step relations via a gene or the hierarchy, then the bounded search's longer paths), and
+  `evidence_label` describes it instead of grading its distance: "Direct annotation x/y" (x of
+  the y phenotypes used annotated directly), "Via gene, direct 0/y", "Via hierarchy, direct
+  0/y", "Extended relation, shortest n steps", "Search limited, nothing found yet", "Nothing
+  found within the checked scope" or "Could not be fully checked, direct x/y"; null with
+  explanations off, when `matching_phenotypes` is still filled. `evidence_package` adds
+  `evidence_rule` (`evidence-description/v1`), `status`, `exact_matches`, `inputs_used`,
+  `support`, `notes`, `paths` (each with its steps' `relations` and `directions` and its
+  `kind`), `paths_found` with `paths_found_complete` (false means "at least") and `coverage`
+  (the depth checked completely, the longer search's depth and the limits it reached);
+  `direct_paths` stays the first five as node lists. The shape is unchanged, so
+  `result_schema_version` stays 3. A record without `evidence_rule` was written by the earlier
+  rule: its "Strong path support", "Weak path support" and "Insufficient evidence" grouped rows
+  by the length of the shortest path found and are not a confidence.
 - **Refusals.** A model term the service cannot compute (a phenotype the graph
   knows with no row in its node mapping) or a score that is not finite refuses
   the result: HTTP 500,
@@ -1299,7 +1315,13 @@ candidate columns come, since T06, the query's two: `phenotypes_used` (the ids t
 result scored, `; `-joined) and `phenotypes_not_used` (each entry not used with its
 reason, empty when every entry was), the same on every row; `not_reported` in both
 for a response that gave no account of its phenotypes. A path count is
-empty when no evidence package was built (explanations off). `score` and
+empty when no evidence package was built (explanations off). *2026-12-18 (BACKLOG 118):* the
+columns and their order are unchanged; `evidence_label` holds the row's words ("Direct
+annotation 1/2", "Via gene, direct 0/2", …; "Not requested" with explanations off),
+`evidence_summary` what was found, what was checked completely and how far the longer search
+went, and `num_direct_paths` still counts the package's `direct_paths` (the first five, of any
+kind), never the direct annotations alone. A record of the earlier rule is exported as it
+was. `score` and
 `similarity` are candidate columns, not part of the identity block below. A gene result's SP
 bounds and a patients-like-me result's reference cohort version are the same on
 every row.
@@ -3793,6 +3815,17 @@ to Paths, supporting genes) with the server's narrative under "Written summary �
 phenotypes splits the phenotypes used into "Annotated to this disease (k)" and "Not annotated",
 and Paths shows the three shortest paths as named steps, the rest under "More paths (n) ›": a
 term's name first, its id muted, when the served graph is the result's own.
+*2026-12-18 (BACKLOG 118):* the Evidence column says what was found, its counts left to
+Phenotypes beside it ("○ Direct annotation", "○ Via gene", "○ Extended relation", "▲ Search
+limited, nothing found yet", "○ Not requested"), with an ⓘ; the marks grade nothing (▲ only
+where an absence is not proven). Evidence answers with the row's words and counts ("Direct
+annotation 1/2"), then its facts: Direct annotation, Indirect (via a gene or the hierarchy, never
+counted as matches), Extended, Paths ("at least n found"), Checked and Longer paths (▲ Search
+limited where the search was cut short). Paths lists each path with its kind and each step's
+relation the way its edge points ("← has phenotype"). A result of the earlier rule keeps its
+label and mark, with "Earlier rule: this label grouped the row by the length of the shortest
+path found. It is not a confidence." under the table and in its Evidence; the report says the
+same.
 
 **The identity drawer** opens over the details panel, with two views. "Model in use" is the
 served model's facts, every section open (since T06: Warnings first when there are any, then
