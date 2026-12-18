@@ -135,6 +135,7 @@ from __future__ import annotations
 
 import contextlib
 import copy
+import errno
 import json
 import logging
 import os
@@ -472,6 +473,29 @@ JOB_TYPES: Dict[str, JobType] = {
     "package_import": JobType("package_import", "A package import", "No package import is running",
                               "scripts/import_package.py", "cancelled", resource=DATA),
 }
+#: The system's refusals of a process that say the server has too many files open: its
+#: own (EMFILE) or the whole system's (ENFILE).
+_TOO_MANY_OPEN_FILES = frozenset({errno.EMFILE, errno.ENFILE})
+
+
+def start_failure_words(kind: JobType, exc: BaseException) -> str:
+    """**Why a job of `kind` did not start when its process could not be
+    started** (`_spawn_locked`: `Popen` raised), the one message its start's
+    answer, the job, its record and every page say (Codex's review of
+    `768e217f`, S7-R2): the cause's class in our words, the next step and
+    where the details are, never the exception's text, which can name a path,
+    a limit or an argument (the WebUI skill's §9b); the caller writes that to
+    the service log. Too many open files has its own words; any other cause
+    is said as the process not started, the log having the cause. The job is
+    named by its type's noun ("training", "the test run")."""
+    subject = re.sub(r"^An? ", "the ", kind.noun).lower()
+    if isinstance(exc, OSError) and exc.errno in _TOO_MANY_OPEN_FILES:
+        return (f"The server has too many open files, so {subject} did not start. Ask the "
+                "administrator to check the open-file limit, then try again.")
+    return (f"The server could not start the process for {subject}. Ask the administrator "
+            "to check the service log for the cause, then try again.")
+
+
 #: **The data location a data job's staging is written for**, by kind, for the
 #: kinds whose ended jobs' staging `TrainingManager.remove_leftovers` sweeps: the
 #: write rule judges each removal by it (fix round 1, F5).
@@ -1815,7 +1839,9 @@ class TrainingManager:
         (`config`), which its status reads; a job whose process could not
         start keeps its request and no run directory (BACKLOG 117). A Fine-tune
         child's job (`child`) is that child's whether it started or not, so its
-        status shows its own Fine-tune start (fix round 2, N1).
+        status shows its own Fine-tune start (fix round 2, N1). Such a job, its
+        record and the answer say `start_failure_words`; the exception's text is
+        written to the service log only (Codex's review of `768e217f`, S7-R2).
         """
         job_id = job_id or _new_job_id(kind.name)
         started = datetime.now()
@@ -1864,7 +1890,9 @@ class TrainingManager:
                        if sys.platform == "win32" else {"process_group": 0}),
                 )
         except (OSError, ValueError) as e:
-            error = f"The {kind.name} process could not be started: {e}"
+            # The cause's class in our words for the answer, the job, its record and every
+            # page; the exception's text in the service log only (S7-R2, §9b).
+            error = start_failure_words(kind, e)
             ended = datetime.now()
             # Its own request, and no run directory: its process never claimed one.
             self._last[kind.name] = _Job(kind, job_id, started, status="failed",
@@ -1879,7 +1907,8 @@ class TrainingManager:
             if record is not None:
                 self._close_record(record_path, {**record, "status": "failed",
                                                  "ended": _utc(ended), "error_message": error})
-            logger.error(error)
+            logger.error("The %s process of job %s could not be started: %s", kind.name, job_id,
+                         e, exc_info=True)
             return None, error
 
         job = _Job(kind, job_id, started, process=process, inputs=inputs,
@@ -3690,9 +3719,12 @@ class TrainingManager:
         the GB10 report of 2026-12-17).
 
         **Once it ended** (D3) `current_epoch` is the epochs the run completed,
-        by its metrics history, else its last snapshot's own record, else
-        None; no batch, total of batches or phase is said: the trainer writes
-        the reading "completed" in its cleanup after a stop or a failure too.
+        by its metrics history, else its own ``last.pt``'s record, else None:
+        a best or top-k file left without ``last.pt`` is where the run stood
+        when it was saved, so it is the `outcome` only, named as that file's
+        (S7-R1); no batch, total of batches or phase is said: the trainer
+        writes the reading "completed" in its cleanup after a stop or a failure
+        too.
         """
         with self._lock:
             job = self._last.get("training")
@@ -3710,7 +3742,7 @@ class TrainingManager:
         result["gpu"] = self.gpu_state()
         if run_dir is None:
             return result
-        from src.utils.checkpoint_paths import run_log_dir
+        from src.utils.checkpoint_paths import run_checkpoint_dir, run_log_dir
 
         log_dir = run_log_dir(run_dir)
         metrics = self._read_latest_metrics(run_dir)
@@ -3754,7 +3786,12 @@ class TrainingManager:
             snapshot = self.latest_snapshot(run_dir)
             result["outcome"] = snapshot
             recorded = (snapshot or {}).get("completed_epochs")
-            if done is None and (snapshot or {}).get("readable") and _count(recorded):
+            # The count is the run's own last save's: another file it kept (a best or
+            # top-k save, `latest_saved`'s fallback when last.pt is gone) says where the
+            # run stood when that file was saved, and the outcome names it as that file's
+            # (Codex's review of 768e217f, S7-R1).
+            if done is None and (snapshot or {}).get("readable") and _count(recorded) \
+                    and Path(snapshot["checkpoint"]) == run_checkpoint_dir(run_dir) / "last.pt":
                 done = recorded
         result["current_epoch"] = result["completed_epochs"] = done
         progress = self._read_progress_file(log_dir)

@@ -1124,6 +1124,52 @@ def test_a_failure_names_the_signal_that_ended_it(tmp_path, popen):
     assert "CUDA out of memory" in status["error_message"]
 
 
+@pytest.mark.parametrize("kind, subject", [("test", "the test run"),
+                                           ("sources", "the source download")])
+@pytest.mark.parametrize("errno_name", ["EMFILE", "EACCES"])
+def test_a_process_of_any_kind_that_cannot_start_says_its_cause_in_our_words(
+        tmp_path, monkeypatch, caplog, inputs, kind, subject, errno_name):
+    """Codex's review of 768e217f, S7-R2: the start branch every job type shares
+    said "The <kind> process could not be started: <the exception's text>" (a
+    test run's and a data job's too, in the start's answer, the job's status and
+    a data job's record). Each kind says its cause's class in its own noun, the
+    text in the service log; the job is failed as before. Training's own:
+    tests/unit/test_finetune_children.py."""
+    import errno
+    import logging
+
+    marker = "S7R2_SYNTHETIC_REASON_9c4b"
+
+    def refused(*args, **kwargs):
+        raise OSError(getattr(errno, errno_name), marker)
+
+    monkeypatch.setattr("subprocess.Popen", refused)
+    manager = TrainingManager()
+    records = tmp_path / "records"
+    records.mkdir()
+    manager.open_records(records)
+    with caplog.at_level(logging.ERROR):
+        if kind == "test":
+            reply = manager.start_test(inputs)
+        else:
+            reply = manager.start_data_job(kind, job_id=manager.new_job_id(kind), args=[],
+                                           inputs={}, owned_paths=[], folders={})
+    said = (f"The server has too many open files, so {subject} did not start. Ask the "
+            "administrator to check the open-file limit, then try again."
+            if errno_name == "EMFILE" else
+            f"The server could not start the process for {subject}. Ask the administrator to "
+            "check the service log for the cause, then try again.")
+    assert (reply["success"], reply["status"], reply["error"]) == (False, "failed", said)
+    job = manager._last[kind]
+    assert (job.status, job.error_message, job.run_dir) == ("failed", said, None)
+    if kind != "test":
+        record = json.loads((records / f"{job.job_id}.json").read_text())
+        assert (record["status"], record["error_message"]) == ("failed", said)
+        assert manager.job_status(job.job_id)["error_message"] == said
+    assert marker not in json.dumps(reply)
+    assert marker in caplog.text, "the system's text is in the service log"
+
+
 # --------------------------------------------------------------------------- a real child
 CHILD = r'''
 import signal, sys, time

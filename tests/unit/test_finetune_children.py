@@ -333,6 +333,14 @@ def test_what_fails_in_starting_a_child_never_stops_the_monitor(base, popen, mon
     assert manager.get_status()["status"] == "completed"
 
 
+#: What a training job whose process could not be started says, by the cause's class
+#: (Codex's review of 768e217f, S7-R2): the system's own text is in the service log only.
+OPEN_FILES = ("The server has too many open files, so training did not start. Ask the "
+              "administrator to check the open-file limit, then try again.")
+NOT_STARTED = ("The server could not start the process for training. Ask the administrator "
+               "to check the service log for the cause, then try again.")
+
+
 @pytest.mark.parametrize("before", ["a completed child", "a completed training"])
 def test_a_job_whose_process_cannot_start_shows_no_run_and_no_epoch_of_the_job_before(
         base, popen, monkeypatch, before):
@@ -379,8 +387,10 @@ def test_a_job_whose_process_cannot_start_shows_no_run_and_no_epoch_of_the_job_b
     assert tc.pill_state(status) == ("failed", "FAILED")
     banner, _key = tc._build_error_banner_payload(status, None)
     lead = re.search(r'<span class="shep-st-w shep-st-\w+">([^<]*)</span>', banner).group(1)
-    assert lead == ("Training failed: The training process could not be started: [Errno 24] "
-                    "Too many open files")
+    # Its cause in our words (S7-R2); it read "… could not be started: [Errno 24] Too many
+    # open files", the system's text.
+    assert lead == f"Training failed: {OPEN_FILES.split('. ')[0]}."
+    assert "Errno" not in banner
 
 
 @pytest.mark.parametrize("tasks, refused_by", [
@@ -440,12 +450,118 @@ def test_a_finetune_start_whose_first_child_cannot_start_shows_its_own_children(
     assert status["job_id"] not in {job for _task, _status, job in earlier_children}
     assert children == [(tasks[0], "failed", None)] + [
         (task, "cancelled", None) for task in tasks[1:]], "the failed start's own children"
-    assert status["finetune"]["children"][0]["error"].startswith(
-        "The training process could not be started")
+    assert status["finetune"]["children"][0]["error"] == OPEN_FILES
     assert http["finetune"] == status["finetune"] and http["job_id"] == status["job_id"]
     assert manager.job_state("training") == (status["job_id"], "failed", True)
     assert "Completed" not in card and "Disease" not in card
     assert "Patients-like-me" in card and "Failed" in card
+
+
+#: A text only the system's exception holds (S7-R2): no answer or page may say it.
+MARKER = "S7R2_SYNTHETIC_REASON_5e1d"
+
+
+@pytest.mark.parametrize("cause, said", [
+    ("too many open files", OPEN_FILES),
+    ("another OSError", NOT_STARTED),
+    ("a ValueError", NOT_STARTED),
+], ids=["EMFILE", "another OSError", "ValueError"])
+@pytest.mark.parametrize("where", ["the first child", "a middle child", "a plain training"])
+def test_a_process_that_cannot_start_says_its_cause_in_our_words_and_logs_the_systems(
+        base, monkeypatch, caplog, where, cause, said):
+    """Codex's review of 768e217f, S7-R2: the start branch every job shares said
+    "The training process could not be started: <the exception's text>" in the
+    start's reply, the job, the filtered status, both Fine-tune cards and the
+    failure banner, so whatever the system's text held (a path, a limit, an
+    argument) reached every reader. Each now says its cause's class in our words,
+    the next step and where the details are; the exception's text is in the
+    service log only. The rest is as it was: the first child Failed and the rest
+    Cancelled with no run directory of the job before, a middle child Failed and
+    the next one started, a plain training Failed with its own request; the
+    banner says the message's next step in its line, never "Read its output under
+    Details" of a job that printed nothing."""
+    import errno
+    import json
+    import logging
+
+    from src.webui.components import finetune_page as fp
+    from src.webui.components import training_console as tc
+    from tests.unit.test_training_api import _http_status
+
+    raised = {"too many open files": OSError(errno.EMFILE, MARKER),
+              "another OSError": OSError(errno.EACCES, MARKER),
+              "a ValueError": ValueError(MARKER)}[cause]
+    manager = TrainingManager()
+    later = FakeProcess(pid=3)
+    calls = []
+
+    def refused(argv, **kwargs):
+        calls.append(argv)
+        if where == "a middle child" and len(calls) != 2:
+            return first if len(calls) == 1 else later
+        raise raised
+
+    first = FakeProcess(pid=1)
+    monkeypatch.setattr("subprocess.Popen", refused)
+    try:
+        with caplog.at_level(logging.ERROR):
+            if where == "a plain training":
+                reply = manager.start_training({"data_dir": str(base[0]),
+                                                "learning_stage": "base", "device": "cpu",
+                                                "num_epochs": 3})
+            elif where == "the first child":
+                reply = manager.start_finetune(_inputs(base, "disease", "gene"))
+            else:
+                reply = manager.start_finetune(_inputs(base, "disease", "gene",
+                                                       "patients_like_me"))
+                assert reply["success"], reply
+                first.finish(0)  # the next child is started as this one ends
+                _wait(lambda: len(calls) == 3)
+        status = manager.get_status()
+        if where == "a middle child":
+            # The failed child's words; the one after it was still started.
+            assert _children(manager) == [("disease", "completed"), ("gene", "failed"),
+                                          ("patients_like_me", "running")]
+            assert status["finetune"]["children"][1]["error"] == said
+            assert status["status"] == "running" and not status.get("error_message")
+        else:
+            assert (reply["success"], reply["status"], reply["error"]) == (False, "failed", said)
+            assert (status["status"], status["run_dir"], status["error_message"]) == (
+                "failed", None, said)
+            assert manager.job_state("training") == (status["job_id"], "failed",
+                                                     where == "the first child")
+        if where == "the first child":
+            assert [(c["task"], c["status"], c["job_id"])
+                    for c in status["finetune"]["children"]] == [
+                ("disease", "failed", None), ("gene", "cancelled", None)]
+            assert status["finetune"]["children"][0]["error"] == said
+        if where == "a plain training":
+            assert status["finetune"] is None and status["config"]["num_epochs"] == 3
+        cards = {access: fp.job_card_html(status, operator=access == "operator")
+                 for access in ("read-only", "operator")}
+        banner, _key = tc._build_error_banner_payload(status, None)
+        shown = {"reply": json.dumps(reply), "status": json.dumps(status, default=str),
+                 "operator's status": json.dumps(_http_status(manager, monkeypatch)),
+                 "read-only status": json.dumps(_http_status(manager, monkeypatch,
+                                                             operator=False)),
+                 **{f"{access} card": card for access, card in cards.items()},
+                 "banner": banner or ""}
+        assert [place for place, text in shown.items() if MARKER in text] == []
+        assert MARKER in caplog.text, "the system's text is in the service log"
+        if where != "a plain training":
+            for card in cards.values():
+                assert said in " ".join(re.sub(r"<[^>]+>", " ", card).split())
+        if where == "a middle child":
+            assert banner is None  # the job shown is the child started after it
+        else:
+            lead, step = said.split(". ", 1)
+            assert re.search(r'<span class="shep-st-w shep-st-\w+">([^<]*)</span>',
+                             banner).group(1) == f"Training failed: {lead}."
+            assert f'<span class="shep-nb-then">{step}</span>' in banner
+            assert "<details" not in banner and tc.FAILED_NEXT not in banner
+    finally:
+        later.finish(0)
+        _wait(lambda: manager.active_job() is None)
 
 
 @pytest.mark.parametrize("change, fragment", [

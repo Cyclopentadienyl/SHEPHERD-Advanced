@@ -340,8 +340,10 @@ class TestTrainingManagerMetrics:
 # ==============================================================================
 # The epoch in progress (the GB10 report of 2026-12-17, BACKLOG 117)
 # ==============================================================================
-def _http_status(manager, monkeypatch) -> dict[str, Any]:
-    """GET /api/v1/training/status in memory, answered from `manager`."""
+def _http_status(manager, monkeypatch, *, operator: bool = True) -> dict[str, Any]:
+    """GET /api/v1/training/status in memory, answered from `manager`: as an
+    operator's request, or (`operator=False`) as one D8 does not allow, which
+    the route answers filtered (`answer_for`)."""
     from fastapi import FastAPI
     from fastapi.testclient import TestClient
 
@@ -351,7 +353,8 @@ def _http_status(manager, monkeypatch) -> dict[str, Any]:
     operator_mode(monkeypatch)
     app = FastAPI()
     app.include_router(router, prefix="/api/v1")
-    response = TestClient(app, base_url=OPERATOR_BASE_URL).get("/api/v1/training/status")
+    response = TestClient(app, base_url=OPERATOR_BASE_URL if operator else "http://192.0.2.10"
+                          ).get("/api/v1/training/status")
     assert response.status_code == 200
     return response.json()
 
@@ -595,6 +598,61 @@ class TestTheEpochInProgress:
         status = manager.get_status()
         assert status["outcome"]["completed_epochs"] == 2
         assert (status["current_epoch"], status["total_epochs"]) == (2, 100)
+
+    @pytest.mark.parametrize("ended", ["failed", "stopped", "completed"])
+    @pytest.mark.parametrize("saved, count", [
+        ("the history", 4),
+        ("last.pt, no history", 4),
+        ("an earlier best.pt alone", None),
+        ("nothing", None),
+    ], ids=["the history", "last.pt, no history", "an earlier best.pt alone", "nothing"])
+    def test_an_earlier_save_is_never_the_count_the_job_completed(self, tmp_path, monkeypatch,
+                                                                  ended, saved, count):
+        """Codex's review of 768e217f, S7-R1: a job that completed 4 epochs and
+        failed in its fifth, its history gone and only a `best.pt` saved at epoch
+        2 left, read "2 of 100 epochs completed": with no history the count was
+        any readable save's (`latest_saved` falls back to a best or top-k file
+        when ``last.pt`` is missing), and such a file says only where the run
+        stood when it was saved. The count is the history's, else the run's own
+        ``last.pt``'s; an earlier save keeps the outcome (the file, its own epoch,
+        that it can be continued) and leaves the count empty. The history
+        restored, it is 4 again."""
+        from src.utils.checkpoint_io import write_checkpoint
+
+        manager = TrainingManager()
+        run = LoggedRun(manager, tmp_path / "run", job_id="job-1", total=100, batches=8)
+        if ended == "completed":
+            run.reach(0, 4, 8, 8)  # stopped early after its fourth epoch
+            run.finish()
+            run.end("completed")
+        else:
+            run.reach(0, 5, 3, 8)
+            run.end(ended, "synthetic failure" if ended == "failed" else None)
+        checkpoints = run.run_dir / "checkpoints"
+        checkpoints.mkdir()
+        for name, completed in (("best.pt", 2), ("last.pt", 4)):
+            if saved != "nothing" and (name == "best.pt" or saved == "last.pt, no history"):
+                write_checkpoint({"epoch": completed - 1, "checkpoint_kind": "training_state",
+                                  "progress": {"completed_epochs": completed, "end": None,
+                                               "stage": {"start_epoch": 0,
+                                                         "target_epochs": 100}}},
+                                 checkpoints / name)
+        history = run.history_file.read_bytes()
+        if saved != "the history":
+            run.history_file.unlink()
+        status = manager.get_status()
+        assert status["status"] == ended
+        assert (status["current_epoch"], status["completed_epochs"]) == (count, count)
+        assert _http_status(manager, monkeypatch)["current_epoch"] == count
+        if saved == "nothing":
+            assert status["outcome"] is None
+        else:
+            file, its_own = ("last.pt", 4) if saved == "last.pt, no history" else ("best.pt", 2)
+            assert (Path(status["outcome"]["checkpoint"]).name,
+                    status["outcome"]["completed_epochs"],
+                    status["outcome"]["resumable"]) == (file, its_own, True)
+        run.history_file.write_bytes(history)
+        assert manager.get_status()["current_epoch"] == 4
 
     @pytest.mark.parametrize("point", ["gpu_state", "_read_progress_file"])
     def test_one_query_answers_for_one_job_though_another_starts_meanwhile(self, tmp_path,
