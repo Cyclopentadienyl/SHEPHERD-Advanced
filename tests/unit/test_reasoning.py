@@ -862,3 +862,18 @@ def test_a_contrary_source_record_outside_the_graph_invents_no_conflict():
     assert candidate.evidence_label == "Direct annotation 1/1"
     assert not {"conflict", "conflict_to_review"} & set(package["notes"])
     assert "conflict" not in repr(package).lower()
+
+
+def test_the_total_budget_is_its_own_limit_and_takes_no_exact_or_two_step_relation():
+    """R09: the request's total path budget, apart from a phenotype's. With
+    50 paths in all, the search stops after P1's 100 and never searches from
+    P2; the coverage names both limits, and the exact annotations of both
+    phenotypes are still checked (2/2), outside any budget."""
+    candidate = _explained("A2", search={"max_total_paths": 50})
+    package = candidate.evidence_package
+    assert package["coverage"]["limits"] == ["paths_per_input", "total_paths"]
+    assert candidate.evidence_label == "Direct annotation 2/2"
+    assert [path for path, _, kind in _listed(candidate) if kind == "exact"] == [
+        ["P1", "D1"], ["P2", "D1"]]
+    assert "search_limited" in package["notes"]
+    assert "the limit of 50 paths in all was reached" in package["summary"]
