@@ -4462,7 +4462,13 @@ could not be written (an unexpected error, written to the service log)."), and o
 server refuses at the GPU lock's own check, which is the first step to fail when no file can be
 opened at all: a training or Fine-tune start says the same words after "Not started: " (a test
 run in its start's notice), and the children after one that ended "✕ Refused" with them; it
-said "The GPU lock cannot be used: the GPU lock … cannot be checked ([Errno 24] …)".
+said "The GPU lock cannot be used: the GPU lock … cannot be checked ([Errno 24] …)". *2026-12-18
+(BACKLOG 117, R2, fix round 3):* for a cause other than open files that check says "The server
+could not check the GPU lock, so training did not start. Ask the administrator …", since no
+process was tried. Not yet so: with the workspaces folder saved in Settings › Data locations, a
+saved settings file read again while no file can be opened fails first, and the start is refused
+with "The saved settings file … cannot be read (OSError: Too many open files)" until the file
+changes or the service restarts (BACKLOG 117 keeps it open).
 **Data Paths and its Save Path are gone**: the workspace
 is the run bar's choice, and the dashboard no longer reads or writes
 `.shepherd_training_config.json` in the server's working directory (a file left there is

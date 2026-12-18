@@ -4194,6 +4194,11 @@ could not be written (an unexpected error, written to the service log)."）；�
 拒絕啟動時（完全無法再開啟檔案時，這是第一個失敗的步驟）也一樣：training 或 Fine-tune 的啟動在
 「Not started: 」之後說同樣的話（測試執行則在它啟動的通知中），已結束的子模型之後的子模型則以這段文字
 顯示「✕ Refused」；之前顯示 "The GPU lock cannot be used: the GPU lock … cannot be checked ([Errno 24] …)"。
+*2026-12-18（BACKLOG 117，R2 修正第 3 輪）：* 若原因不是開啟的檔案過多，這項檢查會說 "The server could not
+check the GPU lock, so training did not start. Ask the administrator …"，因為並未嘗試啟動程序。尚未處理：
+工作區資料夾儲存在 Settings › Data locations 時，若在無法開啟任何檔案的當下需要重新讀取已儲存的設定檔，
+最先失敗的是這次讀取，啟動會以 "The saved settings file … cannot be read (OSError: Too many open files)"
+被拒絕，直到檔案變更或服務重新啟動為止（BACKLOG 117 列為未解決）。
 **Data Paths 與它的 Save Path 已移除**：workspace 由 run bar 選擇，儀表板不再
 讀取或寫入伺服器工作目錄中的 `.shepherd_training_config.json`（留在那裡的檔案會被忽略；是否
 提供「Save as the default dataset」是擁有者要決定的問題）。參數放不進視窗時（兩個收合區都收合時，
