@@ -67,7 +67,14 @@ logger = logging.getLogger(__name__)
 # Evidence types and states
 # ==============================================================================
 class EvidenceMode(str, Enum):
-    """How the evidence was generated."""
+    """Whether the package lists a path (`mode`; the CSV's `evidence_mode`):
+    the earlier rule's field, kept with its meaning, as a field with a
+    contract is (Codex's handoff of 2026-12-17, 02_DESIGN). `DIRECT_PATH`
+    when at least one path of any kind or length is listed (the earlier
+    rule's "Mode A", never a direct annotation alone); `INSUFFICIENT` when
+    none is, whatever the reason: the package's `status` says whether
+    nothing was found within the checked scope, the search was cut short or
+    the row could not be fully checked."""
     DIRECT_PATH = "direct_path"
     INSUFFICIENT = "insufficient"
 

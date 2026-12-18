@@ -2349,12 +2349,19 @@ def _listed_paths(candidate: Mapping[str, Any]) -> list[Mapping[str, Any]]:
 def _paths(candidate: Mapping[str, Any]) -> List[List[str]]:
     """The candidate's paths as node lists: every path a package of the
     current rule lists, else a record's `direct_paths`; with no package
-    (explanations off), the paths the response carries (`reasoning_paths`)."""
+    (explanations off), the paths the response carries (`reasoning_paths`),
+    each node sequence once: they are drawn without relations, so two paths
+    that differ only by one (a record written before fix round 2 of BACKLOG
+    118 lists both) would be one path drawn twice."""
     if _ev.is_described(candidate.get("evidence_package")):
         return [list(p["nodes"]) for p in _listed_paths(candidate)]
     pkg = candidate.get("evidence_package")
-    paths = pkg.get("direct_paths") if pkg else candidate.get("reasoning_paths")
-    return [[str(n) for n in p] for p in paths or [] if isinstance(p, list)]
+    if pkg:
+        return [[str(n) for n in p] for p in pkg.get("direct_paths") or []
+                if isinstance(p, list)]
+    once = dict.fromkeys(tuple(str(n) for n in p)
+                         for p in candidate.get("reasoning_paths") or [] if isinstance(p, list))
+    return [list(p) for p in once]
 
 
 def segment_choices(candidate: Optional[Mapping[str, Any]]) -> List[Tuple[str, str]]:

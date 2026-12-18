@@ -328,14 +328,18 @@ class _ServedCandidate(_Candidate):
         default_factory=list, description="Genes on this disease's discovery paths")
     explanation: Optional[str] = Field(None, description="Human-readable explanation")
     reasoning_paths: Optional[List[List[str]]] = Field(
-        None, description="Reasoning paths through KG")
+        None, description="Reasoning paths through KG: up to five as node lists, each node "
+        "sequence once (paths that differ only by a relation are one list)")
     evidence_package: Optional[Dict[str, Any]] = Field(
         None, description="Step C evidence, null when explanations were not requested: "
         "its rule (evidence_rule) and state (status), its words (evidence_label, summary), "
+        "mode as before (direct_path when a path of any kind or length is listed, "
+        "insufficient when none is, whatever the reason the status gives), "
         "the exact matches of the phenotypes used (exact_matches of inputs_used), the kinds "
         "of path found (support) and notes, the paths listed with each step's relation and "
-        "direction (paths; direct_paths, five as node lists; each list cut with the exact "
-        "ones first, then the first path of each other kind found), how many were found "
+        "direction (paths; direct_paths, five as node lists, each node sequence once; each "
+        "list cut with the exact ones first, then the first path of each other kind found), "
+        "how many were found "
         "(paths_found, a lower bound unless paths_found_complete; paths_by_kind, per kind, "
         "counted over every path found) and how far the check went (coverage)")
     evidence_label: Optional[str] = Field(

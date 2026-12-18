@@ -5731,6 +5731,35 @@ def test_explanations_off_reads_not_requested_never_no_evidence():
         "so what was checked is not described.")
 
 
+def test_a_path_drawn_without_relations_is_drawn_once():
+    """N2 (fix round 2): G1 is associated with D1 and causes it, two paths
+    told apart only by their relations. With explanations off, Paths draws
+    the response's node lists, which carried the same list twice: two
+    identical rows under "Listed without relations", and "Paths 2". Each
+    node sequence is drawn once, for a new response as for a record written
+    before (read as it is, never rewritten)."""
+    from src.api.routes.diagnose import _candidate_body
+    from src.core.types import PatientPhenotypes
+    from tests.unit import test_reasoning as t
+
+    edges = [("G1", t.GHP, "P1"), ("G1", t.GAWD, "D1"), ("G1", t.GCD, "D1")]
+    run = t.stub_ranked_pipeline(t._token_graph(edges), [t._token_id("D1")]).run(
+        PatientPhenotypes(patient_id="pt_n2", phenotypes=["HP:0000001"]), top_k=1,
+        include_explanations=False)
+    result = _sample_result()
+    result.update(_explanations=False, candidates=[_candidate_body(run.candidates[0], False, True)])
+    new = result["candidates"][0]
+    path = ["hpo:HP:0000001", "disgenet:GENE0000001", "mondo:MONDO:0000001"]
+    old = {**new, "reasoning_paths": [list(path), list(path)]}
+    assert new["reasoning_paths"] == [path]
+    for candidate in (new, old):
+        assert _visible(dp.paths_html(candidate, result)) == (
+            "HP:0000001 → GENE0000001 → MONDO:0000001 Listed without relations, kinds or a "
+            "total: explanations were off for this run (Options).")
+        assert dp.segment_choices(candidate)[-1] == ("Paths 1", "paths")
+    assert old["reasoning_paths"] == [path, path]
+
+
 def test_the_report_carries_the_words_the_facts_and_each_steps_relation():
     """D2a in the report: the table's Evidence cell is the row's mark and
     words; each candidate's evidence its words, summary, facts and listed

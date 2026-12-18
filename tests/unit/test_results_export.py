@@ -1835,6 +1835,9 @@ def test_the_diagnosis_csv_describes_the_evidence_in_the_pinned_columns():
         "Extended relation, shortest 3 steps", "Nothing found within the checked scope"]
     assert [r["min_path_length"] for r in rows] == ["1", "2", "2", "3", ""]
     assert [r["num_direct_paths"] for r in rows] == ["2", "2", "2", "2", "0"]
+    # `evidence_mode` keeps the earlier rule's meaning, as a field with a
+    # contract does (fix round 2, N3): a path of any kind listed, or none.
+    assert [r["evidence_mode"] for r in rows] == ["direct_path"] * 4 + ["insufficient"]
     assert [r["matching_phenotypes"] for r in rows] == ["HP:0000002", "", "", "", ""]
     for row, candidate in zip(rows, result["candidates"], strict=True):
         assert row["evidence_summary"] == candidate["evidence_package"]["summary"]
@@ -1844,5 +1847,6 @@ def test_the_diagnosis_csv_describes_the_evidence_in_the_pinned_columns():
     off = list(csv.DictReader(io.StringIO(dp._build_results_csv(
         t._described_result(explanations=False)))))
     assert {r["evidence_label"] for r in off} == {"Not requested"}
-    assert {r["num_direct_paths"] + r["min_path_length"] + r["evidence_summary"] for r in off} == {""}
+    assert {r["num_direct_paths"] + r["min_path_length"] + r["evidence_summary"]
+            + r["evidence_mode"] for r in off} == {""}
     assert off[0]["matching_phenotypes"] == "HP:0000002"
