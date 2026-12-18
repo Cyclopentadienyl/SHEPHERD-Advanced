@@ -958,8 +958,8 @@ _TWELVE_GENES = ([(f"G{i}", GHP, "P1") for i in range(1, 13)]
 
 
 def _key_genes(candidate):
-    """The written explanation's "Key Associated Genes" lines."""
-    return candidate.explanation.split("### Key Associated Genes\n")[1].split("\n\n")[0] \
+    """The written explanation's "Genes on the paths found" lines."""
+    return candidate.explanation.split("### Genes on the paths found\n")[1].split("\n\n")[0] \
         .splitlines()
 
 
@@ -998,10 +998,15 @@ def test_a_genes_count_is_whole_only_when_every_kind_through_a_gene_was(reverse)
     paths found through it, so G1 read "(1 evidence path)" with its edges in
     one order, its three-step path dropped by the search, and "(at least 2
     evidence paths)" in the other. A longer path is never counted whole once
-    any path was found, so no gene's count reads whole."""
+    any path was found, so no gene's count reads whole. G2 (fix round 3):
+    a neutral heading, never "Key Associated Genes", and no path score,
+    the search's edge-type weighting, which ranked a path through a gene
+    above a direct annotation."""
     candidate = _served(_GRAPH_Y[::-1] if reverse else _GRAPH_Y)
     genes = _key_genes(candidate)
     assert genes and all("(at least " in line for line in genes), genes
+    assert "Key Associated Genes" not in candidate.explanation
+    assert "(score:" not in candidate.explanation
 
 
 def test_paths_that_differ_only_by_a_relation_are_one_node_list():

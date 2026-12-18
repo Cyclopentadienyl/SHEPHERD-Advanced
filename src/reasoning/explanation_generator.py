@@ -214,16 +214,19 @@ class ExplanationGenerator:
                 sections.append(f"- …and {unlisted} more")
             sections.append("")
 
-        # Key genes (fix round 2 of BACKLOG 118): each gene's paths counted
-        # over every path found, never over those listed, the genes with the
-        # most first; a count that is not every such path says "at least", and
-        # a cut list says how many genes it leaves out.
+        # The genes on the paths found (fix round 2 of BACKLOG 118): each
+        # gene's paths counted over every path found, never over those listed,
+        # the genes with the most first; a count that is not every such path
+        # says "at least", and a cut list says how many genes it leaves out.
+        # A neutral heading (fix round 3, G2): a gene on a path is no grade of
+        # support (the design's D2: no unqualified strong label for a relation
+        # through a gene).
         genes = self._find_connecting_genes(
             phenotypes, candidate.disease_id, kg,
             every_path if every_path is not None else paths, found_by_kind,
         )
         if genes:
-            sections.append("### Key Associated Genes")
+            sections.append("### Genes on the paths found")
             for gene_name, evidence_count, whole in genes[: self.GENES_LISTED]:
                 noun = "evidence path" if evidence_count == 1 else "evidence paths"
                 sections.append(f"- {gene_name} ({'' if whole else 'at least '}"
@@ -345,7 +348,10 @@ class ExplanationGenerator:
     ) -> str:
         """Format a path as human-readable string: each step's relation drawn
         the way its edge points, so a step walked against its edge (a gene's
-        phenotype read from the phenotype) reads "<--[...]--"."""
+        phenotype read from the phenotype) reads "<--[...]--". No path score
+        (fix round 3 of BACKLOG 118, G2): it is the search's weighting of edge
+        types, which ordered a path through a gene above a direct annotation,
+        and the design's D2 shows no weighted score; the package carries none."""
         parts = []
 
         for i, node_id in enumerate(path.nodes):
@@ -359,8 +365,7 @@ class ExplanationGenerator:
                 against = i < len(path.directions) and path.directions[i] == "reverse"
                 parts.append(f" <--[{edge_type}]-- " if against else f" --[{edge_type}]--> ")
 
-        path_str = "".join(parts)
-        return f"{path_str} (score: {path.score:.3f})"
+        return "".join(parts)
 
 # ==============================================================================
 # Factory Function
