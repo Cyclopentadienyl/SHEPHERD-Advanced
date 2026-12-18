@@ -62,7 +62,6 @@ from src.reasoning.evidence_panel import (
     EvidencePanelConfig,
     EvidencePackage,
     EvidenceMode,
-    ConfidenceLabel,
     create_evidence_panel,
 )
 
@@ -87,6 +86,5 @@ __all__ = [
     "EvidencePanelConfig",
     "EvidencePackage",
     "EvidenceMode",
-    "ConfidenceLabel",
     "create_evidence_panel",
 ]

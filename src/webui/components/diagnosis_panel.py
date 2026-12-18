@@ -108,6 +108,7 @@ from typing import Any, Callable, Dict, Iterable, List, Mapping, NamedTuple, Opt
 import gradio as gr
 import requests
 
+from src.core import evidence_words as _ev
 from src.core.types import (
     DISEASE_TASK,
     DataSource,
@@ -315,16 +316,47 @@ SIMILARITY_NOTE = f"{SIMILARITY_RANKS} {SIMILARITY_CAVEAT}"
 REFERENCE_CONTEXT_NOTE = ("Recorded by the reference cohort: context, never an input of this "
                           "query.")
 
-#: Each evidence label's (the API's evidence_label) status mark, by the one
-#: indicator's rows (`renderers.status_mark`, the WebUI skill's §6; R-1c):
-#: strong path support ● OK, weak ▲ to watch, insufficient evidence ○
-#: neutral, in the status tokens in the page and by the same shapes in the
-#: report, never a raw hex or a colour emoji. A label not listed has no mark.
+#: **A row's evidence is described, never graded** (BACKLOG 118, D2a): each
+#: state of a package written by the current rule (`evidence_words`) has its
+#: status mark (`renderers.status_mark`, the WebUI skill's §6): ▲ to watch
+#: where an absence is not proven (the search was cut short, or the graph
+#: could not be read), ○ for every other state, a relation found or not, so
+#: no colour reads as a strength. In the status tokens in the page and by the
+#: same shapes in the report, never a raw hex or a colour emoji.
+EVIDENCE_STATUS_MARKS = {
+    _ev.NOT_REQUESTED: "neutral", _ev.INCOMPLETE: "warn", _ev.DIRECT: "neutral",
+    _ev.INDIRECT: "neutral", _ev.EXTENDED: "neutral", _ev.LIMITED: "warn",
+    _ev.NONE_IN_SCOPE: "neutral",
+}
+#: A record of the earlier rule (a shortest-distance grouping) keeps its own
+#: marks (R-1c): strong path support ● OK, weak ▲ to watch, insufficient
+#: evidence ○ neutral, read with `evidence_words.LEGACY_NOTE` beside it. A
+#: label not listed has no mark.
 EVIDENCE_MARKS = {
     "Strong path support": "ok",
     "Weak path support": "warn",
     "Insufficient evidence": "neutral",
 }
+#: The words of a disease row with no evidence package: explanations were off.
+NOT_REQUESTED_WORDS = _ev.evidence_label(_ev.NOT_REQUESTED, matched=0, used=0)
+
+
+def _evidence_state(candidate: Mapping[str, Any], *, short: bool = True
+                    ) -> tuple[str | None, str, bool]:
+    """A disease row's evidence as one status: (its mark's kind or None, its
+    words, whether it is a label of the earlier rule). A package of the
+    current rule says its state (`short`: without the counts, said beside it
+    in the table's Phenotypes k/N); a row with no package and no label was
+    not asked for one (Not requested); any other label is read as written."""
+    pkg = candidate.get("evidence_package")
+    if _ev.is_described(pkg):
+        words = _ev.short_label(pkg) if short else str(
+            candidate.get("evidence_label") or pkg.get("evidence_label") or "")
+        return EVIDENCE_STATUS_MARKS.get(pkg["status"]), words, False
+    label = candidate.get("evidence_label") or (pkg or {}).get("evidence_label")
+    if not pkg and not label:
+        return EVIDENCE_STATUS_MARKS[_ev.NOT_REQUESTED], NOT_REQUESTED_WORDS, False
+    return EVIDENCE_MARKS.get(label), str(label or "—"), label in _ev.LEGACY_LABELS
 
 
 def _evidence_shape(label: Any) -> str:
@@ -340,6 +372,26 @@ def _evidence_mark(label: Any, *, strong: bool = False) -> str:
     kind = EVIDENCE_MARKS.get(label)
     words = f"<b>{_e(label)}</b>" if strong else _e(label)
     return _status_mark(kind, words, words_html=True) if kind else words
+
+
+def evidence_cell_html(candidate: Mapping[str, Any], *, strong: bool = False,
+                       short: bool = True) -> str:
+    """A disease row's evidence as its status mark and words (`_evidence_state`)."""
+    kind, words, _ = _evidence_state(candidate, short=short)
+    html_words = f"<b>{_e(words)}</b>" if strong else _e(words)
+    return _status_mark(kind, html_words, words_html=True) if kind else html_words
+
+
+def _evidence_md(candidate: Mapping[str, Any], *, short: bool = True) -> str:
+    """The same for the report: the mark's shape, then the words, escaped."""
+    kind, words, _ = _evidence_state(candidate, short=short)
+    shape = _STATUS_MARKS[kind][0] if kind else ""
+    return " ".join(part for part in (shape, _md_text(words)) if part)
+
+
+def _has_legacy_label(candidates: Any) -> bool:
+    """Whether any row's evidence is a label of the earlier rule."""
+    return any(_evidence_state(c)[2] for c in candidates or [] if isinstance(c, Mapping))
 
 
 # =============================================================================
@@ -607,13 +659,13 @@ def _format_results_table(candidates: List[Dict], kind: Optional[str] = None,
         match = phenotype_match(result, c) if isinstance(result, Mapping) else None
         cells = [str(c.get("rank")), f"**{c.get('disease_name')}**", _num(_score(c, kind)),
                  f"{match[0]} / {match[1]}" if match else "not reported"]
-        label = c.get("evidence_label") or "—"
-        cells.append(" ".join(part for part in (_evidence_shape(label), label) if part))
+        cells.append(_evidence_md(c))
         rows.append("| " + " | ".join(cells) + " |")
     header = ("| " + " | ".join(columns) + " |\n"
               + "|" + "|".join(":----:" if c == "Rank" else "---" for c in columns) + "|\n")
     table = header + "\n".join(rows)
-    return table + "\n\n" + SCORE_NOTE
+    legacy = "\n\n" + _ev.LEGACY_NOTE if _has_legacy_label(candidates) else ""
+    return table + "\n\n" + SCORE_NOTE + legacy
 
 
 def _md_list(values: Any) -> str:
@@ -655,34 +707,98 @@ def _format_task_table(candidates: List[Mapping[str, Any]], kind: str) -> str:
     return header + "\n".join("| " + " | ".join(row) + " |" for row in rows) + "\n\n" + note
 
 
+def _evidence_facts(pkg: Mapping[str, Any]) -> list[tuple[str, str]]:
+    """A described package's facts, as (key, plain words), for the page's
+    Evidence view and the report alike: the exact matches of the phenotypes
+    used, the indirect and extended relations listed apart, how many paths
+    were found, what was checked completely and how far the longer search
+    went (BACKLOG 118, D2a)."""
+    listed = [p for p in pkg.get("paths") or [] if isinstance(p, Mapping)]
+    kinds = [p.get("kind") for p in listed]
+    facts = [("Direct annotation",
+              f"{pkg.get('exact_matches', 0)} of {pkg.get('inputs_used', 0)} phenotypes used")]
+    via = [f"{kinds.count(kind)} {words}" for kind, words in (
+        (_ev.GENE_PATH, "via a gene"), (_ev.HIERARCHY_PATH, "via the hierarchy"))
+        if kind in kinds]
+    if via:
+        facts.append(("Indirect", ", ".join(via) + ", never counted as matches"))
+    extended = [len(p.get("nodes") or []) - 1 for p in listed if p.get("kind") == _ev.EXTENDED_PATH]
+    if extended:
+        facts.append(("Extended", f"{len(extended)} listed, shortest {min(extended)} steps"))
+    found = pkg.get("paths_found") or 0
+    if found:
+        more = found - len(listed)
+        facts.append(("Paths", _ev.paths_count(found, bool(pkg.get("paths_found_complete")))
+                      + " found" + (f", {more} more not shown" if more > 0 else "")))
+    coverage = pkg.get("coverage") or {}
+    facts.append(("Checked", "direct annotations and two-step relations, completely"
+                  if (coverage.get("complete_depth") or 0) >= 2 else
+                  "direct annotations only: the two-step relations could not be read"))
+    depth = coverage.get("search_depth") or 0
+    if depth > 2:
+        limits = _ev.limit_words(coverage)
+        facts.append(("Longer paths", f"search limited, up to {depth} steps: {limits}" if limits
+                      else f"up to {depth} steps, no limit reached"))
+    return facts
+
+
+def _md_path(path: Mapping[str, Any], names: Mapping[str, str]) -> str:
+    """A listed path in the report: its kind, then each step named, the
+    relation between two steps drawn the way its edge points."""
+    nodes = list(path.get("nodes") or [])
+    relations = list(path.get("relations") or [])
+    directions = list(path.get("directions") or [])
+    text = _md_term(nodes[0], names) if nodes else ""
+    for i, node in enumerate(nodes[1:]):
+        rel = _md_text(_ev.relation_words(relations[i])) if i < len(relations) else ""
+        back = i < len(directions) and directions[i] == "reverse"
+        text += (f" ←{rel}— " if back else f" —{rel}→ ") + _md_term(node, names)
+    kind = _ev.PATH_KIND_WORDS.get(path.get("kind"), "")
+    return f"{kind}: {text}" if kind else text
+
+
 def _format_evidence_detail(candidate: Dict, names: Optional[Mapping[str, str]] = None) -> str:
     """Format a candidate's evidence package in Markdown (the exported report;
-    the page draws it as escaped HTML, `evidence_html`): its label, the
-    server's summary, then the shortest path and the direct paths (each step
-    name first, its id after: `_md_term`), with no retired pipeline's mode
-    name (R-3)."""
+    the page draws it as escaped HTML, `evidence_html`). A package of the
+    current rule: its state and words, the server's summary, its facts
+    (`_evidence_facts`) and every path it lists with each step's relation and
+    direction (BACKLOG 118). A record of the earlier rule: its label, with
+    `evidence_words.LEGACY_NOTE`, the summary, the shortest path and the
+    direct paths (each step name first, its id after: `_md_term`), with no
+    retired pipeline's mode name (R-3)."""
     pkg = candidate.get("evidence_package")
     if not pkg:
-        return "*No evidence package available. Run with `include_explanations=true`.*"
+        return (f"### {_evidence_md(candidate)}\n\n*Explanations were off for this run, so no "
+                "evidence package was asked for (`include_explanations=true` asks for it).*")
 
-    mode = pkg.get("mode") or "unknown"
-    summary = pkg.get("summary") or ""
-    label = pkg.get("evidence_label") or "—"
-
-    parts = [
-        "### " + " ".join(part for part in (_evidence_shape(label), label) if part),
-        "",
-        f"> {summary}",
-        "",
-    ]
-
-    if mode == "direct_path":
-        paths = sorted((p for p in pkg.get("direct_paths") or [] if isinstance(p, list)), key=len)
-        parts.append(f"- **Shortest path**: {_hops(pkg.get('min_path_length'))}")
-        parts.append(f"- **Direct paths**: {len(paths)}")
-        parts.append("")
-        for i, path in enumerate(paths[:5], 1):
-            parts.append(f"{i}. " + " → ".join(_md_term(n, names or {}) for n in path))
+    if _ev.is_described(pkg):
+        parts = [f"### {_evidence_md(candidate, short=False)}", "",
+                 f"> {_md_text(pkg.get('summary') or '')}", ""]
+        parts += [f"- **{key}**: {_md_text(value)}" for key, value in _evidence_facts(pkg)]
+        listed = [p for p in pkg.get("paths") or [] if isinstance(p, Mapping)]
+        if listed:
+            parts.append("")
+            parts += [f"{i}. {_md_path(path, names or {})}" for i, path in enumerate(listed, 1)]
+    else:
+        mode = pkg.get("mode") or "unknown"
+        summary = pkg.get("summary") or ""
+        label = pkg.get("evidence_label") or "—"
+        parts = [
+            "### " + " ".join(part for part in (_evidence_shape(label), label) if part),
+            "",
+            f"> {summary}",
+            "",
+        ]
+        if label in _ev.LEGACY_LABELS:
+            parts += [f"*{_ev.LEGACY_NOTE}*", ""]
+        if mode == "direct_path":
+            paths = sorted((p for p in pkg.get("direct_paths") or [] if isinstance(p, list)),
+                           key=len)
+            parts.append(f"- **Shortest path**: {_hops(pkg.get('min_path_length'))}")
+            parts.append(f"- **Direct paths**: {len(paths)}")
+            parts.append("")
+            for i, path in enumerate(paths[:5], 1):
+                parts.append(f"{i}. " + " → ".join(_md_term(n, names or {}) for n in path))
 
     # Supporting genes
     genes = candidate.get("supporting_genes", [])
@@ -1384,7 +1500,8 @@ def _build_results_csv(result: Dict[str, Any]) -> str:
             "phenotypes": _csv_text("; ".join(map(str, c.get("phenotypes") or []))),
             **whole,
             "score": _fmt_num(c.get("score")),
-            "evidence_label": _csv_text(c.get("evidence_label") or ""),
+            "evidence_label": _csv_text(c.get("evidence_label") or (
+                "" if pkg else NOT_REQUESTED_WORDS)),
             "evidence_mode": _csv_text((pkg or {}).get("mode") or ""),
             "evidence_summary": _csv_text(((pkg or {}).get("summary") or "")
                                           .replace("\n", " ").strip()),
@@ -1663,6 +1780,14 @@ TOPIC_HELP = {
         "- Only the exact term counts, never ancestors, descendants or gene links.\n"
         "- A 0 does not mean no clinical overlap.\n"
         "- Matching phenotypes, in the candidate's details, names each.",
+    ),
+    "dx-evidence": (
+        "Evidence",
+        "What the graph links this disease to among the phenotypes used: words, not a grade.\n\n"
+        "- Direct annotation: a phenotype used is annotated to this disease\n"
+        "- Via gene, via hierarchy: two steps away, never counted as a match\n"
+        "- Extended relation: only longer paths, its shortest length said\n"
+        "- Search limited: nothing found yet, the longer search was cut short",
     ),
     "dx-candidate": (
         "Candidate details",
@@ -2049,8 +2174,7 @@ def candidates_table_html(candidates: List[Mapping[str, Any]], selected: Any,
         cells = (f'<td class="shep-num">{_e(rank)}</td><td class="shep-dx-dis">'
                  f'<span class="shep-dx-clamp" title="{name}">{name}</span></td>'
                  f'<td class="shep-num">{_num(_score(c, kind))}</td>{matched}')
-        label = c.get("evidence_label") or "—"
-        cells += f'<td class="shep-dx-evcell">{_evidence_mark(label)}</td>'
+        cells += f'<td class="shep-dx-evcell">{evidence_cell_html(c)}</td>'
         # A plain table's selected row is `aria-current` (the skill's §8).
         rows.append(f'<tr data-key="{_e(rank)}" tabindex="0"'
                     f'{selected_class if on else ""}>{cells}</tr>')
@@ -2058,10 +2182,12 @@ def candidates_table_html(candidates: List[Mapping[str, Any]], selected: Any,
             f'<th scope="col" class="shep-num">Score{help_button("dx-score", "Score")}</th>'
             f'<th scope="col" class="shep-num">Phenotypes'
             f'{help_button("dx-phenotypes", "Phenotypes")}</th>'
-            '<th scope="col">Evidence</th>')
+            f'<th scope="col">Evidence{help_button("dx-evidence", "Evidence")}</th>')
+    legacy = (f'<p class="shep-note shep-dx-legacy">{_e(_ev.LEGACY_NOTE)}</p>'
+              if _has_legacy_label(candidates) else "")
     return ('<div class="shep-tbl-wrap shep-dx-tbl-wrap"><table class="shep-tbl shep-dx-tbl" '
             f'aria-label="Ranked candidates"><thead><tr>{head}</tr></thead><tbody>'
-            f'{"".join(rows)}</tbody></table></div>')
+            f'{"".join(rows)}</tbody></table></div>{legacy}')
 
 
 def _not_recorded() -> str:
@@ -2188,7 +2314,21 @@ def _candidate(result: Optional[Mapping[str, Any]], rank: Any) -> Optional[Mappi
     return next((c for c in result.get("candidates") or [] if c.get("rank") == rank), None)
 
 
+def _listed_paths(candidate: Mapping[str, Any]) -> list[Mapping[str, Any]]:
+    """The paths a package of the current rule lists, each with its steps'
+    relations and directions and its kind; [] for any other."""
+    pkg = candidate.get("evidence_package")
+    if not _ev.is_described(pkg):
+        return []
+    return [p for p in pkg.get("paths") or []
+            if isinstance(p, Mapping) and isinstance(p.get("nodes"), list)]
+
+
 def _paths(candidate: Mapping[str, Any]) -> List[List[str]]:
+    """The candidate's paths as node lists: every path a package of the
+    current rule lists, else a record's `direct_paths`."""
+    if _ev.is_described(candidate.get("evidence_package")):
+        return [list(p["nodes"]) for p in _listed_paths(candidate)]
     pkg = candidate.get("evidence_package") or {}
     return [p for p in pkg.get("direct_paths") or [] if isinstance(p, list)]
 
@@ -2235,30 +2375,53 @@ def _hops(value: Any) -> str:
 
 def evidence_html(candidate: Mapping[str, Any], explanations: bool = True) -> str:
     """The candidate's evidence package as an explanation (the skill's §4,
-    R-3): the answer first (its label, with its mark), then its facts as
-    one summary list, each said once (NEW-diagnosis-2: the shortest path's
-    length is its row's), with no retired pipeline's mode name; the server's
-    narrative folded under "Written summary ›". Evidence found by no path
-    has no facts to list: its narrative is the answer's sentence."""
+    R-3): the answer first (its words, with its mark), then its facts as
+    one summary list, each said once, with no retired pipeline's mode name;
+    the server's narrative folded under "Written summary ›". A package of the
+    current rule (BACKLOG 118) answers with its state and counts, and its facts
+    are `_evidence_facts`' (the search limited marked ▲ where it was); a
+    record of the earlier rule answers with its label and the note that it
+    grouped rows by the shortest path's length (`evidence_words.LEGACY_NOTE`),
+    then the shortest path and the direct paths (NEW-diagnosis-2). Evidence
+    found by no path has no paths to count: its narrative is the answer's
+    sentence."""
     pkg = candidate.get("evidence_package")
     if not pkg:
         why = ("Explanations were off for this run (Options), so no evidence package was asked "
                "for." if not explanations else "No evidence package was returned for this "
                "candidate.")
-        return f'<p class="shep-muted">{_e(why)}</p>'
-    label = candidate.get("evidence_label") or pkg.get("evidence_label") or "—"
-    parts = [f'<p class="shep-dx-ev-label">{_evidence_mark(label, strong=True)}</p>']
-    summary = pkg.get("summary")
+        lead = (f'<p class="shep-dx-ev-label">{evidence_cell_html(candidate, strong=True)}</p>'
+                if not explanations else "")
+        return f'{lead}<p class="shep-muted">{_e(why)}</p>'
     genes = candidate.get("supporting_genes") or []
     rows: List[Tuple[str, str]] = []
-    if pkg.get("mode") == "direct_path":
-        n = len(pkg.get("direct_paths") or [])
-        rows += [("Shortest path", _e(_hops(pkg.get("min_path_length")))),
-                 ("Direct paths", f'{n}{_SEP}<button type="button" class="shep-dx-link" '
-                  'data-key="seg:paths">listed under Paths ›</button>')]
-    elif summary:
-        parts.append(f'<p class="shep-dx-ev-why">{_e(summary)}</p>')
-        summary = None
+    summary = pkg.get("summary")
+    if _ev.is_described(pkg):
+        parts = [f'<p class="shep-dx-ev-label">'
+                 f'{evidence_cell_html(candidate, strong=True, short=False)}</p>']
+        for key, value in _evidence_facts(pkg):
+            if key == "Paths":
+                value_html = (f'{_e(value)}{_SEP}<button type="button" class="shep-dx-link" '
+                              'data-key="seg:paths">listed under Paths ›</button>')
+            elif key == "Longer paths" and value.startswith("search limited"):
+                value_html = _status_mark("warn", "Search limited") + _e(
+                    value[len("search limited"):])
+            else:
+                value_html = _e(value)
+            rows.append((key, value_html))
+    else:
+        label = candidate.get("evidence_label") or pkg.get("evidence_label") or "—"
+        parts = [f'<p class="shep-dx-ev-label">{_evidence_mark(label, strong=True)}</p>']
+        if label in _ev.LEGACY_LABELS:
+            parts.append(f'<p class="shep-note shep-dx-legacy">{_e(_ev.LEGACY_NOTE)}</p>')
+        if pkg.get("mode") == "direct_path":
+            n = len(pkg.get("direct_paths") or [])
+            rows += [("Shortest path", _e(_hops(pkg.get("min_path_length")))),
+                     ("Direct paths", f'{n}{_SEP}<button type="button" class="shep-dx-link" '
+                      'data-key="seg:paths">listed under Paths ›</button>')]
+        elif summary:
+            parts.append(f'<p class="shep-dx-ev-why">{_e(summary)}</p>')
+            summary = None
     if genes:
         rows.append(("Supporting genes", '<span class="shep-dx-genes">' + "".join(
             f'<span class="shep-dx-gene shep-mono">{_e(g)}</span>' for g in genes) + "</span>"))
@@ -2309,7 +2472,10 @@ def explanation_html(candidate: Mapping[str, Any], result: Optional[Mapping[str,
             f'<span class="shep-dx-gene shep-mono">{_e(g)}</span>' for g in genes) + "</span>"))
     paths = _paths(candidate)
     if paths:
-        rows.append(("Direct paths", f'{len(paths)}{_SEP}<button type="button" class="shep-dx-link" '
+        # A package of the current rule lists paths of every kind; a record's
+        # "direct paths" were its Mode A paths.
+        key = "Paths" if _ev.is_described(candidate.get("evidence_package")) else "Direct paths"
+        rows.append((key, f'{len(paths)}{_SEP}<button type="button" class="shep-dx-link" '
                      'data-key="seg:paths">listed under Paths ›</button>'))
     return (_summary_list(rows, classes="shep-dx-ev")
             + f'<details class="shep-more shep-dx-written"><summary>{_e(EXPLANATION_FOLD)}'
@@ -2355,24 +2521,60 @@ def _path_html(path: List[str], names: Mapping[str, str]) -> str:
             + "</li>")
 
 
+def _listed_path_html(path: Mapping[str, Any], names: Mapping[str, str]) -> str:
+    """One listed path (BACKLOG 118): its kind first, then its steps' chips,
+    each relation between two steps in words with an arrow the way its edge
+    points ("← has phenotype" walks a gene's edge back to the gene)."""
+    nodes = list(path.get("nodes") or [])
+    relations = list(path.get("relations") or [])
+    directions = list(path.get("directions") or [])
+    parts = [f'<span class="shep-dx-step">{term_html(nodes[0], names)}</span>'] if nodes else []
+    for i, node in enumerate(nodes[1:]):
+        words = _ev.relation_words(relations[i]) if i < len(relations) else ""
+        back = i < len(directions) and directions[i] == "reverse"
+        rel = (f'<span aria-hidden="true">←</span> {_e(words)}' if back else
+               f'{_e(words)} <span aria-hidden="true">→</span>')
+        said = f"{words}, read back" if back else words
+        parts.append(f'<span class="shep-dx-rel" aria-label="{_e(said)}">{rel}</span>')
+        parts.append(f'<span class="shep-dx-step">{term_html(node, names)}</span>')
+    kind = _ev.PATH_KIND_WORDS.get(path.get("kind"), "")
+    lead = f'<span class="shep-dx-path-kind">{_e(kind)}</span> ' if kind else ""
+    return f'<li class="shep-dx-path">{lead}{" ".join(parts)}</li>'
+
+
 def paths_html(candidate: Mapping[str, Any],
                result: Optional[Mapping[str, Any]] = None) -> str:
-    """The candidate's direct paths, **shortest first**: the `PATHS_SHOWN`
-    shortest as chips of named steps (each name first, its id muted), the rest
-    under "More paths (n) ›" (R-3). The order among paths of one length is
-    the server's."""
-    paths = sorted(_paths(candidate), key=len)
-    if not paths:
-        return '<p class="shep-muted">No path is listed for this candidate.</p>'
+    """The candidate's paths: a package of the current rule's in its order
+    (direct annotations first, then the relations via a gene or the hierarchy,
+    then longer ones), each with its kind and each step's relation and
+    direction, the first `PATHS_SHOWN` shown and the rest under "More paths
+    (n) ›", then how many were found when not all are listed (BACKLOG 118).
+    A record's direct paths, **shortest first**, as chips of named steps
+    (each name first, its id muted), the rest the same way (R-3); the order
+    among paths of one length is the server's."""
     names = _names(result)
-    shown = "".join(_path_html(path, names) for path in paths[:PATHS_SHOWN])
-    html_ = f'<ol class="shep-dx-paths">{shown}</ol>'
-    rest = paths[PATHS_SHOWN:]
+    listed = _listed_paths(candidate)
+    if listed:
+        items = [_listed_path_html(path, names) for path in listed]
+    else:
+        items = [_path_html(path, names) for path in sorted(_paths(candidate), key=len)]
+    if not items:
+        if not candidate.get("evidence_package"):
+            return (f'<p class="shep-muted">{_e(NOT_REQUESTED_WORDS)}: explanations were off '
+                    "for this run (Options), so no path was asked for.</p>")
+        return '<p class="shep-muted">No path is listed for this candidate.</p>'
+    html_ = f'<ol class="shep-dx-paths">{"".join(items[:PATHS_SHOWN])}</ol>'
+    rest = items[PATHS_SHOWN:]
     if rest:
-        more = "".join(_path_html(path, names) for path in rest)
         html_ += (f'<details class="shep-more shep-dx-paths-more"><summary>More paths '
                   f'({len(rest)}) ›</summary><ol class="shep-dx-paths" start="{PATHS_SHOWN + 1}">'
-                  f'{more}</ol></details>')
+                  f'{"".join(rest)}</ol></details>')
+    pkg = candidate.get("evidence_package") or {}
+    found = pkg.get("paths_found") or 0
+    if listed and (found > len(listed) or not pkg.get("paths_found_complete")):
+        count = _ev.paths_count(found, bool(pkg.get("paths_found_complete")))
+        html_ += (f'<p class="shep-note">Found: {_e(count)} path{"s" if found != 1 else ""}; '
+                  f'{len(listed)} listed here.</p>')
     return html_
 
 
@@ -4629,6 +4831,8 @@ PAGE_CSS = f"""
 {_TAB} .shep-dx-list, {_TAB} .shep-dx-paths {{ margin: 0 0 8px; padding-left: 22px; }}
 {_TAB} .shep-dx-paths li {{ margin: 0 0 6px; overflow-wrap: anywhere; }}
 {_TAB} .shep-dx-arrow {{ color: var(--shep-muted); }}
+{_TAB} .shep-dx-rel {{ color: var(--shep-muted); font-size: var(--shep-key-size); white-space: nowrap; }}
+{_TAB} .shep-dx-path-kind {{ font-weight: 600; }}
 {_TAB} #shep-dx-details-ft {{ border-top: 1px solid var(--shep-border); }}
 {_TAB} .shep-dx-det-ft {{ display: flex; align-items: center; gap: 4px; padding: 10px 16px; font-size: var(--shep-key-size); color: var(--shep-text-2); }}
 {_TAB} #shep-dx-explanation {{ font-size: var(--shep-body-size); }}

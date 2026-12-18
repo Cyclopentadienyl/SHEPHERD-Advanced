@@ -601,8 +601,6 @@ class DiagnosisPipeline:
             kg=self.kg,
             path_reasoner=self.path_reasoner,
             config=EvidencePanelConfig(
-                strong_path_max_hops=2,
-                weak_path_max_hops=self.config.max_path_length,
                 max_paths_listed=self.config.max_paths_per_candidate,
             ),
         )
@@ -1626,7 +1624,7 @@ class DiagnosisPipeline:
                     score_label=label,
                 ),
                 "evidence_package": package.to_dict(),
-                "evidence_label": package.evidence_label.value,
+                "evidence_label": package.evidence_label,
             }
             explained.append(replace(candidate, **changes))
 

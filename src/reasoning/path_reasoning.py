@@ -41,6 +41,7 @@ from typing import Any, Callable, Dict, List, Optional, Set, Tuple, TYPE_CHECKIN
 
 import numpy as np
 
+from src.core.evidence_words import PATH_KINDS
 from src.core.types import (
     EdgeType,
     EvidenceSource,
@@ -103,9 +104,9 @@ class ReasoningPath:
 FORWARD, REVERSE = "forward", "reverse"
 #: A path's kind (`path_kind`), in the order a candidate's paths are listed:
 #: a direct annotation, a two-step relation via a gene or via the ontology
-#: hierarchy, and any other relation.
-EXACT, VIA_GENE, VIA_HIERARCHY, EXTENDED = "exact", "gene", "hierarchy", "extended"
-PATH_KINDS = (EXACT, VIA_GENE, VIA_HIERARCHY, EXTENDED)
+#: hierarchy, and any other relation (`evidence_words.PATH_KINDS`, the words
+#: every output says them with).
+EXACT, VIA_GENE, VIA_HIERARCHY, EXTENDED = PATH_KINDS
 _GENE_TO_DISEASE = (EdgeType.GENE_ASSOCIATED_WITH_DISEASE, EdgeType.GENE_CAUSES_DISEASE)
 
 

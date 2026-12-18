@@ -171,32 +171,36 @@ class TestEvidencePanel:
     #: are among them whatever the 1-epoch model's order.
     ALL_ROWS = 100
 
-    def test_mode_a_strong_path_for_close_disease(self, disease_pipeline):
-        """A disease reachable in 2 hops should get STRONG_PATH label."""
-        from src.reasoning import ConfidenceLabel, EvidenceMode
+    def test_each_row_is_described_by_what_was_found(self, disease_pipeline):
+        """BACKLOG 118, D2a: a row's evidence is described, never graded. A
+        disease the demo graph annotates with a phenotype used reads "Direct
+        annotation x/y"; one reached only through a gene "Via gene, direct
+        0/y"; no row reads the shortest-distance grouping of the earlier rule."""
+        from src.core import evidence_words as words
+        from src.reasoning import EvidenceMode
 
         patient = PatientPhenotypes(patient_id="mode_a_test", phenotypes=self.PHENOTYPES)
         result = disease_pipeline.run(patient, top_k=self.ALL_ROWS, include_explanations=True)
 
-        # The top candidate should have an evidence package of a known mode
         top = result.candidates[0]
         assert top.evidence_package is not None
         assert top.evidence_package["mode"] in (
             EvidenceMode.DIRECT_PATH.value, EvidenceMode.INSUFFICIENT.value,
         )
-
-        # At least one candidate should be Mode A with STRONG label (a disease
-        # one gene away from a phenotype of the patient)
-        strong_found = any(
-            c.evidence_package
-            and c.evidence_package["mode"] == EvidenceMode.DIRECT_PATH.value
-            and c.evidence_label == ConfidenceLabel.STRONG_PATH.value
-            for c in result.candidates
-        )
-        assert strong_found, (
-            f"Expected at least one STRONG_PATH candidate. Got labels: "
-            f"{[c.evidence_label for c in result.candidates]}"
-        )
+        by_status = {}
+        for c in result.candidates:
+            pkg = c.evidence_package
+            assert pkg["evidence_rule"] == words.EVIDENCE_RULE
+            assert c.evidence_label == pkg["evidence_label"]
+            assert c.evidence_label not in words.LEGACY_LABELS
+            assert (pkg["exact_matches"], pkg["inputs_used"]) == (
+                len(c.matching_phenotypes), 2)
+            by_status.setdefault(pkg["status"], []).append(c.evidence_label)
+        assert all(label.startswith("Direct annotation ") and label.endswith("/2")
+                   for label in by_status[words.DIRECT])
+        assert set(by_status[words.INDIRECT]) <= {"Via gene, direct 0/2",
+                                                   "Via hierarchy, direct 0/2",
+                                                   "Via gene and hierarchy, direct 0/2"}
 
     def test_evidence_has_min_path_length(self, disease_pipeline):
         """Mode A evidence should report the minimum path length."""
@@ -224,12 +228,8 @@ class TestEvidencePanel:
                 "evidence_package missing when include_explanations=True"
             )
             assert c.evidence_label is not None
-            # The evidence label should be one of the known values
-            assert c.evidence_label in (
-                "Strong path support",
-                "Weak path support",
-                "Insufficient evidence",
-            )
+            # The evidence label is the package's, never the earlier rule's.
+            assert c.evidence_label == c.evidence_package["evidence_label"]
 
     def test_evidence_skipped_when_explanations_disabled(self, disease_pipeline):
         """include_explanations=False should NOT populate evidence_package."""
@@ -292,32 +292,22 @@ class TestEvidencePanel:
         import inspect
 
         import src.reasoning as reasoning
-        from src.reasoning import ConfidenceLabel, EvidenceMode, EvidencePanel
+        from src.reasoning import EvidenceMode, EvidencePanel
 
         assert {mode.name for mode in EvidenceMode} == {"DIRECT_PATH", "INSUFFICIENT"}
-        assert {label.name for label in ConfidenceLabel} == {
-            "STRONG_PATH", "WEAK_PATH", "INSUFFICIENT"}
+        # BACKLOG 118, D2a: the shortest-distance label went with its rule.
+        assert not hasattr(reasoning, "ConfidenceLabel")
         assert not hasattr(reasoning, "AnalogyMatch")
         assert not {"node_embeddings", "node_id_to_idx"} & set(
             inspect.signature(EvidencePanel.build_evidence).parameters)
 
     def test_evidence_panel_direct_unit_test(self, medium_kg):
         """Direct unit test of EvidencePanel without going through pipeline."""
+        from src.core import evidence_words as words
         from src.core.types import DataSource, DiseaseTaskCandidate, NodeID
-        from src.reasoning import (
-            ConfidenceLabel,
-            EvidenceMode,
-            EvidencePanel,
-            EvidencePanelConfig,
-        )
+        from src.reasoning import EvidenceMode, EvidencePanel, EvidencePanelConfig
 
-        panel = EvidencePanel(
-            kg=medium_kg,
-            config=EvidencePanelConfig(
-                strong_path_max_hops=2,
-                weak_path_max_hops=4,
-            ),
-        )
+        panel = EvidencePanel(kg=medium_kg, config=EvidencePanelConfig())
 
         # Disease1 is reachable from HP:0000001 via GeneA (2 hops)
         candidate = DiseaseTaskCandidate(
@@ -338,19 +328,19 @@ class TestEvidencePanel:
         assert package.mode in (
             EvidenceMode.DIRECT_PATH, EvidenceMode.INSUFFICIENT,
         )
-        if package.mode == EvidenceMode.DIRECT_PATH:
-            assert package.evidence_label in (
-                ConfidenceLabel.STRONG_PATH, ConfidenceLabel.WEAK_PATH,
-            )
-            assert package.min_path_length is not None
-            assert len(package.direct_paths) > 0
+        assert package.mode == EvidenceMode.DIRECT_PATH
+        assert (package.status, package.evidence_label) == (
+            words.INDIRECT, "Via gene, direct 0/1")
+        assert package.min_path_length == 2
+        assert len(package.direct_paths) > 0
 
     def test_evidence_panel_insufficient_when_no_paths_no_embeddings(
         self, medium_kg
     ):
         """When no path reaches the disease → INSUFFICIENT."""
+        from src.core import evidence_words as words
         from src.core.types import DataSource, DiseaseTaskCandidate, Node, NodeID, NodeType
-        from src.reasoning import ConfidenceLabel, EvidenceMode, EvidencePanel
+        from src.reasoning import EvidenceMode, EvidencePanel
 
         # Build a candidate for a disease the patient phenotype CANNOT
         # reach by adding an isolated disease to the KG.
@@ -379,4 +369,9 @@ class TestEvidencePanel:
         package = panel.build_evidence(candidate=candidate, patient_input=patient)
 
         assert package.mode == EvidenceMode.INSUFFICIENT
-        assert package.evidence_label == ConfidenceLabel.INSUFFICIENT
+        # Searched whole (the medium graph never reaches the budget): nothing
+        # within the checked scope, never "insufficient" unqualified.
+        assert (package.status, package.evidence_label) == (
+            words.NONE_IN_SCOPE, "Nothing found within the checked scope")
+        assert "within the checked scope" in package.summary
+        assert "two-step relations via a gene or the hierarchy" in package.summary

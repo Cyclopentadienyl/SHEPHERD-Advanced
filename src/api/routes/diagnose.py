@@ -330,11 +330,20 @@ class _ServedCandidate(_Candidate):
     reasoning_paths: Optional[List[List[str]]] = Field(
         None, description="Reasoning paths through KG")
     evidence_package: Optional[Dict[str, Any]] = Field(
-        None, description="Step C evidence: mode (direct_path/insufficient), "
-        "evidence_label, paths")
+        None, description="Step C evidence, null when explanations were not requested: "
+        "its rule (evidence_rule) and state (status), its words (evidence_label, summary), "
+        "the exact matches of the phenotypes used (exact_matches of inputs_used), the kinds "
+        "of path found (support) and notes, the paths listed with each step's relation and "
+        "direction (paths; direct_paths, the first five as node lists), how many were found "
+        "(paths_found, a lower bound unless paths_found_complete) and how far the check "
+        "went (coverage)")
     evidence_label: Optional[str] = Field(
-        None, description="Grades the evidence, not a confidence in the diagnosis: "
-        "Strong path support / Weak path support / Insufficient evidence")
+        None, description="Describes the evidence, never a strength or a confidence in the "
+        "diagnosis: 'Direct annotation x/y', 'Via gene, direct 0/y', 'Extended relation, "
+        "shortest n steps', 'Search limited, nothing found yet', 'Nothing found within the "
+        "checked scope' or 'Could not be fully checked, direct x/y'; null when explanations "
+        "were not requested. A record of the earlier rule reads 'Strong path support', 'Weak "
+        "path support' or 'Insufficient evidence': a grouping by the shortest path's length")
 
 
 class DiseaseTaskCandidate(_ServedCandidate):
@@ -497,7 +506,7 @@ class DiagnoseResponse(RootModel[Annotated[
                     "disease_id": "mondo:MONDO:0011073",
                     "disease_name": "Dravet syndrome",
                     "score": -0.42,
-                    "evidence_label": "Strong path support",
+                    "evidence_label": "Direct annotation 1/2",
                     "explanation": "Direct KG path: Seizure → SCN1A → Dravet syndrome",
                 }
             ],

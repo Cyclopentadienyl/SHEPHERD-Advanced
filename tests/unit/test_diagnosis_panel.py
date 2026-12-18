@@ -5025,15 +5025,19 @@ def test_evidence_is_an_answer_then_facts_with_the_narrative_folded():
     result = _paths_result()
     html = dp.evidence_html(result["candidates"][0])
     assert "Mode" not in html and "<blockquote" not in html
-    assert _visible(html) == ("● Strong path support Shortest path 1 hop Direct paths 5 · "
-                              "listed under Paths › Supporting genes SCN1A CDKL5")
+    # A record of the earlier rule (BACKLOG 118): its label read by that rule,
+    # with what it was, a shortest-distance grouping and not a confidence.
+    assert _visible(html) == ("● Strong path support " + dp._ev.LEGACY_NOTE + " Shortest path "
+                              "1 hop Direct paths 5 · listed under Paths › Supporting genes "
+                              "SCN1A CDKL5")
     assert re.findall(r'<dt class="shep-k">([^<]+)</dt>', html) == [
         "Shortest path", "Direct paths", "Supporting genes"]
     assert ('<details class="shep-more shep-dx-ev-more"><summary>Written summary ›</summary>'
             '<p>Direct knowledge-graph evidence found (shortest path = 1 hop).</p></details>') in html
     assert _visible(html).count("1 hop") == 1
     none = dp.evidence_html(result["candidates"][1])
-    assert _visible(none) == "○ Insufficient evidence No usable evidence"
+    assert _visible(none) == ("○ Insufficient evidence " + dp._ev.LEGACY_NOTE
+                              + " No usable evidence")
     assert "validated via independent clinical judgment" not in none
     md = dp._format_evidence_detail(result["candidates"][0], result["_names"])
     assert "Mode A" not in md and "- **Shortest path**: 1 hop" in md
@@ -5558,3 +5562,201 @@ def test_the_folded_card_keeps_its_runs_words_whole(monkeypatch, tmp_path):
     facts = [s["extra"] for s in seen]
     assert any(f["folded"] for f in facts), facts            # the condition: the card folds
     assert all(f["hidden"] is not None and f["hidden"] <= 1 for f in facts), facts
+
+
+# ----------------------------------------- BACKLOG 118: the evidence described, never graded
+def _described_result(explanations=True):
+    """A disease result as the API sends it, its rows' evidence built by the
+    pipeline's own code (`tests/unit/test_reasoning.stub_ranked_pipeline`, the
+    ranking fixed) over a small graph, so every word the page and the exports
+    draw comes from a real evidence package of the current rule: P1 and its
+    narrower term P2 used; D1 annotated with P2 (direct 1/2, and the hierarchy
+    step P1 ← P2 listed apart), D2 linked to P2 through gene G1 (via gene), D3
+    annotated with P3, a narrower term of P1 (via hierarchy), D6 three steps
+    away (extended), D4 unconnected (nothing in the checked scope)."""
+    from src.api.routes.diagnose import _candidate_body
+    from src.core.types import PatientPhenotypes
+    from tests.unit import test_reasoning as t
+
+    edges = [("P2", t.IS_A, "P1"), ("P2", t.POD, "D1"), ("G1", t.GHP, "P2"),
+             ("G1", t.GAWD, "D2"), ("P3", t.IS_A, "P1"), ("P3", t.POD, "D3"),
+             ("P4", t.IS_A, "P2"), ("G2", t.GHP, "P4"), ("G2", t.GAWD, "D6"),
+             ("P5", t.POD, "D4")]
+    targets = [t._token_id(d) for d in ("D1", "D2", "D3", "D6", "D4")]
+    used = [t._token_id(p).local_id for p in ("P1", "P2")]
+    run = t.stub_ranked_pipeline(t._token_graph(edges), targets).run(
+        PatientPhenotypes(patient_id="pt_118", phenotypes=used), top_k=5,
+        include_explanations=explanations)
+    result = _sample_result()
+    result.update(phenotype_input={"received": 2, "unknown": [], "repeats_removed": 0,
+                                   "used": used}, _query_phenotypes=used,
+                  _explanations=explanations,
+                  candidates=[_candidate_body(c, explanations, True) for c in run.candidates])
+    return result
+
+
+def test_the_table_says_each_rows_evidence_in_words_with_its_counts_beside_it():
+    """D2a: the Evidence column read a shortest-distance grouping ("Strong
+    path support" for a gene two steps away as for a direct annotation). Each
+    row now says what was found, its counts left to the Phenotypes column
+    beside it, with a mark that grades nothing: ○ for a relation found or not,
+    ▲ only where an absence is not proven. Its ⓘ says what the words mean."""
+    from src.webui.components.renderers import status_mark
+
+    result = _described_result()
+    body = dp.results_body_html(result, 1)
+    cells = re.findall(r'<td class="shep-dx-evcell">(.*?)</td>', body)
+    assert cells == [status_mark("neutral", words) for words in (
+        "Direct annotation", "Via gene", "Via hierarchy", "Extended relation",
+        "Nothing found within the checked scope")]
+    assert re.findall(r'<td class="shep-num" title="[^"]+">([^<]+)</td>', body)[:2] == [
+        "1\u2009/\u20092", "0\u2009/\u20092"]
+    assert 'data-help="dx-evidence"' in body and "dx-evidence" in dp.TOPIC_HELP
+    assert dp._ev.LEGACY_NOTE not in body
+    old = dp.results_body_html(_sample_result(), 1)
+    assert status_mark("ok", "Strong path support") in old
+    assert dp._e(dp._ev.LEGACY_NOTE) in old
+
+
+def test_the_evidence_view_answers_with_the_words_then_the_facts_checked():
+    """D2a: the answer is the row's words with its counts (Direct annotation
+    1/2: the indirect step listed apart, never added), then the facts: what
+    was checked completely, how far the longer search went, how many paths
+    were found; the summary folded."""
+    result = _described_result()
+    first = dp.evidence_html(result["candidates"][0])
+    assert _visible(first).startswith("○ Direct annotation 1/2 Direct annotation 1 of 2 "
+                                      "phenotypes used Indirect 1 via the hierarchy, never "
+                                      "counted as matches Paths ")
+    assert re.findall(r'<dt class="shep-k">([^<]+)</dt>', first) == [
+        "Direct annotation", "Indirect", "Paths", "Checked", "Longer paths"]
+    assert "direct annotations and two-step relations, completely" in first
+    assert "up to 4 steps, no limit reached" in first
+    assert '<summary>Written summary ›</summary>' in first
+    gene = _visible(dp.evidence_html(result["candidates"][1]))
+    assert gene.startswith("○ Via gene, direct 0/2 Direct annotation 0 of 2 phenotypes used "
+                           "Indirect 1 via a gene")
+    assert "Supporting genes G1" in gene
+    nothing = _visible(dp.evidence_html(result["candidates"][4]))
+    assert nothing.startswith("○ Nothing found within the checked scope Direct annotation 0 "
+                              "of 2 phenotypes used Checked direct annotations and two-step "
+                              "relations, completely Longer paths up to 4 steps, no limit "
+                              "reached")
+
+
+def test_a_search_cut_short_is_marked_where_it_is_said():
+    """The note "search limited" is never hidden behind a path found: the
+    Longer paths row carries the ▲ mark and the limit it reached."""
+    from src.webui.components.renderers import status_mark
+
+    result = _described_result()
+    pkg = result["candidates"][0]["evidence_package"]
+    pkg["coverage"]["limits"] = ["paths_per_input"]
+    pkg["notes"] = ["search_limited"]
+    html = dp.evidence_html(result["candidates"][0])
+    assert status_mark("warn", "Search limited") + dp._e(
+        ", up to 4 steps: the limit of 100 paths per phenotype was reached") in html
+
+
+def test_paths_say_each_steps_relation_the_way_its_edge_points():
+    """D1 and D2a: a path read node to node said "→" between every step,
+    a gene's phenotype edge walked back included. Each listed path leads with
+    its kind, and each step says its relation, "←" where the step walks its
+    edge back."""
+    result = _described_result()
+    gene = dp.paths_html(result["candidates"][1], result)
+    assert _visible(gene) == (
+        "Via a gene HP:0000002 ← has phenotype GENE0000001 associated with → MONDO:0000002 "
+        "Extended relation HP:0000001 ← is a HP:0000002 ← has phenotype GENE0000001 "
+        "associated with → MONDO:0000002 Found: at least 2 paths; 2 listed here.")
+    assert 'aria-label="has phenotype, read back"' in gene
+    first = _visible(dp.paths_html(result["candidates"][0], result))
+    assert first.startswith("Direct annotation HP:0000002 phenotype of → MONDO:0000001 "
+                            "Via the hierarchy HP:0000001 ← is a HP:0000002 phenotype of → "
+                            "MONDO:0000001")
+
+
+def test_seven_exact_annotations_show_three_and_the_rest_one_click_away():
+    """C4: seven direct annotations: the view shows three and "More paths (4)",
+    every one of the seven listed, the package's five-path list kept."""
+    from src.api.routes.diagnose import _candidate_body
+    from src.core.types import PatientPhenotypes
+    from tests.unit import test_reasoning as t
+
+    used, edges, *_ = t.EVIDENCE_GRAPHS["C4"]
+    run = t.stub_ranked_pipeline(t._token_graph(edges), [t._token_id("D1")]).run(
+        PatientPhenotypes(patient_id="c4", phenotypes=[t._token_id(p).local_id for p in used]),
+        top_k=1)
+    candidate = _candidate_body(run.candidates[0], True, True)
+    html = dp.paths_html(candidate, {})
+    assert html.split("<details")[0].count('<li class="shep-dx-path">') == 3
+    assert "More paths (4) ›</summary>" in html and html.count('<li class="shep-dx-path">') == 7
+    assert len(candidate["evidence_package"]["direct_paths"]) == 5
+    assert dp.segment_choices(candidate)[-1] == ("Paths 7", "paths")
+    assert candidate["evidence_label"] == "Direct annotation 7/7"
+
+
+def test_explanations_off_reads_not_requested_never_no_evidence():
+    """C6: with explanations off, the table drew "—" and Paths "No path is
+    listed for this candidate", which read as no evidence. Each says the
+    evidence was not asked for; the matches are still carried."""
+    from src.webui.components.renderers import status_mark
+
+    result = _described_result(explanations=False)
+    assert [c["matching_phenotypes"] for c in result["candidates"]][:2] == [["HP:0000002"], []]
+    body = dp.results_body_html(result, 1)
+    assert re.findall(r'<td class="shep-dx-evcell">(.*?)</td>', body) == [
+        status_mark("neutral", "Not requested")] * 5
+    first = result["candidates"][0]
+    evidence = _visible(dp.evidence_html(first, explanations=False))
+    assert evidence == ("○ Not requested Explanations were off for this run (Options), so no "
+                        "evidence package was asked for.")
+    paths = _visible(dp.paths_html(first, result))
+    assert paths == ("Not requested: explanations were off for this run (Options), so no path "
+                     "was asked for.")
+    for text in (body, evidence, paths):
+        assert "No path is listed" not in text and "—" not in _visible(text)
+
+
+def test_the_report_carries_the_words_the_facts_and_each_steps_relation():
+    """D2a in the report: the table's Evidence cell is the row's mark and
+    words; each candidate's evidence its words, summary, facts and listed
+    paths with each step's relation; a record of the earlier rule is read by
+    it, with the note that it was a shortest-distance grouping."""
+    result = _described_result()
+    md = dp._build_results_report_md(result)
+    table = md.split("## Ranked candidates")[1]
+    assert "| 1 | **D1** | -0.100 | 1 / 2 | ○ Direct annotation |" in table
+    assert "| 4 | **D6** | -0.400 | 0 / 2 | ○ Extended relation |" in table
+    assert dp._ev.LEGACY_NOTE not in md
+    detail = dp._format_evidence_detail(result["candidates"][1], {})
+    assert detail.startswith("### ○ Via gene, direct 0/2\n\n> None of the 2 phenotypes used is "
+                             "annotated directly to this disease; they are related to it via "
+                             "a gene.")
+    assert "- **Direct annotation**: 0 of 2 phenotypes used" in detail
+    assert ("1. Via a gene: HP:0000002 ←has phenotype— GENE0000001 —associated with→ "
+            "MONDO:0000002") in detail
+    old = dp._build_results_report_md(_sample_result())
+    assert old.count(dp._ev.LEGACY_NOTE) == 3  # under the table, and each row's evidence
+    off = dp._format_evidence_detail(_described_result(explanations=False)["candidates"][0])
+    assert off.startswith("### ○ Not requested\n\n")
+
+
+def test_the_described_evidence_is_escaped_wherever_it_is_drawn():
+    """Every word of a package of the current rule comes from the server and
+    is drawn escaped: its label, summary, a relation and a node id."""
+    evil = "<img src=x onerror=alert(1)>"
+    result = _described_result()
+    first = result["candidates"][0]
+    pkg = first["evidence_package"]
+    first["evidence_label"] = pkg["evidence_label"] = evil
+    pkg["summary"] = evil
+    pkg["paths"][0]["relations"] = [evil]
+    pkg["paths"][0]["nodes"][0] = evil
+    pages = (dp.evidence_html(first, explanations=True), dp.paths_html(first, result),
+             dp.results_body_html(result, 1))
+    for html in pages:
+        assert "<img" not in html
+    # The report escapes Markdown's way: a backslash before each angle bracket.
+    md = dp._format_evidence_detail(first, {})
+    assert "\\<img" in md and not re.search(r"(?<!\\)<img", md)

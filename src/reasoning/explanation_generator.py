@@ -45,7 +45,8 @@ from src.core.types import (
     PatientPhenotypes,
     candidate_score,
 )
-from src.reasoning.path_reasoning import ReasoningPath
+from src.core.evidence_words import PATH_KIND_WORDS, PATH_KINDS
+from src.reasoning.path_reasoning import ReasoningPath, path_kind
 
 if TYPE_CHECKING:
     from src.kg.graph import KnowledgeGraph
@@ -127,6 +128,8 @@ class ExplanationGenerator:
     # Matching phenotypes listed by name in the explanation; the candidate's
     # `matching_phenotypes` carries all of them.
     MATCHING_PHENOTYPES_LISTED = 10
+    #: Paths listed of each kind; the evidence package lists them all.
+    PATHS_LISTED_PER_KIND = 3
 
     def __init__(
         self,
@@ -206,34 +209,23 @@ class ExplanationGenerator:
                 sections.append(f"- {gene_name} ({evidence_count} evidence paths)")
             sections.append("")
 
-        # Evidence summary
+        # Evidence paths, by kind (BACKLOG 118, D2a): a direct annotation is
+        # never listed with a relation through a gene or the hierarchy, and
+        # each kind says how many of its paths it left out.
         if paths:
             sections.append("### Evidence Paths")
-
-            # Direct evidence
-            direct_paths = [p for p in paths if self._is_direct_path(p)]
-            if direct_paths:
-                sections.append("**Direct Evidence:**")
-                for path in direct_paths[:3]:
+            for kind in PATH_KINDS:
+                of_kind = [p for p in paths if path_kind(p) == kind and (
+                    self.include_ortholog_evidence or not self._is_ortholog_path(p))]
+                if not of_kind:
+                    continue
+                sections.append(f"**{PATH_KIND_WORDS[kind]}:**")
+                for path in of_kind[: self.PATHS_LISTED_PER_KIND]:
                     sections.append(f"- {self._format_path(path, kg)}")
+                unlisted = len(of_kind) - self.PATHS_LISTED_PER_KIND
+                if unlisted > 0:
+                    sections.append(f"- …and {unlisted} more")
                 sections.append("")
-
-            # Pathway evidence
-            pathway_paths = [p for p in paths if self._is_pathway_path(p)]
-            if pathway_paths:
-                sections.append("**Pathway-Mediated Evidence:**")
-                for path in pathway_paths[:3]:
-                    sections.append(f"- {self._format_path(path, kg)}")
-                sections.append("")
-
-            # Ortholog evidence (P1 feature)
-            if self.include_ortholog_evidence:
-                ortholog_paths = [p for p in paths if self._is_ortholog_path(p)]
-                if ortholog_paths:
-                    sections.append("**Cross-Species Evidence (Ortholog):**")
-                    for path in ortholog_paths[:3]:
-                        sections.append(f"- {self._format_path(path, kg)}")
-                    sections.append("")
 
         # No disclaimer of its own (NEW-diagnosis-1): the explanation is one
         # candidate's, shown beside its result, and the result's surfaces say
@@ -297,31 +289,6 @@ class ExplanationGenerator:
         )
 
         return sorted_genes
-
-    def _is_direct_path(self, path: ReasoningPath) -> bool:
-        """Check if path is direct (no pathway or ortholog)."""
-        edge_values = {e.value for e in path.edges}
-
-        ortholog_edges = {
-            EdgeType.ORTHOLOG_OF.value,
-            EdgeType.HUMAN_MOUSE_ORTHOLOG.value,
-            EdgeType.HUMAN_ZEBRAFISH_ORTHOLOG.value,
-        }
-        pathway_edges = {
-            EdgeType.GENE_IN_PATHWAY.value,
-            EdgeType.PATHWAY_INVOLVES_GENE.value,
-        }
-
-        return not (edge_values & ortholog_edges) and not (edge_values & pathway_edges)
-
-    def _is_pathway_path(self, path: ReasoningPath) -> bool:
-        """Check if path involves pathways."""
-        edge_values = {e.value for e in path.edges}
-        pathway_edges = {
-            EdgeType.GENE_IN_PATHWAY.value,
-            EdgeType.PATHWAY_INVOLVES_GENE.value,
-        }
-        return bool(edge_values & pathway_edges)
 
     def _is_ortholog_path(self, path: ReasoningPath) -> bool:
         """Check if path involves orthologs (P1 feature)."""

@@ -1809,3 +1809,40 @@ def test_the_diagnosis_csv_and_the_export_share_one_set_of_cell_rules():
     assert dp._csv_text is csv_cells.text_cell
     assert dp._is_sha256 is csv_cells.is_sha256
     assert not hasattr(dp, "_CSV_FORMULA_START")
+
+
+def test_the_diagnosis_csv_describes_the_evidence_in_the_pinned_columns():
+    """BACKLOG 118, D2a: a result of the current rule fills the same columns,
+    in the pinned order (the pin above keeps every record of the earlier rule
+    byte for byte): `evidence_label` its words with their counts,
+    `evidence_summary` what was found and checked, `min_path_length` the
+    shortest path and `num_direct_paths` the package's five-path list as
+    before. A row with explanations off says "Not requested", never empty or
+    an evidence of none; its counts stay empty."""
+    pytest.importorskip("gradio")
+    from src.webui.components import diagnosis_panel as dp
+    from tests.unit import test_diagnosis_panel as t
+
+    pinned = json.loads((Path(__file__).resolve().parents[1] / "fixtures"
+                         / "diagnosis_csv_pin.json").read_text(encoding="utf-8"))
+    header = pinned["disease_synthetic"].split("\r\n")[0]
+    result = t._described_result()
+    text = dp._build_results_csv(result)
+    assert text.split("\r\n")[0] == header
+    rows = list(csv.DictReader(io.StringIO(text)))
+    assert [r["evidence_label"] for r in rows] == [
+        "Direct annotation 1/2", "Via gene, direct 0/2", "Via hierarchy, direct 0/2",
+        "Extended relation, shortest 3 steps", "Nothing found within the checked scope"]
+    assert [r["min_path_length"] for r in rows] == ["1", "2", "2", "3", ""]
+    assert [r["num_direct_paths"] for r in rows] == ["2", "2", "2", "2", "0"]
+    assert [r["matching_phenotypes"] for r in rows] == ["HP:0000002", "", "", "", ""]
+    for row, candidate in zip(rows, result["candidates"], strict=True):
+        assert row["evidence_summary"] == candidate["evidence_package"]["summary"]
+    assert rows[4]["evidence_summary"].startswith(
+        "No relation to this disease was found within the checked scope. Checked completely: "
+        "direct annotations and two-step relations via a gene or the hierarchy.")
+    off = list(csv.DictReader(io.StringIO(dp._build_results_csv(
+        t._described_result(explanations=False)))))
+    assert {r["evidence_label"] for r in off} == {"Not requested"}
+    assert {r["num_direct_paths"] + r["min_path_length"] + r["evidence_summary"] for r in off} == {""}
+    assert off[0]["matching_phenotypes"] == "HP:0000002"

@@ -3,6 +3,8 @@ Unit Tests for Reasoning Module
 ================================
 Tests for PathReasoner and related components
 """
+import re
+
 import pytest
 from typing import List
 
@@ -481,6 +483,12 @@ EVIDENCE_GRAPHS = {
            [], [(["P1", "P3", "G1", "D1"], [(IS_A, "reverse"), (GHP, "reverse"),
                                             (GAWD, "forward")])], "extended"),
 }
+#: The handoff's three graphs specified for the product only (C2: C1 with the
+#: longer search's budget used up; C6: explanations off; C7: a contrary source
+#: record kept outside the graph), as (used, edges).
+SPEC_GRAPHS = {"C2": (["P1"], [("P1", POD, "D2"), ("P2", POD, "D1")]),
+               "C6": (["P1"], [("P1", POD, "D1")]),
+               "C7": (["P1"], [("P1", POD, "D1")])}
 #: The graphs whose required paths fit the five paths a candidate lists in
 #: `reasoning_paths` and its evidence package's `direct_paths`; C4's seven are
 #: read from the complete list (`test_seven_exact_matches_show_five_and_say_two_more`).
@@ -542,7 +550,8 @@ def stub_ranked_pipeline(kg, targets, *, shortcut=True, search=None, **config):
         used = list(dict.fromkeys(t for t in patient_input.phenotypes
                                   if kg.has_node(NodeID(source=DataSource.HPO, local_id=t))))
         candidates = [DiseaseTaskCandidate(rank=i, disease_id=target,
-                                           disease_name=str(target), score=-0.1 * i)
+                                           disease_name=kg.get_node(target).name,
+                                           score=-0.1 * i)
                       for i, target in enumerate(targets, start=1)]
         return ServedRanking(outcome="ranked", warnings=[],
                              patient_input=PatientPhenotypes(patient_id=patient_input.patient_id,
@@ -559,7 +568,7 @@ def stub_ranked_pipeline(kg, targets, *, shortcut=True, search=None, **config):
 def _explained(name, reverse=False, shortcut=True, explanations=True, phenotypes=None,
                search=None):
     """Graph `name`'s target as the pipeline returns it."""
-    used, edges, *_ = EVIDENCE_GRAPHS[name]
+    used, edges, *_ = EVIDENCE_GRAPHS[name] if name in EVIDENCE_GRAPHS else SPEC_GRAPHS[name]
     kg = _token_graph(edges[::-1] if reverse else edges)
     pipeline = stub_ranked_pipeline(kg, [_token_id("D1")], shortcut=shortcut, search=search)
     terms = [_token_id(t).local_id for t in (phenotypes or used)]
@@ -737,3 +746,119 @@ def test_the_written_explanation_draws_each_step_the_way_its_edge_points():
     explanation = _explained("B1").explanation
     assert ("P1 <--[gene has phenotype]-- G1 --[gene associated with disease]--> D1"
             in explanation)
+
+
+# =============================================================================
+# The words that describe it (BACKLOG 118, D2a)
+# =============================================================================
+#: Each small graph's state and words (`src/core/evidence_words.py`): what was
+#: found and how much was checked, never a strength. At 768e217f (and at D1)
+#: every one of them read a shortest-distance label instead ("Strong path
+#: support" for two steps or fewer, "Weak path support" for C8's three,
+#: "Insufficient evidence" for C1).
+_DESCRIBED = {
+    "A100": ("direct", "Direct annotation 1/1"), "A101": ("direct", "Direct annotation 1/1"),
+    "A2": ("direct", "Direct annotation 2/2"), "B1": ("indirect", "Via gene, direct 0/1"),
+    "B2": ("indirect", "Via hierarchy, direct 0/1"), "B3": ("indirect", "Via gene, direct 0/1"),
+    "B4": ("indirect", "Via gene, direct 0/1"), "B5": ("indirect", "Via hierarchy, direct 0/1"),
+    "C1": ("none_in_scope", "Nothing found within the checked scope"),
+    "C3": ("direct", "Direct annotation 2/2"), "C4": ("direct", "Direct annotation 7/7"),
+    "C5": ("direct", "Direct annotation 1/1"),
+    "C8": ("extended", "Extended relation, shortest 3 steps"),
+}
+#: Words no description holds: no grade, no strength, no confidence (D2b's).
+_GRADE = re.compile(r"\b(strong|weak|high|medium|low|confiden\w*|probab\w*)\b", re.I)
+
+
+@pytest.mark.parametrize("name", list(_DESCRIBED))
+def test_each_graph_reads_what_was_found_never_a_grade(name):
+    candidate = _explained(name)
+    package = candidate.evidence_package
+    status, label = _DESCRIBED[name]
+    assert (package.get("status"), candidate.evidence_label) == (status, label)
+    assert package["evidence_label"] == label and package["evidence_rule"] == (
+        "evidence-description/v1")
+    # The explanation's score line says what the score is not (`SCORE_MEANING`).
+    from src.reasoning import SCORE_MEANING
+
+    for text in (label, package["summary"], candidate.explanation.replace(SCORE_MEANING, "")):
+        assert not _GRADE.search(text), text
+
+
+@pytest.mark.parametrize("name", ["A101", "B2", "B4", "C3", "C8"])
+def test_a_larger_search_budget_changes_no_description(name):
+    """R08: raising the search budget never turns the first short path into a
+    stronger word; the description is the kind of relation, the budget only
+    whether the search was cut short."""
+    small = _explained(name, search={"max_paths_per_source": 1})
+    large = _explained(name, search={"max_paths_per_source": 10_000})
+    assert small.evidence_label == large.evidence_label == _DESCRIBED[name][1]
+    assert "search_limited" in small.evidence_package["notes"]
+    assert "search_limited" not in large.evidence_package["notes"]
+
+
+def test_indirect_relations_are_listed_apart_and_never_counted():
+    """C3: a parent and its child term, both annotated: two direct matches of
+    two, the hierarchy paths between them listed after them and never added
+    to x, and no word that makes two related terms two independent sources."""
+    candidate = _explained("C3")
+    package = candidate.evidence_package
+    assert (package["exact_matches"], package["inputs_used"]) == (2, 2)
+    assert package["support"] == ["exact", "hierarchy"]
+    assert package["summary"].startswith(
+        "2 of the 2 phenotypes used are annotated directly to this disease. Indirect "
+        "relations are listed apart and not counted.")
+    explanation = candidate.explanation
+    assert "**Direct annotation:**" in explanation and "**Via the hierarchy:**" in explanation
+    assert "Direct Evidence" not in explanation
+    assert explanation.index("**Direct annotation:**") < explanation.index(
+        "**Via the hierarchy:**")
+
+
+def test_a_cut_search_a_failed_read_no_match_and_explanations_off_read_apart(monkeypatch):
+    """R08: nothing found in a search cut short, a graph that could not be
+    read, nothing found in a search run whole, and no evidence asked for are
+    four states, each with its own words; none reads "insufficient"."""
+    limited = _explained("C2", search={"max_paths_per_source": 1})
+    whole = _explained("C1")
+    off = _explained("C6", explanations=False)
+    used, edges, *_ = EVIDENCE_GRAPHS["A2"]
+    kg = _token_graph(edges)
+    real = kg.get_neighbors
+
+    def failing(node_id, edge_types=None, direction="both"):
+        if edge_types and EdgeType.IS_A in edge_types:
+            raise OSError("/srv/secret/kg.json: read failed")
+        return real(node_id, edge_types, direction)
+
+    monkeypatch.setattr(kg, "get_neighbors", failing)
+    unread = stub_ranked_pipeline(kg, [_token_id("D1")]).run(PatientPhenotypes(
+        patient_id="f", phenotypes=[_token_id(t).local_id for t in used]), top_k=1).candidates[0]
+    states = {
+        "limited": (limited.evidence_package["status"], limited.evidence_label),
+        "unread": (unread.evidence_package["status"], unread.evidence_label),
+        "whole": (whole.evidence_package["status"], whole.evidence_label),
+        "off": (off.evidence_package, off.evidence_label),
+    }
+    assert states == {
+        "limited": ("limited", "Search limited, nothing found yet"),
+        "unread": ("incomplete", "Could not be fully checked, direct 2/2"),
+        "whole": ("none_in_scope", "Nothing found within the checked scope"),
+        "off": (None, None),
+    }
+    assert "the limit of 1 paths per phenotype was reached" in limited.evidence_package["summary"]
+    assert "two-step relations could not be read" in unread.evidence_package["summary"]
+    assert "read failed" not in unread.evidence_package["summary"]
+    assert off.matching_phenotypes == [_token_id("P1").local_id]
+    assert whole.matching_phenotypes == []
+
+
+def test_a_contrary_source_record_outside_the_graph_invents_no_conflict():
+    """C7: a source's NOT record kept outside the graph (no edge of this
+    build carries a qualifier) leaves the graph's annotation as it is: direct
+    1/1, with no conflict note, since nothing the graph holds says one."""
+    candidate = _explained("C7")
+    package = candidate.evidence_package
+    assert candidate.evidence_label == "Direct annotation 1/1"
+    assert not {"conflict", "conflict_to_review"} & set(package["notes"])
+    assert "conflict" not in repr(package).lower()

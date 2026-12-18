@@ -485,8 +485,11 @@ class _ServedEvidence:
     # Step C evidence: `EvidencePackage.to_dict()` (src/reasoning/evidence_panel.py),
     # stored as a dict to avoid an import cycle with the reasoning module.
     evidence_package: Optional[Dict[str, Any]] = None
-    #: Grades the evidence for the candidate ("Strong path support", …), never
-    #: a confidence in the diagnosis: the field `confidence_label` was, and went.
+    #: Describes the evidence for the candidate ("Direct annotation 2/3", "Via
+    #: gene, direct 0/2", …: `src/core/evidence_words.py`, BACKLOG 118), never a
+    #: strength or a confidence in the diagnosis: the field `confidence_label`
+    #: was, and went, and so did the shortest-distance grouping ("Strong path
+    #: support", …) a record of the earlier rule still holds.
     evidence_label: Optional[str] = None
     explanation: Optional[str] = None
 

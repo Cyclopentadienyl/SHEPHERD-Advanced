@@ -24,9 +24,14 @@
 #     When no path was found, the package says so: no evidence is
 #     assembled from anything else.
 #
-# An evidence label is attached to every evidence package so clinicians can
-# see at a glance how strong the evidence for a candidate is. It grades the
-# evidence, never a confidence in the diagnosis (`evidence_label`, Spec 1 §2.1).
+# **The evidence is described, never graded** (BACKLOG 118, D2a): the
+# package's `status` and `evidence_label` say what kind of relation was found
+# and how much was checked, in the words of `src/core/evidence_words.py`
+# ("Direct annotation 2/3", "Via gene, direct 0/2", "Search limited, nothing
+# found yet"), never a strength or a confidence in the diagnosis
+# (`evidence_label`, Spec 1 §2.1). The earlier rule, a grouping by the
+# shortest path's length ("Strong path support", ...), is gone; its records
+# are read by it (`evidence_words.LEGACY_LABELS`).
 #
 # Dependencies:
 #   - Internal: src.core.types, src.kg, src.reasoning.path_reasoning,
@@ -40,11 +45,9 @@ from dataclasses import dataclass, field
 from enum import Enum
 from typing import Any, Dict, List, Optional, TYPE_CHECKING
 
+from src.core import evidence_words as words
 from src.core.types import (
     Candidate,
-    EdgeType,
-    NodeID,
-    NodeType,
     PatientPhenotypes,
 )
 from src.reasoning.candidate_evidence import (
@@ -63,27 +66,12 @@ logger = logging.getLogger(__name__)
 
 
 # ==============================================================================
-# Evidence types and confidence labels
+# Evidence types and states
 # ==============================================================================
 class EvidenceMode(str, Enum):
     """How the evidence was generated."""
     DIRECT_PATH = "direct_path"
     INSUFFICIENT = "insufficient"
-
-
-class ConfidenceLabel(str, Enum):
-    """
-    Plain-language label for clinicians, derived from evidence quality: the
-    candidate's `evidence_label` (the class keeps its older name).
-
-    Triage hierarchy:
-        STRONG_PATH    → direct path of length ≤2 hops
-        WEAK_PATH      → direct path of length 3-4 hops
-        INSUFFICIENT   → no usable evidence found
-    """
-    STRONG_PATH = "Strong path support"
-    WEAK_PATH = "Weak path support"
-    INSUFFICIENT = "Insufficient evidence"
 
 
 @dataclass
@@ -92,18 +80,27 @@ class EvidencePackage:
     Full evidence bundle attached to a single candidate, projected from its
     `CandidateEvidence` (the one assembly, `candidate_evidence.py`).
 
-    `direct_paths` are the first five of the candidate's paths in the stable
-    order (the shape every reader of version 3 knows: node lists), `paths`
-    the paths it lists with each step's relation and direction and the
-    path's kind (every exact annotation, and others up to
+    `status` is the row's state (`evidence_words.EVIDENCE_STATUSES`) and
+    `evidence_label` its words, with the exact matches `exact_matches` of
+    `inputs_used` phenotypes used; `support` the kinds of path found, `notes`
+    what the reader is told beside the state (`SEARCH_LIMITED`,
+    `MORE_NOT_SHOWN`). `direct_paths` are the first five of the candidate's
+    paths in the stable order (the shape every reader of version 3 knows:
+    node lists), `paths` the paths it lists with each step's relation and
+    direction and the path's kind (every exact annotation, and others up to
     `max_paths_listed`), `paths_found` how many were found (a lower bound
     unless `paths_found_complete`), and `coverage` how deep every allowed
     relation was checked, how far the longer search looked and which limit
     it reached.
     """
     mode: EvidenceMode
-    evidence_label: ConfidenceLabel
-    summary: str  # one-line plain-language description for the UI
+    status: str
+    evidence_label: str
+    summary: str
+    exact_matches: int = 0
+    inputs_used: int = 0
+    support: List[str] = field(default_factory=list)
+    notes: List[str] = field(default_factory=list)
 
     # Mode A payload
     direct_paths: List[ReasoningPath] = field(default_factory=list)
@@ -115,9 +112,15 @@ class EvidencePackage:
 
     def to_dict(self) -> Dict[str, Any]:
         return {
+            "evidence_rule": words.EVIDENCE_RULE,
+            "status": self.status,
             "mode": self.mode.value,
-            "evidence_label": self.evidence_label.value,
+            "evidence_label": self.evidence_label,
             "summary": self.summary,
+            "exact_matches": self.exact_matches,
+            "inputs_used": self.inputs_used,
+            "support": list(self.support),
+            "notes": list(self.notes),
             "min_path_length": self.min_path_length,
             "direct_paths": [
                 [str(n) for n in p.nodes] for p in self.direct_paths[:5]
@@ -136,15 +139,56 @@ class EvidencePackage:
 class EvidencePanelConfig:
     """Configuration for EvidencePanel."""
 
-    # Mode A: direct path thresholds
-    strong_path_max_hops: int = 2  # ≤2 hops → STRONG_PATH
-    weak_path_max_hops: int = 4    # 3-4 hops → WEAK_PATH
-
-    # Cross-cutting
     max_direct_paths_displayed: int = 5
     #: The paths a package lists besides its exact annotations, all of which
     #: it lists (the pipeline's `max_paths_per_candidate`).
     max_paths_listed: int = 10
+
+
+def _status(evidence: CandidateEvidence) -> str:
+    """The row's state, decided in the design's order."""
+    kinds = evidence.kinds
+    if evidence.failed:
+        return words.INCOMPLETE
+    if evidence.matching:
+        return words.DIRECT
+    if words.GENE_PATH in kinds or words.HIERARCHY_PATH in kinds:
+        return words.INDIRECT
+    if evidence.paths:
+        return words.EXTENDED
+    if evidence.limits:
+        return words.LIMITED
+    return words.NONE_IN_SCOPE
+
+
+def _are(count: int) -> str:
+    return "is" if count == 1 else "are"
+
+
+def _lead(status: str, evidence: CandidateEvidence) -> str:
+    """The summary's first sentence: what was found."""
+    x, y = len(evidence.matching), len(evidence.inputs)
+    if status == words.INCOMPLETE:
+        return (f"The graph's two-step relations could not be read, so this row was not "
+                f"fully checked; {x} of the {y} phenotypes used {_are(x)} annotated directly "
+                "to this disease.")
+    if status == words.DIRECT:
+        apart = [k for k in evidence.kinds if k != words.EXACT_PATH]
+        return (f"{x} of the {y} phenotypes used {_are(x)} annotated directly to this disease."
+                + (" Indirect relations are listed apart and not counted." if apart else ""))
+    if status == words.INDIRECT:
+        via = " and ".join(w for k, w in ((words.GENE_PATH, "a gene"),
+                                          (words.HIERARCHY_PATH, "the hierarchy"))
+                           if k in evidence.kinds)
+        return (f"None of the {y} phenotypes used is annotated directly to this disease; "
+                f"they are related to it via {via}.")
+    if status == words.EXTENDED:
+        return (f"None of the {y} phenotypes used is annotated directly to this disease or "
+                f"related to it via a gene or the hierarchy; the shortest relation found is "
+                f"{evidence.shortest} steps.")
+    if status == words.LIMITED:
+        return "No relation to this disease was found, but the search was cut short."
+    return "No relation to this disease was found within the checked scope."
 
 
 class EvidencePanel:
@@ -186,30 +230,17 @@ class EvidencePanel:
                 search.
 
         Returns:
-            EvidencePackage with mode + label + payload
+            EvidencePackage with its state, words and payload
         """
         if evidence is None:
             evidence = EvidenceFinder(self.kg, self.path_reasoner).gather(
                 [candidate.disease_id], patient_input.phenotypes)[str(candidate.disease_id)]
 
-        package = (self._build_mode_a(list(evidence.paths)) if evidence.paths else
-                   EvidencePackage(
-                       mode=EvidenceMode.INSUFFICIENT,
-                       evidence_label=ConfidenceLabel.INSUFFICIENT,
-                       summary=(
-                           "No knowledge-graph evidence could be assembled for this "
-                           "candidate. Consider this result with caution and validate "
-                           "via clinical judgment."
-                       ),
-                   ))
         # Every exact annotation, and the others up to the listing's size.
         others = [id(p) for p in evidence.paths if path_kind(p) != EXACT]
-        listed = set(others[: self.config.max_paths_listed])
-        package.paths = [p for p in evidence.paths
-                         if path_kind(p) == EXACT or id(p) in listed]
-        package.paths_found = len(evidence.paths)
-        package.paths_found_complete = evidence.paths_complete
-        package.coverage = {
+        listed_ids = set(others[: self.config.max_paths_listed])
+        listed = [p for p in evidence.paths if path_kind(p) == EXACT or id(p) in listed_ids]
+        coverage = {
             "complete_depth": evidence.complete_depth,
             "search_depth": evidence.search_depth,
             "limits": list(evidence.limits),
@@ -217,43 +248,36 @@ class EvidencePanel:
             "paths_per_input": self.path_reasoner.config.max_paths_per_source,
             "total_paths": self.path_reasoner.config.max_total_paths,
         }
-        return package
-
-    # ------------------------------------------------------------------
-    # Mode A: Direct path
-    # ------------------------------------------------------------------
-    def _build_mode_a(self, paths: List[ReasoningPath]) -> EvidencePackage:
-        """Construct a Mode A evidence package from the candidate's paths, in
-        their stable order (exact annotations first)."""
-        sorted_paths = list(paths)
-        min_len = min((p.length for p in paths), default=None)
-
-        if min_len is not None and min_len <= self.config.strong_path_max_hops:
-            label = ConfidenceLabel.STRONG_PATH
-            summary = (
-                f"Direct knowledge-graph evidence found "
-                f"(shortest path = {min_len} hop{'s' if min_len != 1 else ''})."
-            )
-        elif min_len is not None and min_len <= self.config.weak_path_max_hops:
-            label = ConfidenceLabel.WEAK_PATH
-            summary = (
-                f"Indirect knowledge-graph path exists but is somewhat distant "
-                f"(shortest path = {min_len} hops). Verify with clinical context."
-            )
-        else:
-            # Should not happen because the search is bounded by weak_max,
-            # but defend against caller-supplied paths.
-            label = ConfidenceLabel.WEAK_PATH
-            summary = (
-                f"Distant path support (≥{min_len} hops). Treat as weak signal."
-            )
-
+        status = _status(evidence)
+        notes = []
+        if evidence.limits and status != words.LIMITED:
+            notes.append(words.SEARCH_LIMITED)
+        if len(evidence.paths) > len(listed):
+            notes.append(words.MORE_NOT_SHOWN)
+        found = words.paths_count(len(evidence.paths), evidence.paths_complete)
+        summary = " ".join(part for part in (
+            _lead(status, evidence),
+            words.checked_sentence(coverage),
+            words.longer_sentence(coverage),
+            f"Paths found: {found}; {len(listed)} listed." if evidence.paths else "",
+        ) if part)
         return EvidencePackage(
-            mode=EvidenceMode.DIRECT_PATH,
-            evidence_label=label,
+            mode=EvidenceMode.DIRECT_PATH if evidence.paths else EvidenceMode.INSUFFICIENT,
+            status=status,
+            evidence_label=words.evidence_label(
+                status, matched=len(evidence.matching), used=len(evidence.inputs),
+                kinds=evidence.kinds, shortest=evidence.shortest),
             summary=summary,
-            direct_paths=sorted_paths[: self.config.max_direct_paths_displayed],
-            min_path_length=min_len,
+            exact_matches=len(evidence.matching),
+            inputs_used=len(evidence.inputs),
+            support=evidence.kinds,
+            notes=notes,
+            direct_paths=list(evidence.paths[: self.config.max_direct_paths_displayed]),
+            min_path_length=evidence.shortest,
+            paths=listed,
+            paths_found=len(evidence.paths),
+            paths_found_complete=evidence.paths_complete,
+            coverage=coverage,
         )
 
 
