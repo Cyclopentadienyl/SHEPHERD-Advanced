@@ -698,7 +698,11 @@ def test_a_child_the_system_refuses_before_its_process_says_its_cause_in_our_wor
 
 @pytest.mark.parametrize("cause, said", [
     ("too many open files", OPEN_FILES),
-    ("another OSError", NOT_STARTED),
+    # No process was tried: another cause says the lock was not checked (the probe of
+    # `db264a3a`, O2).
+    ("another OSError", "The server could not check the GPU lock, so training did not "
+                        "start. Ask the administrator to check the service log for the "
+                        "cause, then try again."),
 ], ids=["EMFILE", "another OSError"])
 @pytest.mark.parametrize("where", ["the first child", "a middle child"])
 def test_a_child_refused_at_the_gpu_locks_check_by_the_system_says_its_cause_in_our_words(

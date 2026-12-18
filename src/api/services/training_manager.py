@@ -481,7 +481,7 @@ JOB_TYPES: Dict[str, JobType] = {
 
 
 def start_failure_words(kind: JobType, exc: BaseException | None = None, *,
-                        open_files: bool = False) -> str:
+                        open_files: bool = False, lock_check: bool = False) -> str:
     """**Why a job of `kind` did not start when its process could not be
     started** (`_spawn_locked`: `Popen` raised; for a Fine-tune child also the
     system's refusal before it, of its run directory or its configuration file,
@@ -494,12 +494,17 @@ def start_failure_words(kind: JobType, exc: BaseException | None = None, *,
     name a path, a limit or an argument (the WebUI skill's §9b); the caller
     writes that to the service log. Too many open files has its own words
     (`gpu_lock.TOO_MANY_OPEN_FILES`); any other cause, `exc` None included,
-    is said as the process not started, the log having the cause. The job is
-    named by its type's noun ("training", "the test run")."""
+    is said as the process not started, the log having the cause; at the GPU
+    lock's check (`lock_check`), where no process was tried, as the lock not
+    checked (the probe of `db264a3a`, O2). The job is named by its type's noun
+    ("training", "the test run")."""
     subject = re.sub(r"^An? ", "the ", kind.noun).lower()
     if open_files or (isinstance(exc, OSError) and exc.errno in TOO_MANY_OPEN_FILES):
         return (f"The server has too many open files, so {subject} did not start. Ask the "
                 "administrator to check the open-file limit, then try again.")
+    if lock_check:
+        return (f"The server could not check the GPU lock, so {subject} did not start. Ask "
+                "the administrator to check the service log for the cause, then try again.")
     return (f"The server could not start the process for {subject}. Ask the administrator "
             "to check the service log for the cause, then try again.")
 
@@ -1760,7 +1765,8 @@ class TrainingManager:
             # The system refused the lock's check (with no descriptor free, the first step
             # of a start that fails): a start the server could not make, said by the cause's
             # class as at its process; `lock_state` logged the exception (R2 fix round 2, N1).
-            return start_failure_words(wanted, open_files=lock["refused_by_system"] == OPEN_FILES)
+            return start_failure_words(wanted, open_files=lock["refused_by_system"] == OPEN_FILES,
+                                       lock_check=True)
         if lock["problem"]:
             return f"The GPU lock cannot be used: {lock['problem']} Nothing was started."
         if lock["held_by"]:

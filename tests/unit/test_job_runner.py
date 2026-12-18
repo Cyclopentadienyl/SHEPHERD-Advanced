@@ -355,11 +355,12 @@ def test_a_lock_the_system_refuses_to_check_refuses_every_start_in_our_words(
                    "the test run": manager.start_test(inputs)}
         status = manager.get_status()
     for subject, reply in replies.items():
+        # No process was tried: another cause says the lock was not checked (O2).
         said = (f"The server has too many open files, so {subject} did not start. Ask the "
                 "administrator to check the open-file limit, then try again."
                 if errno_name == "EMFILE" else
-                f"The server could not start the process for {subject}. Ask the administrator "
-                "to check the service log for the cause, then try again.")
+                f"The server could not check the GPU lock, so {subject} did not start. Ask "
+                "the administrator to check the service log for the cause, then try again.")
         assert (reply["success"], reply["error"]) == (False, said)
     assert calls.calls == [] and status["status"] == "idle" and manager.run_dir is None
     shown = json.dumps({"replies": replies, "status": status}, default=str)
