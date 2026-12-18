@@ -40,6 +40,11 @@
 # five-path lists, the paths the page shows before "More paths") is cut by
 # one rule (`evidence_words.listed`), which keeps the first path of each kind
 # found, so a cut never hides a kind the row's words name.
+#
+# **A list without relations lists each node sequence once** (fix round 2):
+# the five-path lists are node lists, so paths that differ only by a relation
+# are one entry there (`listed_by_nodes`), while the package's paths keep them
+# apart; and the written explanation's genes are counted over every path found.
 # ==============================================================================
 """
 from __future__ import annotations
@@ -155,6 +160,18 @@ class CandidateEvidence:
         """The paths a list of `room` shows, by the one rule for every list
         cut to a size (`evidence_words.listed`)."""
         return words.listed(self.paths, room, path_kind, every_exact=every_exact)
+
+    def listed_by_nodes(self, room: int) -> list[ReasoningPath]:
+        """The paths a list of `room` node sequences shows (the API's
+        `reasoning_paths`, the package's `direct_paths`: nodes without
+        relations). Two paths that differ only by a step's relation (a gene
+        associated with the disease and causing it) are one sequence there,
+        so each sequence is listed once, by its first path in the stable
+        order, and the list is cut by the one rule (fix round 2, N2)."""
+        firsts: dict[tuple[str, ...], ReasoningPath] = {}
+        for path in self.paths:
+            firsts.setdefault(tuple(str(n) for n in path.nodes), path)
+        return words.listed(list(firsts.values()), room, path_kind)
 
     @property
     def paths_complete(self) -> bool:

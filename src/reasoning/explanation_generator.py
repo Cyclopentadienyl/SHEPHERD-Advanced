@@ -130,6 +130,8 @@ class ExplanationGenerator:
     MATCHING_PHENOTYPES_LISTED = 10
     #: Paths listed of each kind; the evidence package lists them all.
     PATHS_LISTED_PER_KIND = 3
+    #: Genes listed by name; the candidate's `supporting_genes` names them all.
+    GENES_LISTED = 5
 
     def __init__(
         self,
@@ -155,6 +157,7 @@ class ExplanationGenerator:
         paths: Optional[List[ReasoningPath]] = None,
         score_label: Optional[str] = None,
         found_by_kind: Mapping[str, Mapping[str, Any]] | None = None,
+        every_path: Optional[Sequence[ReasoningPath]] = None,
     ) -> str:
         """
         Generate a human-readable explanation for a diagnosis candidate.
@@ -171,6 +174,9 @@ class ExplanationGenerator:
                 `paths_by_kind`: kind -> {"found", "complete"}), so each
                 kind's "…and n more" counts what was found, "at least" where
                 that count is not all of them; without it, `paths` are counted
+            every_path: Every path found for the candidate (the one result's,
+                `CandidateEvidence.paths`), over which the genes are counted;
+                without it, `paths`
 
         Returns:
             Human-readable explanation string
@@ -205,14 +211,24 @@ class ExplanationGenerator:
                 sections.append(f"- …and {unlisted} more")
             sections.append("")
 
-        # Key genes
+        # Key genes (fix round 2 of BACKLOG 118): each gene's paths counted
+        # over every path found, never over those listed, the genes with the
+        # most first; a count of a kind not counted whole says "at least", and
+        # a cut list says how many genes it leaves out.
         genes = self._find_connecting_genes(
-            phenotypes, candidate.disease_id, kg, paths
+            phenotypes, candidate.disease_id, kg,
+            every_path if every_path is not None else paths, found_by_kind,
         )
         if genes:
             sections.append("### Key Associated Genes")
-            for gene_name, evidence_count in genes[:5]:
-                sections.append(f"- {gene_name} ({evidence_count} evidence paths)")
+            for gene_name, evidence_count, whole in genes[: self.GENES_LISTED]:
+                noun = "evidence path" if evidence_count == 1 else "evidence paths"
+                sections.append(f"- {gene_name} ({'' if whole else 'at least '}"
+                                f"{evidence_count} {noun})")
+            unlisted = len(genes) - self.GENES_LISTED
+            if unlisted > 0:
+                whole = all(gene_whole for *_, gene_whole in genes)
+                sections.append(f"- …and {'' if whole else 'at least '}{unlisted} more")
             sections.append("")
 
         # Evidence paths, by kind (BACKLOG 118, D2a): a direct annotation is
@@ -269,36 +285,38 @@ class ExplanationGenerator:
         phenotypes: PatientPhenotypes,
         disease_id: NodeID,
         kg: "KnowledgeGraph",
-        paths: Optional[List[ReasoningPath]],
-    ) -> List[Tuple[str, int]]:
+        paths: Optional[Sequence[ReasoningPath]],
+        found_by_kind: Mapping[str, Mapping[str, Any]] | None = None,
+    ) -> List[Tuple[str, int, bool]]:
         """
-        Find genes that connect phenotypes to the disease.
+        Find genes that connect phenotypes to the disease: each gene on
+        `paths` with how many of them pass through it and whether that count
+        is whole, i.e. every such path is of a kind `found_by_kind` counts
+        whole (a longer path's count is a lower bound). Without
+        `found_by_kind`, `paths` are taken as they are.
 
         Returns:
-            List of (gene_name, evidence_count) sorted by evidence count
+            List of (gene_name, evidence_count, whole), the most paths first,
+            ties in the order of `paths`
         """
-        gene_counts: Dict[str, int] = {}
+        genes: Dict[str, List[Any]] = {}
 
-        if paths:
-            for path in paths:
-                if path.target != disease_id:
-                    continue
+        for path in paths or []:
+            if path.target != disease_id:
+                continue
+            count = (found_by_kind or {}).get(path_kind(path)) or {}
+            whole = not found_by_kind or bool(count.get("complete"))
+            # Find genes in path
+            for node_id in path.nodes:
+                node = kg.get_node(node_id)
+                if node and node.node_type == NodeType.GENE:
+                    gene = genes.setdefault(str(node_id), [node.name, 0, True])
+                    gene[1] += 1
+                    gene[2] = gene[2] and whole
 
-                # Find genes in path
-                for node_id in path.nodes:
-                    node = kg.get_node(node_id)
-                    if node and node.node_type == NodeType.GENE:
-                        gene_name = node.name
-                        gene_counts[gene_name] = gene_counts.get(gene_name, 0) + 1
-
-        # Sort by count
-        sorted_genes = sorted(
-            gene_counts.items(),
-            key=lambda x: x[1],
-            reverse=True,
-        )
-
-        return sorted_genes
+        # The most paths first; a stable sort keeps ties in the paths' order.
+        return sorted((tuple(gene) for gene in genes.values()),
+                      key=lambda gene: gene[1], reverse=True)
 
     def _is_ortholog_path(self, path: ReasoningPath) -> bool:
         """Check if path involves orthologs (P1 feature)."""

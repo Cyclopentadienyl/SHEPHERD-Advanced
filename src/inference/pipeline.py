@@ -1361,7 +1361,7 @@ class DiagnosisPipeline:
             replace(candidate,
                     matching_phenotypes=list(found.matching),
                     supporting_genes=self._extract_supporting_genes(list(found.paths)),
-                    reasoning_paths=[list(p.nodes) for p in found.listed(5)],
+                    reasoning_paths=[list(p.nodes) for p in found.listed_by_nodes(5)],
                     evidence_sources=self._determine_evidence_sources(list(found.paths)))
             for candidate in candidates
             for found in [evidence[str(candidate.disease_id)]]
@@ -1604,7 +1604,8 @@ class DiagnosisPipeline:
         Copies of the candidates with explanations and Step C evidence
         packages, both read from each candidate's evidence as found for the
         result (`EvidenceFinder.gather`): the written explanation from its
-        listed paths, the package from all of it.
+        listed paths, each kind's and each gene's count from every path found,
+        the package from all of it.
 
         The explanation names the candidate's score with the kind's label, so
         the text says what the number is (Spec 1 §2.1).
@@ -1622,6 +1623,7 @@ class DiagnosisPipeline:
                     kg=self.kg,
                     paths=package.paths,
                     found_by_kind=package.paths_by_kind,
+                    every_path=found.paths,
                     score_label=label,
                 ),
                 "evidence_package": package.to_dict(),

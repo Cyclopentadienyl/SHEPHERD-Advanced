@@ -947,3 +947,64 @@ def test_a_budget_of_one_is_said_in_the_singular():
     in_all = _explained("A2", search={"max_total_paths": 1}).evidence_package
     assert "the limit of 1 path per phenotype was reached" in per_input["summary"]
     assert "the limit of 1 path in all was reached" in in_all["summary"]
+
+
+# Fix round 2 (the adversarial probe of `5196450f`). G12 is the one gene of
+# twelve with two relations to D1 (associated with it and causing it), and
+# the last by id.
+GCD = "gene_causes_disease"
+_TWELVE_GENES = ([(f"G{i}", GHP, "P1") for i in range(1, 13)]
+                 + [(f"G{i}", GAWD, "D1") for i in range(1, 13)] + [("G12", GCD, "D1")])
+
+
+def _key_genes(candidate):
+    """The written explanation's "Key Associated Genes" lines."""
+    return candidate.explanation.split("### Key Associated Genes\n")[1].split("\n\n")[0] \
+        .splitlines()
+
+
+def test_the_written_explanations_genes_are_counted_over_every_path_found():
+    """N1: the written explanation counted each gene's paths among the ten
+    listed, so G12, the gene with the most relations, was not named, five
+    genes read "(1 evidence paths)" as if that were all, and nothing said
+    seven more were found. Each gene's paths are counted over every path
+    found, as the package counts its kinds; the genes with the most come
+    first; a longer path's count, never whole, says "at least"; a cut list
+    says how many genes it leaves out."""
+    candidate = _served(_TWELVE_GENES)
+    assert candidate.evidence_package["paths_by_kind"] == {"gene": {"found": 13, "complete": True}}
+    assert len(candidate.supporting_genes) == 12
+    assert _key_genes(candidate) == ["- G12 (2 evidence paths)"] + [
+        f"- G{i} (1 evidence path)" for i in range(1, 5)] + ["- …and 7 more"]
+    # C8: P1 ← P3 ← G1 → D1, three steps; such a count is a lower bound.
+    longer = _explained("C8")
+    assert longer.evidence_package["paths_by_kind"] == {"extended": {"found": 1,
+                                                                     "complete": False}}
+    assert _key_genes(longer) == ["- G1 (at least 1 evidence path)"]
+
+
+def test_paths_that_differ_only_by_a_relation_are_one_node_list():
+    """N2: G1 is associated with D1 and causes it, two paths the package
+    keeps apart by their relations. The node lists (the API's
+    `reasoning_paths`, the package's `direct_paths`) carried the same list
+    twice, which reads as one path counted twice. Each node sequence is
+    listed once there, with explanations on or off, and the five are still
+    filled when more sequences were found."""
+    edges = [("G1", GHP, "P1"), ("G1", GAWD, "D1"), ("G1", GCD, "D1")]
+    six = edges + [(f"G{i}", rel, end) for i in range(2, 7)
+                   for rel, end in ((GHP, "P1"), (GAWD, "D1"))]
+    for explanations in (True, False):
+        for graph, lists in ((edges, [["P1", "G1", "D1"]]),
+                             (six, [["P1", f"G{i}", "D1"] for i in range(1, 6)])):
+            pipeline = stub_ranked_pipeline(_token_graph(graph), [_token_id("D1")])
+            candidate = pipeline.run(PatientPhenotypes(patient_id="two", phenotypes=[
+                _token_id("P1").local_id]), top_k=1,
+                include_explanations=explanations).candidates[0]
+            carried = _carried_paths(candidate)
+            assert carried["reasoning_paths"] == lists
+            if explanations:
+                assert carried["direct_paths"] == lists
+    package = _served(edges).evidence_package
+    assert [p["relations"] for p in package["paths"]] == [[GHP, GAWD], [GHP, GCD]]
+    assert (package["paths_found"], package["paths_by_kind"]) == (
+        2, {"gene": {"found": 2, "complete": True}})

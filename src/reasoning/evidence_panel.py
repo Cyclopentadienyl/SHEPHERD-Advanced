@@ -83,11 +83,12 @@ class EvidencePackage:
     `inputs_used` phenotypes used; `support` the kinds of path found, `notes`
     what the reader is told beside the state (`SEARCH_LIMITED`,
     `MORE_NOT_SHOWN`). `direct_paths` are five of the candidate's paths in
-    the stable order (the shape every reader of version 3 knows: node lists),
-    `paths` the paths it lists with each step's relation and direction and
-    the path's kind (every exact annotation, and others up to
-    `max_paths_listed`), both cut by one rule (`candidate_evidence.listed_paths`:
-    the exact ones first, then the first of each other kind found, then the
+    the stable order (the shape every reader of version 3 knows: node lists,
+    each node sequence once: `CandidateEvidence.listed_by_nodes`), `paths`
+    the paths it lists with each step's relation and direction and the
+    path's kind (every exact annotation, and others up to
+    `max_paths_listed`), both cut by one rule (`evidence_words.listed`: the
+    exact ones first, then the first of each other kind found, then the
     rest); `paths_found` how many were found (a lower bound unless
     `paths_found_complete`), `paths_by_kind` how many of each kind were found,
     counted over every path and not over those listed, each with whether that
@@ -275,7 +276,7 @@ class EvidencePanel:
             inputs_used=len(evidence.inputs),
             support=evidence.kinds,
             notes=notes,
-            direct_paths=evidence.listed(self.config.max_direct_paths_displayed),
+            direct_paths=evidence.listed_by_nodes(self.config.max_direct_paths_displayed),
             min_path_length=evidence.shortest,
             paths=listed,
             paths_found=len(evidence.paths),
