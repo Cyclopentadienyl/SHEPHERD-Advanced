@@ -417,3 +417,323 @@ class TestExplanationFactoryFunction:
         )
         assert generator.include_ortholog_evidence is False
         assert generator.include_literature_evidence is False
+
+
+# =============================================================================
+# The evidence for the returned candidates (BACKLOG 118, D1)
+# =============================================================================
+# Codex's handoff of 2026-12-17 (Diagnosis, `03_REGRESSION_zh.md` §1): sixteen
+# small graphs, each a query's phenotypes (P), genes (G) and diseases (D) with
+# the edges in the order they are inserted, a target disease and what must be
+# found for it. Ported here as data. Each graph is served by the pipeline's own
+# `run`, its ranking fixed (the evidence is built after the model's order and
+# never changes it), in the order listed and reversed, with the gene shortcut
+# on and off: 52 variants of the thirteen path graphs.
+#
+# At 768e217f, 13 variants lost a required path (A101 and A2 in the order
+# listed, B2 always, B3 but reversed with the shortcut, B4 without the
+# shortcut) and 2 listed one path twice (B4 with the shortcut): the general
+# search keeps 100 paths per phenotype, its shortcut 100 genes, its states one
+# path per node and depth, and the evidence panel searched again, bounded the
+# same way, only when the pipeline had found nothing for the disease.
+POD, GHP, GAWD, IS_A = ("phenotype_of_disease", "gene_has_phenotype",
+                        "gene_associated_with_disease", "is_a")
+
+
+def _run_of(source, relation, first, last, prefix="D"):
+    return [(source, relation, f"{prefix}{i}") for i in range(first, last + 1)]
+
+
+#: id: (used, edges, the target's exact matches, the node sequences that must be
+#: found with each step's relation and direction, the support it shows).
+EVIDENCE_GRAPHS = {
+    "A100": (["P1"], _run_of("P1", POD, 2, 100) + [("P1", POD, "D1"), ("P1", POD, "D101")],
+             ["P1"], [(["P1", "D1"], [(POD, "forward")])], "exact"),
+    "A101": (["P1"], _run_of("P1", POD, 2, 101) + [("P1", POD, "D1")],
+             ["P1"], [(["P1", "D1"], [(POD, "forward")])], "exact"),
+    "A2": (["P1", "P2"], _run_of("P1", POD, 2, 101) + [("P1", POD, "D1"), ("P2", POD, "D1")],
+           ["P1", "P2"], [(["P1", "D1"], [(POD, "forward")]), (["P2", "D1"], [(POD, "forward")])],
+           "exact"),
+    "B1": (["P1"], [("G1", GHP, "P1"), ("G1", GAWD, "D1")],
+           [], [(["P1", "G1", "D1"], [(GHP, "reverse"), (GAWD, "forward")])], "gene"),
+    "B2": (["P1"], _run_of("P1", POD, 2, 106) + [("P3", IS_A, "P1"), ("P3", POD, "D1")],
+           [], [(["P1", "P3", "D1"], [(IS_A, "reverse"), (POD, "forward")])], "hierarchy"),
+    "B3": (["P1"], _run_of("P1", POD, 2, 103)
+           + [(f"G{i}", GHP, "P1") for i in range(2, 102)]
+           + [("G1", GHP, "P1"), ("G1", GAWD, "D1")],
+           [], [(["P1", "G1", "D1"], [(GHP, "reverse"), (GAWD, "forward")])], "gene"),
+    "B4": (["P1"], [("G1", GHP, "P1"), ("G1", GAWD, "D1"), ("G2", GHP, "P1"), ("G2", GAWD, "D1"),
+                    ("G1", GAWD, "D1")],
+           [], [(["P1", "G1", "D1"], [(GHP, "reverse"), (GAWD, "forward")]),
+                (["P1", "G2", "D1"], [(GHP, "reverse"), (GAWD, "forward")])], "gene"),
+    "B5": (["P1"], [("P1", POD, "D2"), ("D1", IS_A, "D2")],
+           [], [(["P1", "D2", "D1"], [(POD, "forward"), (IS_A, "reverse")])], "hierarchy"),
+    "C1": (["P1"], [("P1", POD, "D2"), ("P2", POD, "D1")], [], [], "none_in_scope"),
+    "C3": (["P1", "P2"], [("P1", POD, "D1"), ("P2", IS_A, "P1"), ("P2", POD, "D1")],
+           ["P1", "P2"], [(["P1", "D1"], [(POD, "forward")]), (["P2", "D1"], [(POD, "forward")])],
+           "exact"),
+    "C4": ([f"P{i}" for i in range(1, 8)], [(f"P{i}", POD, "D1") for i in range(1, 8)],
+           [f"P{i}" for i in range(1, 8)],
+           [([f"P{i}", "D1"], [(POD, "forward")]) for i in range(1, 8)], "exact"),
+    "C5": (["P1"], [("P1", POD, "D1"), ("P1", POD, "D1")],
+           ["P1"], [(["P1", "D1"], [(POD, "forward")])], "exact"),
+    "C8": (["P1"], [("P3", IS_A, "P1"), ("G1", GHP, "P3"), ("G1", GAWD, "D1")],
+           [], [(["P1", "P3", "G1", "D1"], [(IS_A, "reverse"), (GHP, "reverse"),
+                                            (GAWD, "forward")])], "extended"),
+}
+#: The graphs whose required paths fit the five paths a candidate lists in
+#: `reasoning_paths` and its evidence package's `direct_paths`; C4's seven are
+#: read from the complete list (`test_seven_exact_matches_show_five_and_say_two_more`).
+_PATH_GRAPHS = [name for name in EVIDENCE_GRAPHS if name != "C4"]
+#: The handoff's frozen observations at 232fa6be (`regression/baseline_probes.json`),
+#: unchanged at 768e217f: (graph, reversed, shortcut) -> what went wrong.
+_FAILED_BEFORE = {("A101", False, True): "missing", ("A101", False, False): "missing",
+                  ("A2", False, True): "missing", ("A2", False, False): "missing",
+                  **{("B2", rev, cut): "missing" for rev in (False, True) for cut in (True, False)},
+                  ("B3", False, True): "missing", ("B3", False, False): "missing",
+                  ("B3", True, False): "missing", ("B4", False, False): "missing",
+                  ("B4", True, False): "missing", ("B4", False, True): "repeated",
+                  ("B4", True, True): "repeated"}
+
+
+def _token_id(token: str) -> NodeID:
+    kind, number = token[0], int(token[1:])
+    source, local = {"P": (DataSource.HPO, f"HP:{number:07d}"),
+                     "D": (DataSource.MONDO, f"MONDO:{number:07d}"),
+                     "G": (DataSource.DISGENET, f"GENE{number:07d}")}[kind]
+    return NodeID(source=source, local_id=local)
+
+
+def _token_graph(edges) -> KnowledgeGraph:
+    """The graph of `edges` ((from, relation, to) tokens), its edges inserted in
+    the order given."""
+    kg = KnowledgeGraph()
+    kinds = {"P": NodeType.PHENOTYPE, "D": NodeType.DISEASE, "G": NodeType.GENE}
+    for token in sorted({t for left, _, right in edges for t in (left, right)}):
+        node_id = _token_id(token)
+        kg.add_node(Node(id=node_id, node_type=kinds[token[0]], name=token,
+                         data_sources={node_id.source}))
+    for left, relation, right in edges:
+        kg.add_edge(Edge(source_id=_token_id(left), target_id=_token_id(right),
+                         edge_type=EdgeType(relation), weight=1.0))
+    return kg
+
+
+def stub_ranked_pipeline(kg, targets, *, shortcut=True, search=None, **config):
+    """The real `DiagnosisPipeline` over `kg`, its ranking fixed to `targets` in
+    that order (scores -0.1, -0.2, ...): everything `run` builds after the
+    model's order is the pipeline's own code, which never changes that order.
+    `search` overrides the path search's budget (`PathReasoningConfig`)."""
+    from dataclasses import replace
+    from types import SimpleNamespace
+
+    from src.inference.pipeline import DiagnosisPipeline, PipelineConfig, ServedRanking
+
+    pipeline = object.__new__(DiagnosisPipeline)
+    pipeline.kg = kg
+    pipeline.config = PipelineConfig(use_direct_path_optimization=shortcut, **config)
+    pipeline.model = SimpleNamespace(task="disease")
+    pipeline._init_reasoning_components()
+    if search:
+        pipeline.path_reasoner.config = replace(pipeline.path_reasoner.config, **search)
+    pipeline._init_explanation_generator()
+
+    def rank(patient_input, include_ortholog_evidence=None, reference_cohort=None):
+        used = list(dict.fromkeys(t for t in patient_input.phenotypes
+                                  if kg.has_node(NodeID(source=DataSource.HPO, local_id=t))))
+        candidates = [DiseaseTaskCandidate(rank=i, disease_id=target,
+                                           disease_name=str(target), score=-0.1 * i)
+                      for i, target in enumerate(targets, start=1)]
+        return ServedRanking(outcome="ranked", warnings=[],
+                             patient_input=PatientPhenotypes(patient_id=patient_input.patient_id,
+                                                             phenotypes=used),
+                             candidates=candidates,
+                             source_ids=[NodeID(source=DataSource.HPO, local_id=t) for t in used])
+
+    pipeline.rank = rank
+    pipeline.served_identity = lambda: SimpleNamespace(scoring_mode="disease_task")
+    pipeline._result_label = lambda: "Disease task model: every disease ranked"
+    return pipeline
+
+
+def _explained(name, reverse=False, shortcut=True, explanations=True, phenotypes=None,
+               search=None):
+    """Graph `name`'s target as the pipeline returns it."""
+    used, edges, *_ = EVIDENCE_GRAPHS[name]
+    kg = _token_graph(edges[::-1] if reverse else edges)
+    pipeline = stub_ranked_pipeline(kg, [_token_id("D1")], shortcut=shortcut, search=search)
+    terms = [_token_id(t).local_id for t in (phenotypes or used)]
+    result = pipeline.run(PatientPhenotypes(patient_id="graph", phenotypes=terms), top_k=1,
+                          include_explanations=explanations)
+    return result.candidates[0]
+
+
+_TOKENS = {str(_token_id(f"{k}{i}")): f"{k}{i}" for k in "PDG" for i in range(0, 120)}
+
+
+def _carried_paths(candidate):
+    """Every path the candidate carries, as token sequences: its
+    `reasoning_paths`, its evidence package's `direct_paths` and, where the
+    package lists them all, its `paths`."""
+    package = candidate.evidence_package or {}
+    lists = {"reasoning_paths": [[str(n) for n in p] for p in candidate.reasoning_paths],
+             "direct_paths": package.get("direct_paths") or [],
+             "paths": [p["nodes"] for p in package.get("paths") or []]}
+    return {key: [[_TOKENS[n] for n in path] for path in paths] for key, paths in lists.items()}
+
+
+@pytest.mark.parametrize("shortcut", [True, False], ids=["shortcut", "no-shortcut"])
+@pytest.mark.parametrize("reverse", [False, True], ids=["as-listed", "reversed"])
+@pytest.mark.parametrize("name", _PATH_GRAPHS)
+def test_each_required_path_is_carried_once_whatever_the_order_and_shortcut(
+        name, reverse, shortcut):
+    """The handoff's 52 variants less C4's four (below): the target's exact
+    matches are its `matching_phenotypes`, every required node sequence is
+    among the paths it carries, and no list carries a path twice."""
+    _, _, exact, required, _ = EVIDENCE_GRAPHS[name]
+    candidate = _explained(name, reverse, shortcut)
+    carried = _carried_paths(candidate)
+    found = [path for paths in carried.values() for path in paths]
+    missing = [nodes for nodes, _ in required if nodes not in found]
+    repeated = [key for key, paths in carried.items()
+                if len({tuple(p) for p in paths}) != len(paths)]
+    assert [_TOKENS[str(NodeID(DataSource.HPO, t))] for t in candidate.matching_phenotypes] == exact
+    assert (missing, repeated) == ([], []), _FAILED_BEFORE.get((name, reverse, shortcut))
+
+
+@pytest.mark.parametrize("shortcut", [True, False], ids=["shortcut", "no-shortcut"])
+@pytest.mark.parametrize("reverse", [False, True], ids=["as-listed", "reversed"])
+def test_seven_exact_matches_show_five_and_say_two_more(reverse, shortcut):
+    """C4: seven exact annotations. The five-path lists keep their length (the
+    API's `reasoning_paths`, the package's `direct_paths`), exact first; the
+    package lists all seven with their relation, and says how many it found:
+    at least seven, since the longer search keeps one path per node and
+    length and so never proves a total it found paths for."""
+    candidate = _explained("C4", reverse, shortcut)
+    carried = _carried_paths(candidate)
+    seven = [[f"P{i}", "D1"] for i in range(1, 8)]
+    assert carried["direct_paths"] == carried["reasoning_paths"] == seven[:5]
+    assert carried["paths"] == seven
+    package = candidate.evidence_package
+    assert (package["paths_found"], package["paths_found_complete"]) == (7, False)
+    assert candidate.matching_phenotypes == [_token_id(f"P{i}").local_id for i in range(1, 8)]
+
+
+def _listed(candidate):
+    """The paths the evidence package lists: (tokens, [(relation, direction)], kind)."""
+    return [([_TOKENS[n] for n in p["nodes"]],
+             list(zip(p["relations"], p["directions"], strict=True)),
+             p["kind"]) for p in (candidate.evidence_package or {}).get("paths") or []]
+
+
+@pytest.mark.parametrize("name", list(EVIDENCE_GRAPHS))
+def test_each_path_keeps_its_relations_directions_and_kind(name):
+    """Every required path is listed with the relation and the direction each
+    step walks its edge (forward along it, reverse against it), and its kind:
+    an exact annotation, via a gene, via the hierarchy or extended. Only an
+    exact annotation is a match; the exact ones come first."""
+    _, _, exact, required, support = EVIDENCE_GRAPHS[name]
+    candidate = _explained(name)
+    listed = _listed(candidate)
+    for nodes, steps in required:
+        kinds = [kind for path, walked, kind in listed if path == nodes and walked == steps]
+        assert len(kinds) == 1, (nodes, listed)
+    kinds = [kind for _, _, kind in listed]
+    assert kinds == sorted(kinds, key=["exact", "gene", "hierarchy", "extended"].index)
+    assert [path[0] for path, _, kind in listed if kind == "exact"] == exact
+    if support in ("gene", "hierarchy", "extended"):
+        assert support in kinds and "exact" not in kinds
+        assert candidate.matching_phenotypes == []
+
+
+@pytest.mark.parametrize("name", list(EVIDENCE_GRAPHS))
+def test_the_evidence_is_the_same_whatever_the_edge_order_or_the_shortcut(name):
+    """One assembly, one stable order: the listed paths, their relations and
+    the counts do not depend on the order the graph's edges were inserted in or
+    on the gene shortcut (exact one-step first, then the allowed two-step
+    relations, ties by full id and relation)."""
+    seen = {(rev, cut): (_listed(c), _carried_paths(c), c.evidence_package.get("paths_found"),
+                         c.matching_phenotypes, c.supporting_genes)
+            for rev in (False, True) for cut in (True, False)
+            for c in [_explained(name, rev, cut)]}
+    assert len({repr(v) for v in seen.values()}) == 1, seen
+
+
+@pytest.mark.parametrize("name", ["B1", "B2", "B3", "B4", "B5"])
+def test_two_step_relations_are_found_whatever_the_search_budget(name):
+    """The two-step check is per target, from the neighbour index: a search
+    budget of one path per phenotype still finds every required two-step
+    relation, and says the longer search was limited."""
+    _, _, _, required, _ = EVIDENCE_GRAPHS[name]
+    candidate = _explained(name, search={"max_paths_per_source": 1})
+    listed = [path for path, _, _ in _listed(candidate)]
+    assert all(nodes in listed for nodes, _ in required), listed
+    assert candidate.evidence_package["coverage"]["complete_depth"] == 2
+
+
+def test_a_search_cut_short_is_said_and_a_whole_search_is_not():
+    """C1 and C2: the same two unconnected parts. Searched whole, nothing was
+    found and nothing was cut; with the longer search's budget used up (one
+    path per phenotype), the coverage names the limit it reached."""
+    whole = _explained("C1")
+    assert whole.evidence_package["coverage"]["limits"] == []
+    assert whole.evidence_package["paths_found"] == 0
+    assert whole.evidence_package["paths_found_complete"] is True
+    cut = _explained("C1", search={"max_paths_per_source": 1})
+    coverage = cut.evidence_package["coverage"]
+    assert coverage["limits"] == ["paths_per_input"]
+    assert (coverage["complete_depth"], coverage["search_depth"]) == (2, 4)
+    assert cut.evidence_package["paths_found_complete"] is False
+
+
+def test_a_relation_that_cannot_be_read_leaves_the_row_not_fully_checked(monkeypatch, caplog):
+    """A read of the graph that fails during the two-step check is not taken
+    for an absence: the direct annotations stay checked, the coverage says the
+    two-step relations were not, and the failure's text goes to the log only."""
+    used, edges, *_ = EVIDENCE_GRAPHS["B1"]
+    kg = _token_graph(edges + [("P1", POD, "D1")])
+    real = kg.get_neighbors
+
+    def failing(node_id, edge_types=None, direction="both"):
+        if edge_types and EdgeType.GENE_HAS_PHENOTYPE in edge_types:
+            raise OSError("/srv/secret/kg.json: read failed")
+        return real(node_id, edge_types, direction)
+
+    monkeypatch.setattr(kg, "get_neighbors", failing)
+    pipeline = stub_ranked_pipeline(kg, [_token_id("D1")], shortcut=False)
+    candidate = pipeline.run(PatientPhenotypes(patient_id="f", phenotypes=[
+        _token_id("P1").local_id]), top_k=1).candidates[0]
+    package = candidate.evidence_package
+    assert candidate.matching_phenotypes == [_token_id("P1").local_id]
+    assert package["coverage"]["complete_depth"] == 1
+    assert package["coverage"]["failed"] == "two_step_unread"
+    assert "/srv/secret" not in repr(package) and "read failed" not in repr(package)
+    assert "read failed" in caplog.text
+
+
+def test_the_returned_rows_keep_their_order_and_scores_with_explanations_on_or_off():
+    """R06 on a small graph: the evidence changes no score, rank or row; the
+    exact matches are carried with explanations off too."""
+    used, edges, *_ = EVIDENCE_GRAPHS["C3"]
+    kg = _token_graph(edges + [("P1", POD, "D2"), ("G1", GHP, "P1"), ("G1", GAWD, "D3")])
+    targets = [_token_id(d) for d in ("D3", "D1", "D2")]
+    terms = [_token_id(t).local_id for t in used]
+    rows = {}
+    for explanations in (True, False):
+        result = stub_ranked_pipeline(kg, targets).run(
+            PatientPhenotypes(patient_id="r6", phenotypes=terms), top_k=3,
+            include_explanations=explanations)
+        rows[explanations] = [(c.rank, str(c.disease_id), c.score, c.matching_phenotypes)
+                              for c in result.candidates]
+    assert rows[True] == rows[False]
+    assert [(rank, disease) for rank, disease, *_ in rows[True]] == [
+        (i, str(target)) for i, target in enumerate(targets, start=1)]
+
+
+def test_the_written_explanation_draws_each_step_the_way_its_edge_points():
+    """The written explanation lists the paths of the one assembly, and a step
+    walked against its edge (the gene's `gene_has_phenotype` read from the
+    phenotype) points back: at 768e217f every step was drawn "-->"."""
+    explanation = _explained("B1").explanation
+    assert ("P1 <--[gene has phenotype]-- G1 --[gene associated with disease]--> D1"
+            in explanation)

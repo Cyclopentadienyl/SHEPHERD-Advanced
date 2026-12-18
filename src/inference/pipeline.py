@@ -91,6 +91,8 @@ from src.reasoning import (
     PathReasoningConfig,
     ReasoningPath,
     DirectPathFinder,
+    CandidateEvidence,
+    EvidenceFinder,
     ExplanationGenerator,
     EvidencePanel,
     EvidencePanelConfig,
@@ -99,7 +101,6 @@ from src.reasoning import (
     create_path_reasoner,
     create_explanation_generator,
     create_evidence_panel,
-    find_matching_phenotypes,
 )
 from src.utils import training_device
 from src.utils.checkpoint_paths import RANKING_SCORE_KEYS, refusal_line
@@ -583,6 +584,10 @@ class DiagnosisPipeline:
             self.direct_finder = DirectPathFinder(self.kg)
         else:
             self.direct_finder = None
+        # The one assembly of the returned rows' evidence (BACKLOG 118, D1).
+        self.evidence_finder = EvidenceFinder(
+            self.kg, self.path_reasoner, self.direct_finder,
+            max_path_length=self.config.max_path_length)
 
     def _init_explanation_generator(self) -> None:
         """Initialize explanation generator and Step C evidence panel."""
@@ -598,6 +603,7 @@ class DiagnosisPipeline:
             config=EvidencePanelConfig(
                 strong_path_max_hops=2,
                 weak_path_max_hops=self.config.max_path_length,
+                max_paths_listed=self.config.max_paths_per_candidate,
             ),
         )
 
@@ -1338,41 +1344,38 @@ class DiagnosisPipeline:
                 reference_cohort=reference, sp_bounds=sp_bounds)
 
         # **The cut is the only thing `top_k` does**: the order is `rank`'s.
-        # Step 4b: The phenotypes the graph annotates directly to each candidate
-        # returned, from the list as used. **Not gated on explanations**: a
-        # caller that turns them off still reads the field, and it costs one scan
-        # of each returned disease's incoming edges. The explanation's "Matching
-        # Phenotypes" section comes from the same helper and the same list: it
-        # lists the first ten of this field, and says how many more there are.
-        # Candidates are frozen, so each kept one is a copy with the field set,
-        # and the `ServedRanking` keeps what `rank` built.
+        # Step 4b: the returned rows' evidence, found once (BACKLOG 118, D1):
+        # each row's direct annotations from every phenotype as used (its
+        # `matching_phenotypes`, **not gated on explanations**: a caller that
+        # turns them off still reads the field; the explanation's "Matching
+        # Phenotypes" section lists the first ten of the same ids), the allowed
+        # two-step relations, and the longer paths of the bounded search. **Paths
+        # explain, they never rank** (README §1, the PathReasoner extension):
+        # found for the rows returned, after the model's order. Every field
+        # below, the evidence package and the written explanation are read from
+        # this one result. Candidates are frozen, so each kept one is a copy
+        # with the fields set, and the `ServedRanking` keeps what `rank` built.
+        candidates = list(ranking.candidates[:top_k])
+        evidence: Dict[str, CandidateEvidence] = (
+            self.evidence_finder.gather([c.disease_id for c in candidates],
+                                        patient_input.phenotypes) if candidates else {})
         candidates = [
-            replace(candidate, matching_phenotypes=find_matching_phenotypes(
-                candidate.disease_id, patient_input.phenotypes, self.kg))
-            for candidate in ranking.candidates[:top_k]
+            replace(candidate,
+                    matching_phenotypes=list(found.matching),
+                    supporting_genes=self._extract_supporting_genes(list(found.paths)),
+                    reasoning_paths=[list(p.nodes) for p in found.paths[:5]],
+                    evidence_sources=self._determine_evidence_sources(list(found.paths)))
+            for candidate in candidates
+            for found in [evidence[str(candidate.disease_id)]]
         ]
-        all_paths: Dict[str, List[ReasoningPath]] = {}
-        if candidates:
-            # **Paths explain, they never rank** (README §1, the PathReasoner
-            # extension): discovered for the rows shown, after the model's order.
-            all_paths = self._find_all_paths(ranking.source_ids, include_ortholog_evidence)
-            candidates = [
-                replace(candidate,
-                        supporting_genes=self._extract_supporting_genes(paths),
-                        reasoning_paths=[list(p.nodes) for p in paths[:5]],
-                        evidence_sources=self._determine_evidence_sources(paths))
-                for candidate in candidates
-                for paths in [all_paths.get(str(candidate.disease_id), [])]
-            ]
 
         # Step 5: Generate explanations + Step C evidence packages
         if include_explanations:
             logger.debug("Generating explanations and evidence packages...")
             candidates = self._add_explanations(
                 candidates=candidates,
-                all_paths=all_paths,
+                evidence=evidence,
                 patient_input=patient_input,
-                source_ids=ranking.source_ids,
             )
 
         # Step 6: Create summary explanation
@@ -1559,81 +1562,6 @@ class DiagnosisPipeline:
             ),
         )
 
-    def _find_all_paths(
-        self,
-        source_ids: List[NodeID],
-        include_ortholog: bool = True,
-    ) -> Dict[str, List[ReasoningPath]]:
-        """
-        Find all reasoning paths from phenotypes to diseases.
-
-        Args:
-            source_ids: Phenotype NodeIDs
-            include_ortholog: Include ortholog paths (P1 feature)
-
-        Returns:
-            Dictionary mapping disease ID strings to their supporting paths
-        """
-        all_paths: Dict[str, List[ReasoningPath]] = {}
-
-        # Use direct path finder for optimization if available
-        if self.direct_finder and self.config.use_direct_path_optimization:
-            direct_paths = self.direct_finder.find_phenotype_gene_disease_paths(
-                source_ids
-            )
-            # Score the direct paths (DirectPathFinder returns unscored paths)
-            direct_paths = self.path_reasoner.score_paths(direct_paths, self.kg)
-            for path in direct_paths:
-                disease_key = str(path.target)
-                if disease_key not in all_paths:
-                    all_paths[disease_key] = []
-                all_paths[disease_key].append(path)
-
-        # Find general paths via BFS
-        general_paths = self.path_reasoner.find_paths(
-            source_ids=source_ids,
-            target_type=NodeType.DISEASE,
-            kg=self.kg,
-            max_length=self.config.max_path_length,
-        )
-
-        # Score paths
-        scored_paths = self.path_reasoner.score_paths(general_paths, self.kg)
-
-        # Diagnostic: log path scores by length
-        by_length: Dict[int, list] = {}
-        for p in scored_paths:
-            by_length.setdefault(p.length, []).append(p.score)
-        for length, scores in sorted(by_length.items()):
-            logger.info(
-                f"[PathScoring] {length}-hop paths: {len(scores)} found, "
-                f"score range [{min(scores):.4f}, {max(scores):.4f}]"
-            )
-
-        # Group by disease
-        for path in scored_paths:
-            disease_key = str(path.target)
-            if disease_key not in all_paths:
-                all_paths[disease_key] = []
-
-            # Avoid duplicates
-            existing_path_strs = {
-                str([str(n) for n in p.nodes]) for p in all_paths[disease_key]
-            }
-            path_str = str([str(n) for n in path.nodes])
-            if path_str not in existing_path_strs:
-                all_paths[disease_key].append(path)
-
-        # Sort paths within each disease by score
-        for disease_key in all_paths:
-            all_paths[disease_key].sort(key=lambda p: p.score, reverse=True)
-            # Keep only top paths per candidate
-            all_paths[disease_key] = all_paths[disease_key][
-                :self.config.max_paths_per_candidate
-            ]
-
-        return all_paths
-
     def _extract_supporting_genes(
         self, paths: List[ReasoningPath]
     ) -> List[str]:
@@ -1671,17 +1599,14 @@ class DiagnosisPipeline:
     def _add_explanations(
         self,
         candidates: List[Candidate],
-        all_paths: Dict[str, List[ReasoningPath]],
+        evidence: Dict[str, CandidateEvidence],
         patient_input: PatientPhenotypes,
-        source_ids: Optional[List[NodeID]] = None,
     ) -> List[Candidate]:
         """
-        Copies of the candidates with explanations and Step C evidence packages.
-
-        For each candidate, the EvidencePanel decides between:
-          - Mode A (direct path): use existing paths from BFS, label as
-            STRONG/WEAK depending on shortest hop count
-          - INSUFFICIENT: when no direct path is available
+        Copies of the candidates with explanations and Step C evidence
+        packages, both read from each candidate's evidence as found for the
+        result (`EvidenceFinder.gather`): the written explanation from its
+        listed paths, the package from all of it.
 
         The explanation names the candidate's score with the kind's label, so
         the text says what the number is (Spec 1 §2.1).
@@ -1689,30 +1614,20 @@ class DiagnosisPipeline:
         label = self._result_label()
         explained: List[Candidate] = []
         for candidate in candidates:
-            paths = all_paths.get(str(candidate.disease_id), [])
-
-            # Legacy narrative explanation (kept for backwards compat)
+            found = evidence[str(candidate.disease_id)]
+            package: EvidencePackage = self.evidence_panel.build_evidence(
+                candidate=candidate, patient_input=patient_input, evidence=found)
             changes: Dict[str, Any] = {
                 "explanation": self.explanation_generator.generate_explanation(
                     candidate=candidate,
                     phenotypes=patient_input,
                     kg=self.kg,
-                    paths=paths,
+                    paths=package.paths,
                     score_label=label,
                 ),
+                "evidence_package": package.to_dict(),
+                "evidence_label": package.evidence_label.value,
             }
-
-            # Step C: structured evidence package with its evidence label,
-            # from the discovered paths (Mode A) or insufficient without one.
-            if source_ids is not None:
-                package: EvidencePackage = self.evidence_panel.build_evidence(
-                    candidate=candidate,
-                    patient_input=patient_input,
-                    source_ids=source_ids,
-                    existing_paths=paths if paths else None,
-                )
-                changes["evidence_package"] = package.to_dict()
-                changes["evidence_label"] = package.evidence_label.value
             explained.append(replace(candidate, **changes))
 
         return explained

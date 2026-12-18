@@ -243,7 +243,10 @@ class TestEvidencePanel:
 
     def test_evidence_panel_does_not_affect_ranking(self, trained_disease_child):
         """Critical invariant: enabling evidence must not change scores
-        or ranking. Evidence is decorative/explanatory, not a scoring input."""
+        or ranking. Evidence is decorative/explanatory, not a scoring input.
+        R06 (BACKLOG 118): every row's unrounded score, rank and disease, and
+        the served identity, are the same with explanations on or off, and
+        the same as the ranking `rank` returns before any evidence is built."""
         from tests.fixtures.trained_children import serve
 
         pipeline_a = serve(trained_disease_child)
@@ -251,20 +254,36 @@ class TestEvidencePanel:
 
         patient = PatientPhenotypes(patient_id="invariant_test", phenotypes=self.PHENOTYPES)
 
-        result_no_evidence = pipeline_a.run(patient, top_k=5, include_explanations=False)
-        result_with_evidence = pipeline_b.run(patient, top_k=5, include_explanations=True)
+        result_no_evidence = pipeline_a.run(patient, top_k=self.ALL_ROWS,
+                                            include_explanations=False)
+        result_with_evidence = pipeline_b.run(patient, top_k=self.ALL_ROWS,
+                                              include_explanations=True)
+        ranked = pipeline_a.rank(patient).candidates[:self.ALL_ROWS]
 
-        # Same number of candidates, same ordering, same scores
-        assert len(result_no_evidence.candidates) == len(result_with_evidence.candidates) == 5
-        for c_no, c_yes in zip(
-            result_no_evidence.candidates, result_with_evidence.candidates
-        ):
-            assert c_no.disease_id == c_yes.disease_id, (
-                "Evidence panel changed ranking order"
-            )
-            assert abs(c_no.score - c_yes.score) < 1e-9, (
-                "Evidence panel changed the scores"
-            )
+        def rows(candidates):
+            return [(c.rank, str(c.disease_id), c.score) for c in candidates]
+
+        assert rows(result_no_evidence.candidates) == rows(result_with_evidence.candidates)
+        assert rows(result_with_evidence.candidates) == rows(ranked)
+        assert result_no_evidence.served_identity == result_with_evidence.served_identity
+
+    def test_every_matched_row_lists_each_of_its_exact_annotations(self, disease_pipeline):
+        """R04 on the demo graph (BACKLOG 118, D1): a row's matches are its
+        exact one-step paths, each listed once in the package, whatever the
+        row's rank; indirect paths are listed after them and never matches."""
+        patient = PatientPhenotypes(patient_id="exact", phenotypes=self.PHENOTYPES)
+        result = disease_pipeline.run(patient, top_k=self.ALL_ROWS, include_explanations=True)
+        for c in result.candidates:
+            listed = c.evidence_package["paths"]
+            exact = [p["nodes"][0] for p in listed if p["kind"] == "exact"]
+            assert exact == [f"hpo:{t}" for t in c.matching_phenotypes], c.disease_id
+            kinds = [p["kind"] for p in listed]
+            assert kinds == sorted(kinds, key=["exact", "gene", "hierarchy",
+                                               "extended"].index)
+            assert len({tuple(p["nodes"]) + tuple(p["relations"]) for p in listed}) == len(
+                listed)
+            if c.matching_phenotypes:
+                assert c.evidence_package["min_path_length"] == 1
 
     def test_there_is_no_analogy_mode(self):
         """X20 (K8-4): Mode B, the analogy over the ShepherdGNN embeddings the
@@ -311,14 +330,8 @@ class TestEvidencePanel:
             patient_id="unit",
             phenotypes=["HP:0000001"],
         )
-        source_ids = [NodeID(source=DataSource.HPO, local_id="HP:0000001")]
 
-        package = panel.build_evidence(
-            candidate=candidate,
-            patient_input=patient,
-            source_ids=source_ids,
-            existing_paths=None,  # force fresh path search
-        )
+        package = panel.build_evidence(candidate=candidate, patient_input=patient)
 
         # Either DIRECT_PATH (if KG has a path) or INSUFFICIENT: there is no
         # other mode.
@@ -362,14 +375,8 @@ class TestEvidencePanel:
             patient_id="iso",
             phenotypes=["HP:0000001"],
         )
-        source_ids = [NodeID(source=DataSource.HPO, local_id="HP:0000001")]
 
-        package = panel.build_evidence(
-            candidate=candidate,
-            patient_input=patient,
-            source_ids=source_ids,
-            existing_paths=None,
-        )
+        package = panel.build_evidence(candidate=candidate, patient_input=patient)
 
         assert package.mode == EvidenceMode.INSUFFICIENT
         assert package.evidence_label == ConfidenceLabel.INSUFFICIENT

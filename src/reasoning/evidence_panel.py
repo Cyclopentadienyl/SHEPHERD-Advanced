@@ -9,13 +9,19 @@
 # module's job is to answer the question "WHY is this candidate ranked
 # here?" in a form a doctor can read and trust.
 #
+#   The evidence itself is found once for the rows a result returns
+#   (`candidate_evidence.EvidenceFinder`, BACKLOG 118): every direct
+#   annotation, the allowed two-step relations and the bounded search's
+#   longer paths. This module only packages one candidate's: no search of its
+#   own runs beside it.
+#
 #   Mode A — Direct Path Evidence
-#     When the knowledge graph contains explicit short paths (≤3 hops by
-#     default) from patient phenotypes to the candidate, surface those
-#     paths verbatim as the evidence. Strong, traditional, easy to trust.
+#     When the knowledge graph holds paths from the patient's phenotypes to
+#     the candidate, the package lists them with each step's relation and
+#     direction, says how many were found and how far the check went.
 #
 #   INSUFFICIENT
-#     When no direct path exists, the package says so: no evidence is
+#     When no path was found, the package says so: no evidence is
 #     assembled from anything else.
 #
 # An evidence label is attached to every evidence package so clinicians can
@@ -23,7 +29,8 @@
 # evidence, never a confidence in the diagnosis (`evidence_label`, Spec 1 §2.1).
 #
 # Dependencies:
-#   - Internal: src.core.types, src.kg, src.reasoning.path_reasoning
+#   - Internal: src.core.types, src.kg, src.reasoning.path_reasoning,
+#               src.reasoning.candidate_evidence
 # ==============================================================================
 """
 from __future__ import annotations
@@ -31,7 +38,7 @@ from __future__ import annotations
 import logging
 from dataclasses import dataclass, field
 from enum import Enum
-from typing import Any, Dict, List, Optional, Tuple, TYPE_CHECKING
+from typing import Any, Dict, List, Optional, TYPE_CHECKING
 
 from src.core.types import (
     Candidate,
@@ -39,6 +46,13 @@ from src.core.types import (
     NodeID,
     NodeType,
     PatientPhenotypes,
+)
+from src.reasoning.candidate_evidence import (
+    EXACT,
+    CandidateEvidence,
+    EvidenceFinder,
+    path_kind,
+    path_record,
 )
 from src.reasoning.path_reasoning import PathReasoner, ReasoningPath
 
@@ -75,11 +89,17 @@ class ConfidenceLabel(str, Enum):
 @dataclass
 class EvidencePackage:
     """
-    Full evidence bundle attached to a single candidate.
+    Full evidence bundle attached to a single candidate, projected from its
+    `CandidateEvidence` (the one assembly, `candidate_evidence.py`).
 
-    direct_paths is populated in Mode A and empty when the evidence is
-    insufficient; the mode field encodes which. The evidence label
-    summarises the evidence's strength at a glance for clinicians.
+    `direct_paths` are the first five of the candidate's paths in the stable
+    order (the shape every reader of version 3 knows: node lists), `paths`
+    the paths it lists with each step's relation and direction and the
+    path's kind (every exact annotation, and others up to
+    `max_paths_listed`), `paths_found` how many were found (a lower bound
+    unless `paths_found_complete`), and `coverage` how deep every allowed
+    relation was checked, how far the longer search looked and which limit
+    it reached.
     """
     mode: EvidenceMode
     evidence_label: ConfidenceLabel
@@ -88,6 +108,10 @@ class EvidencePackage:
     # Mode A payload
     direct_paths: List[ReasoningPath] = field(default_factory=list)
     min_path_length: Optional[int] = None
+    paths: List[ReasoningPath] = field(default_factory=list)
+    paths_found: int = 0
+    paths_found_complete: bool = False
+    coverage: Dict[str, Any] = field(default_factory=dict)
 
     def to_dict(self) -> Dict[str, Any]:
         return {
@@ -98,6 +122,10 @@ class EvidencePackage:
             "direct_paths": [
                 [str(n) for n in p.nodes] for p in self.direct_paths[:5]
             ],
+            "paths": [path_record(p) for p in self.paths],
+            "paths_found": self.paths_found,
+            "paths_found_complete": self.paths_found_complete,
+            "coverage": dict(self.coverage),
         }
 
 
@@ -114,6 +142,9 @@ class EvidencePanelConfig:
 
     # Cross-cutting
     max_direct_paths_displayed: int = 5
+    #: The paths a package lists besides its exact annotations, all of which
+    #: it lists (the pipeline's `max_paths_per_candidate`).
+    max_paths_listed: int = 10
 
 
 class EvidencePanel:
@@ -141,92 +172,61 @@ class EvidencePanel:
         self,
         candidate: Candidate,
         patient_input: PatientPhenotypes,
-        source_ids: List[NodeID],
-        existing_paths: Optional[List[ReasoningPath]] = None,
+        evidence: Optional[CandidateEvidence] = None,
     ) -> EvidencePackage:
         """
-        Compute the evidence package for a single candidate.
-
-        Decision flow:
-          1. If existing_paths (or freshly computed paths) are reasonable → Mode A
-          2. Else → INSUFFICIENT
+        The evidence package of a single candidate.
 
         Args:
             candidate: The ranked candidate (already scored)
-            patient_input: Patient phenotype bundle
-            source_ids: Phenotype NodeIDs
-            existing_paths: Paths already computed by the pipeline (if any)
+            patient_input: Patient phenotype bundle (the phenotypes as used)
+            evidence: The candidate's evidence as the pipeline found it for the
+                whole result (`EvidenceFinder.gather`). Without it, the same
+                assembly is run for this candidate alone: there is no other
+                search.
 
         Returns:
-            EvidencePackage with mode + confidence label + payload
+            EvidencePackage with mode + label + payload
         """
-        # Try Mode A first
-        direct_paths = existing_paths
-        if direct_paths is None:
-            logger.info(f"[EvidencePanel] No existing_paths for {candidate.disease_name}, running fallback search")
-            direct_paths = self._find_direct_paths(source_ids, candidate.disease_id)
-        else:
-            logger.info(
-                f"[EvidencePanel] Using {len(direct_paths)} existing_paths for {candidate.disease_name}, "
-                f"scores: {[f'{p.score:.4f} (len={p.length})' for p in direct_paths[:5]]}"
-            )
+        if evidence is None:
+            evidence = EvidenceFinder(self.kg, self.path_reasoner).gather(
+                [candidate.disease_id], patient_input.phenotypes)[str(candidate.disease_id)]
 
-        if direct_paths:
-            return self._build_mode_a(direct_paths)
-
-        # No path
-        return EvidencePackage(
-            mode=EvidenceMode.INSUFFICIENT,
-            evidence_label=ConfidenceLabel.INSUFFICIENT,
-            summary=(
-                "No knowledge-graph evidence could be assembled for this "
-                "candidate. Consider this result with caution and validate "
-                "via clinical judgment."
-            ),
-        )
+        package = (self._build_mode_a(list(evidence.paths)) if evidence.paths else
+                   EvidencePackage(
+                       mode=EvidenceMode.INSUFFICIENT,
+                       evidence_label=ConfidenceLabel.INSUFFICIENT,
+                       summary=(
+                           "No knowledge-graph evidence could be assembled for this "
+                           "candidate. Consider this result with caution and validate "
+                           "via clinical judgment."
+                       ),
+                   ))
+        # Every exact annotation, and the others up to the listing's size.
+        others = [id(p) for p in evidence.paths if path_kind(p) != EXACT]
+        listed = set(others[: self.config.max_paths_listed])
+        package.paths = [p for p in evidence.paths
+                         if path_kind(p) == EXACT or id(p) in listed]
+        package.paths_found = len(evidence.paths)
+        package.paths_found_complete = evidence.paths_complete
+        package.coverage = {
+            "complete_depth": evidence.complete_depth,
+            "search_depth": evidence.search_depth,
+            "limits": list(evidence.limits),
+            "failed": evidence.failed,
+            "paths_per_input": self.path_reasoner.config.max_paths_per_source,
+            "total_paths": self.path_reasoner.config.max_total_paths,
+        }
+        return package
 
     # ------------------------------------------------------------------
     # Mode A: Direct path
     # ------------------------------------------------------------------
-    def _find_direct_paths(
-        self,
-        source_ids: List[NodeID],
-        target_id: NodeID,
-    ) -> List[ReasoningPath]:
-        """
-        Search the KG for paths from any source phenotype to the target.
-
-        Used as a fallback when the pipeline didn't already compute paths
-        for this candidate (e.g., ANN-discovered candidates).
-        """
-        all_paths: List[ReasoningPath] = []
-        target_node = self.kg.get_node(target_id)
-        if target_node is None:
-            return []
-
-        target_type = target_node.node_type
-        for src in source_ids:
-            paths = self.path_reasoner.find_paths(
-                source_ids=[src],
-                target_type=target_type,
-                kg=self.kg,
-                max_length=self.config.weak_path_max_hops,
-            )
-            for p in paths:
-                if p.target == target_id:
-                    all_paths.append(p)
-
-        # Score the paths (find_paths returns unscored paths with score=0.0)
-        if all_paths:
-            all_paths = self.path_reasoner.score_paths(all_paths, self.kg)
-
-        return all_paths
-
     def _build_mode_a(self, paths: List[ReasoningPath]) -> EvidencePackage:
-        """Construct a Mode A evidence package from a list of direct paths."""
-        # Sort by length, then by score
-        sorted_paths = sorted(paths, key=lambda p: (p.length, -p.score))
-        min_len = sorted_paths[0].length if sorted_paths else None
+        """Construct a Mode A evidence package from the candidate's paths, in
+        their stable order (exact annotations first)."""
+        sorted_paths = list(paths)
+        min_len = min((p.length for p in paths), default=None)
 
         if min_len is not None and min_len <= self.config.strong_path_max_hops:
             label = ConfidenceLabel.STRONG_PATH
@@ -241,7 +241,7 @@ class EvidencePanel:
                 f"(shortest path = {min_len} hops). Verify with clinical context."
             )
         else:
-            # Should not happen because _find_direct_paths bounds by weak_max,
+            # Should not happen because the search is bounded by weak_max,
             # but defend against caller-supplied paths.
             label = ConfidenceLabel.WEAK_PATH
             summary = (

@@ -339,7 +339,9 @@ class ExplanationGenerator:
         path: ReasoningPath,
         kg: "KnowledgeGraph",
     ) -> str:
-        """Format a path as human-readable string."""
+        """Format a path as human-readable string: each step's relation drawn
+        the way its edge points, so a step walked against its edge (a gene's
+        phenotype read from the phenotype) reads "<--[...]--"."""
         parts = []
 
         for i, node_id in enumerate(path.nodes):
@@ -350,7 +352,8 @@ class ExplanationGenerator:
 
             if i < len(path.edges):
                 edge_type = path.edges[i].value.replace("_", " ")
-                parts.append(f" --[{edge_type}]--> ")
+                against = i < len(path.directions) and path.directions[i] == "reverse"
+                parts.append(f" <--[{edge_type}]-- " if against else f" --[{edge_type}]--> ")
 
         path_str = "".join(parts)
         return f"{path_str} (score: {path.score:.3f})"

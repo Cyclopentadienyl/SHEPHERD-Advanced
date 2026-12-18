@@ -275,6 +275,28 @@ def test_the_api_carries_the_matches(client, include_explanations):
     )
 
 
+@pytest.mark.parametrize("explanations, paths", [(True, True), (True, False),
+                                                  (False, True), (False, False)])
+def test_each_switch_keeps_its_own_fields_and_the_matches_stay(client, explanations, paths):
+    """R07 and C6 (BACKLOG 118): `include_explanations` and `include_paths`
+    each hide only their own fields. The matches and the supporting genes are
+    read from the one evidence assembly whatever the switches; the paths a row
+    carries are the first of its evidence package's, in the same order."""
+    body = _post(client, phenotypes=[SEIZURE, DELAY], include_explanations=explanations,
+                 include_paths=paths)
+    every = _post(client, phenotypes=[SEIZURE, DELAY])
+    genes = {c["disease_id"]: c["supporting_genes"] for c in every["candidates"]}
+    for c in body["candidates"]:
+        assert c["matching_phenotypes"] == _EXPECTED[c["disease_id"]]
+        assert c["supporting_genes"] == genes[c["disease_id"]]
+        for field in ("explanation", "evidence_package", "evidence_label"):
+            assert (c[field] is not None) is explanations, field
+        if not paths:
+            assert c["reasoning_paths"] is None
+        elif explanations and c["reasoning_paths"]:
+            assert c["reasoning_paths"] == c["evidence_package"]["direct_paths"]
+
+
 def test_the_field_states_its_definition():
     pytest.importorskip("fastapi")
     from src.api.routes.diagnose import DiseaseTaskCandidate

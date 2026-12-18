@@ -1,0 +1,276 @@
+"""
+# ==============================================================================
+# Module: src/reasoning/candidate_evidence.py
+# ==============================================================================
+# Purpose: The evidence for the disease candidates a result returns, found once
+#          per request and read by every output (BACKLOG 118, D1).
+#
+# Dependencies:
+#   - Internal: src.core.types, src.reasoning.path_reasoning,
+#               src.reasoning.explanation_generator (the exact-match definition)
+#
+# **One assembly** (Codex's handoff of 2026-12-17, Diagnosis): after the model
+# has ranked and the result has been cut at Top-K, each returned disease is
+# checked against every phenotype used (deduplicated):
+#
+#   1. its direct annotations: the disease's incoming `phenotype_of_disease`
+#      edges from the exact term (`find_matching_phenotypes`), always, whatever
+#      else was found;
+#   2. the allowed two-step relations, per target from the graph's neighbour
+#      index: via a gene (`gene_has_phenotype`, then `gene_associated_with_disease`
+#      or `gene_causes_disease`) and via the hierarchy (one `is_a` step, either
+#      way, on the phenotype's side or the disease's, with one
+#      `phenotype_of_disease` step). Each distinct intermediate and relation is
+#      its own path; the same path read twice is one;
+#   3. longer paths, from the bounded search the pipeline has always run
+#      (`PathReasoner.search`, with the gene shortcut when it is on), its budget
+#      unchanged, and what limit it reached.
+#
+# The paths are kept in one stable order (exact one-step first in the order of
+# the inputs, then the allowed two-step relations, then the others; ties by
+# length, input, full node ids, relation and direction), and every output (the
+# candidate's matches, supporting genes and paths, the evidence package, the
+# written explanation, the API, the page and its exports) is projected from
+# this one result: nothing searches again.
+# ==============================================================================
+"""
+from __future__ import annotations
+
+import logging
+from collections.abc import Sequence
+from dataclasses import dataclass
+from typing import TYPE_CHECKING
+
+from src.core.types import DataSource, EdgeType, NodeID, NodeType
+from src.reasoning.explanation_generator import find_matching_phenotypes
+from src.reasoning.path_reasoning import (
+    EXACT,
+    EXTENDED,
+    FORWARD,
+    PATH_KINDS,
+    REVERSE,
+    VIA_GENE,
+    VIA_HIERARCHY,
+    DirectPathFinder,
+    PathReasoner,
+    ReasoningPath,
+    path_kind,
+)
+
+if TYPE_CHECKING:
+    from src.kg.graph import KnowledgeGraph
+
+logger = logging.getLogger(__name__)
+
+#: The depth the direct and two-step checks cover completely.
+CHECKED_DEPTH = 2
+#: `CandidateEvidence.failed`: the two-step relations could not be read.
+TWO_STEP_UNREAD = "two_step_unread"
+#: A limit of the longer search: it stopped on an error (logged, never shown).
+SEARCH_FAILED = "search_failed"
+
+_POD = EdgeType.PHENOTYPE_OF_DISEASE
+_GHP = EdgeType.GENE_HAS_PHENOTYPE
+_GENE_TO_DISEASE = (EdgeType.GENE_ASSOCIATED_WITH_DISEASE, EdgeType.GENE_CAUSES_DISEASE)
+__all__ = ["EXACT", "VIA_GENE", "VIA_HIERARCHY", "EXTENDED", "PATH_KINDS", "CandidateEvidence",
+           "EvidenceFinder", "path_kind", "path_key", "path_record"]
+
+
+def path_key(path: ReasoningPath) -> tuple[tuple[str, ...], tuple[str, ...], tuple[str, ...]]:
+    """A path's identity: its nodes, relations and directions. Two reads of one
+    path have one key; a different intermediate or relation is another path."""
+    return (tuple(str(n) for n in path.nodes), tuple(e.value for e in path.edges),
+            tuple(path.directions))
+
+
+def path_record(path: ReasoningPath) -> dict[str, object]:
+    """A path as the evidence package lists it."""
+    return {"nodes": [str(n) for n in path.nodes],
+            "relations": [e.value for e in path.edges],
+            "directions": list(path.directions),
+            "kind": path_kind(path)}
+
+
+@dataclass(frozen=True)
+class CandidateEvidence:
+    """One returned disease's evidence, as found once for the request.
+
+    `inputs` are the phenotypes used, each once, in the request's order;
+    `matching` those annotated directly to the disease (the candidate's
+    `matching_phenotypes`); `paths` every path found, in the stable order.
+    `complete_depth` is how deep every allowed relation was checked (2, or 1
+    when the two-step relations could not be read: `failed`); `search_depth`
+    how long a path the bounded search looked for, and `limits` the budgets
+    it reached. The search keeps one path per node and length, so the paths
+    found are all of them only when the disease has none (`paths_complete`)."""
+
+    target: NodeID
+    inputs: tuple[str, ...]
+    matching: tuple[str, ...]
+    paths: tuple[ReasoningPath, ...]
+    complete_depth: int
+    search_depth: int
+    limits: tuple[str, ...] = ()
+    failed: str | None = None
+
+    @property
+    def kinds(self) -> list[str]:
+        """The kinds of path found, in listing order, each once."""
+        found = {path_kind(p) for p in self.paths}
+        return [kind for kind in PATH_KINDS if kind in found]
+
+    @property
+    def shortest(self) -> int | None:
+        return min((p.length for p in self.paths), default=None)
+
+    @property
+    def paths_complete(self) -> bool:
+        """Whether `paths` are provably every path within `search_depth`. Only
+        when none was found, every relation was read and no limit was reached:
+        a search that reached every node within its length and not the
+        target proves the target has no path that short. Where paths were
+        found, the search kept one per node and length, so their count is a
+        lower bound ("at least N")."""
+        return not (self.failed or self.limits or self.paths)
+
+
+class EvidenceFinder:
+    """Finds the evidence of the candidates a result returns (`gather`)."""
+
+    def __init__(
+        self,
+        kg: KnowledgeGraph,
+        path_reasoner: PathReasoner,
+        direct_finder: DirectPathFinder | None = None,
+        max_path_length: int | None = None,
+    ):
+        self.kg = kg
+        self.path_reasoner = path_reasoner
+        self.direct_finder = direct_finder
+        self.max_path_length = max_path_length
+
+    def gather(self, targets: Sequence[NodeID],
+               phenotypes: Sequence[str]) -> dict[str, CandidateEvidence]:
+        """Each target's evidence, by its id's string, from the phenotypes
+        used (HPO ids; repeats and ids the graph does not hold are dropped)."""
+        kg = self.kg
+        inputs = tuple(dict.fromkeys(
+            t for t in phenotypes if kg.has_node(NodeID(source=DataSource.HPO, local_id=t))))
+        sources = [NodeID(source=DataSource.HPO, local_id=t) for t in inputs]
+        position = {str(s): i for i, s in enumerate(sources)}
+        depth = self.max_path_length or self.path_reasoner.config.max_path_length
+        wanted = {str(t) for t in targets}
+
+        searched: dict[str, list[ReasoningPath]] = {key: [] for key in wanted}
+        limits: tuple[str, ...] = ()
+        try:
+            search = self.path_reasoner.search(sources, NodeType.DISEASE, kg, max_length=depth)
+            limits = search.limits
+            found = list(search.paths)
+            if self.direct_finder is not None:
+                found += self.direct_finder.find_phenotype_gene_disease_paths(sources)
+            for path in found:
+                if str(path.target) in searched:
+                    searched[str(path.target)].append(path)
+        except Exception:  # noqa: BLE001 - a search that fails is a limit, never an absence
+            logger.exception("The bounded path search failed; longer paths are not checked")
+            searched = {key: [] for key in wanted}
+            limits = (SEARCH_FAILED,)
+
+        neighbours = _Neighbours(kg)
+        evidence: dict[str, CandidateEvidence] = {}
+        for target in targets:
+            key = str(target)
+            if key in evidence:
+                continue
+            matching = tuple(find_matching_phenotypes(target, inputs, kg))
+            paths = [ReasoningPath(nodes=[NodeID(source=DataSource.HPO, local_id=t), target],
+                                   edges=[_POD], directions=[FORWARD]) for t in matching]
+            complete_depth, failed = CHECKED_DEPTH, None
+            try:
+                paths += neighbours.two_step(sources, target)
+            except Exception:  # noqa: BLE001 - logged; the row says it was not fully checked
+                logger.exception("The two-step relations of %s could not be read", key)
+                complete_depth, failed = 1, TWO_STEP_UNREAD
+            paths += searched.get(key, [])
+            evidence[key] = CandidateEvidence(
+                target=target, inputs=inputs, matching=matching,
+                paths=tuple(self._ordered(paths, position)),
+                complete_depth=complete_depth, search_depth=depth, limits=limits,
+                failed=failed)
+        return evidence
+
+    def _ordered(self, paths: list[ReasoningPath],
+                 position: dict[str, int]) -> list[ReasoningPath]:
+        """`paths` once each, scored, in the stable order."""
+        unique: dict[tuple, ReasoningPath] = {}
+        for path in paths:
+            unique.setdefault(path_key(path), path)
+        kept = self.path_reasoner.score_paths(list(unique.values()), self.kg)
+
+        def order(path: ReasoningPath) -> tuple:
+            kind = path_kind(path)
+            group = 0 if kind == EXACT else 1 if kind in (VIA_GENE, VIA_HIERARCHY) else 2
+            return (group, path.length, position.get(str(path.source), len(position)),
+                    path_key(path))
+
+        return sorted(kept, key=order)
+
+
+class _Neighbours:
+    """The neighbour index reads one request needs, each read once."""
+
+    def __init__(self, kg: KnowledgeGraph):
+        self.kg = kg
+        self._cache: dict[tuple, list] = {}
+
+    def _read(self, node: NodeID, relations: tuple[EdgeType, ...], direction: str) -> list:
+        key = (str(node), relations, direction)
+        if key not in self._cache:
+            self._cache[key] = self.kg.get_neighbors(node, list(relations), direction)
+        return self._cache[key]
+
+    def _both(self, node: NodeID, relation: EdgeType) -> list[tuple[NodeID, str]]:
+        """`node`'s neighbours by `relation`, with the way node → neighbour walks
+        the edge."""
+        return ([(n, FORWARD) for n, _ in self._read(node, (relation,), "out")]
+                + [(n, REVERSE) for n, _ in self._read(node, (relation,), "in")])
+
+    def two_step(self, sources: Sequence[NodeID], target: NodeID) -> list[ReasoningPath]:
+        """Every allowed two-step path from a source to `target`."""
+        paths: list[ReasoningPath] = []
+        # The target's side: the genes it is linked from, the terms annotated
+        # to it, and its hierarchy neighbours.
+        genes_in: dict[str, list[tuple[NodeID, EdgeType]]] = {}
+        for gene, relation in self._read(target, _GENE_TO_DISEASE, "in"):
+            genes_in.setdefault(str(gene), []).append((gene, relation))
+        annotated = {str(n) for n, _ in self._read(target, (_POD,), "in")}
+        target_isa = self._both(target, EdgeType.IS_A)
+        for source in sources:
+            # Via a gene: the gene → phenotype edge walked against it, then the
+            # gene → disease edge along it.
+            for gene, _ in self._read(source, (_GHP,), "in"):
+                for linked, relation in genes_in.get(str(gene), []):
+                    paths.append(ReasoningPath(nodes=[source, linked, target],
+                                               edges=[_GHP, relation],
+                                               directions=[REVERSE, FORWARD]))
+            # Via the hierarchy, on the phenotype's side: a broader or narrower
+            # term annotated to the disease.
+            for term, way in self._both(source, EdgeType.IS_A):
+                if str(term) in annotated and term != source:
+                    paths.append(ReasoningPath(nodes=[source, term, target],
+                                               edges=[EdgeType.IS_A, _POD],
+                                               directions=[way, FORWARD]))
+            # On the disease's side: the phenotype annotated to a broader or
+            # narrower disease of the target.
+            if target_isa:
+                annotated_to = {str(d) for d, _ in self._read(source, (_POD,), "out")}
+                for disease, way in target_isa:
+                    if str(disease) in annotated_to and disease != target:
+                        # target → disease walked `way`, so disease → target
+                        # walks the other way.
+                        back = REVERSE if way == FORWARD else FORWARD
+                        paths.append(ReasoningPath(nodes=[source, disease, target],
+                                                   edges=[_POD, EdgeType.IS_A],
+                                                   directions=[FORWARD, back]))
+        return paths

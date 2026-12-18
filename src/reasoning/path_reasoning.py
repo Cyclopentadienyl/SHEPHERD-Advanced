@@ -68,11 +68,16 @@ class ReasoningPath:
         edges: List of EdgeTypes connecting nodes
         score: Path score (higher = more relevant)
         evidence: Supporting evidence for this path
+        directions: How each step walks its edge: "forward" from the edge's
+            source to its target, "reverse" against it (a gene's
+            `gene_has_phenotype` edge walked from the phenotype to the gene).
+            Empty for a path built without them.
     """
     nodes: List[NodeID]
     edges: List[EdgeType]
     score: float = 0.0
     evidence: List[EvidenceSource] = field(default_factory=list)
+    directions: list[str] = field(default_factory=list)
 
     @property
     def length(self) -> int:
@@ -92,6 +97,58 @@ class ReasoningPath:
     def __repr__(self) -> str:
         path_str = " → ".join(str(n) for n in self.nodes)
         return f"ReasoningPath({path_str}, score={self.score:.4f})"
+
+
+#: The step directions a path records (`ReasoningPath.directions`).
+FORWARD, REVERSE = "forward", "reverse"
+#: A path's kind (`path_kind`), in the order a candidate's paths are listed:
+#: a direct annotation, a two-step relation via a gene or via the ontology
+#: hierarchy, and any other relation.
+EXACT, VIA_GENE, VIA_HIERARCHY, EXTENDED = "exact", "gene", "hierarchy", "extended"
+PATH_KINDS = (EXACT, VIA_GENE, VIA_HIERARCHY, EXTENDED)
+_GENE_TO_DISEASE = (EdgeType.GENE_ASSOCIATED_WITH_DISEASE, EdgeType.GENE_CAUSES_DISEASE)
+
+
+def path_kind(path: ReasoningPath) -> str:
+    """What a path from a phenotype to a disease is, by its steps' relations
+    and directions alone: `EXACT`, one `phenotype_of_disease` step along its
+    edge; `VIA_GENE`, a gene's `gene_has_phenotype` edge walked back, then its
+    `gene_associated_with_disease` or `gene_causes_disease` edge; `VIA_HIERARCHY`,
+    one `is_a` step either way and one `phenotype_of_disease` step along its
+    edge; `EXTENDED`, anything else (a path without directions included)."""
+    if len(path.directions) != len(path.edges):
+        return EXTENDED
+    steps = list(zip(path.edges, path.directions, strict=True))
+    if steps == [(EdgeType.PHENOTYPE_OF_DISEASE, FORWARD)]:
+        return EXACT
+    if len(steps) == 2:
+        (first, way1), (second, way2) = steps
+        if (first, way1) == (EdgeType.GENE_HAS_PHENOTYPE, REVERSE) \
+                and second in _GENE_TO_DISEASE and way2 == FORWARD:
+            return VIA_GENE
+        if {first, second} == {EdgeType.IS_A, EdgeType.PHENOTYPE_OF_DISEASE} and \
+                dict(steps)[EdgeType.PHENOTYPE_OF_DISEASE] == FORWARD:
+            return VIA_HIERARCHY
+    return EXTENDED
+
+
+#: The limits a bounded search can reach (`PathSearch.limits`): a source's
+#: `max_paths_per_source`, the request's `max_total_paths`.
+PATHS_PER_INPUT, TOTAL_PATHS = "paths_per_input", "total_paths"
+
+
+@dataclass(frozen=True)
+class PathSearch:
+    """What one bounded search found, and whether it was cut short.
+
+    `limits` names each budget the search reached while work remained
+    (`PATHS_PER_INPUT`, `TOTAL_PATHS`): with none, every node within the
+    length was reached, so a target it did not reach has no path that short.
+    It keeps one path per node and length, so the paths it found to a target
+    are never all of them."""
+
+    paths: list[ReasoningPath]
+    limits: tuple[str, ...] = ()
 
 
 @dataclass
@@ -173,17 +230,34 @@ class PathReasoner:
         Returns:
             List of ReasoningPath objects
         """
+        return self.search(source_ids, target_type, kg, max_length, top_k).paths
+
+    def search(
+        self,
+        source_ids: list[NodeID],
+        target_type: NodeType,
+        kg: KnowledgeGraph,
+        max_length: int | None = None,
+        top_k: int | None = None,
+    ) -> PathSearch:
+        """`find_paths`, with the limits it reached (`PathSearch.limits`).
+
+        The bounded search: up to `max_paths_per_source` paths from each
+        source (or `top_k`), sources searched in order until
+        `max_total_paths` paths in all, one path kept per node and length.
+        """
         max_len = max_length or self.config.max_path_length
         max_paths = top_k or self.config.max_paths_per_source
 
-        all_paths: List[ReasoningPath] = []
+        all_paths: list[ReasoningPath] = []
+        limits: list[str] = []
 
-        for source_id in source_ids:
+        for position, source_id in enumerate(source_ids):
             if not kg.has_node(source_id):
                 logger.warning(f"Source node {source_id} not in graph, skipping")
                 continue
 
-            paths = self._bfs_find_paths(
+            paths, cut = self._bfs_find_paths(
                 source_id=source_id,
                 target_type=target_type,
                 kg=kg,
@@ -191,13 +265,17 @@ class PathReasoner:
                 max_paths=max_paths,
             )
             all_paths.extend(paths)
+            if cut and PATHS_PER_INPUT not in limits:
+                limits.append(PATHS_PER_INPUT)
 
             if len(all_paths) >= self.config.max_total_paths:
                 logger.info(f"Reached max total paths ({self.config.max_total_paths})")
+                if position + 1 < len(source_ids):
+                    limits.append(TOTAL_PATHS)
                 break
 
         logger.info(f"Found {len(all_paths)} paths from {len(source_ids)} sources")
-        return all_paths
+        return PathSearch(paths=all_paths, limits=tuple(limits))
 
     def _bfs_find_paths(
         self,
@@ -206,7 +284,7 @@ class PathReasoner:
         kg: "KnowledgeGraph",
         max_length: int,
         max_paths: int,
-    ) -> List[ReasoningPath]:
+    ) -> tuple[list[ReasoningPath], bool]:
         """
         BFS path enumeration from single source.
 
@@ -218,28 +296,35 @@ class PathReasoner:
             max_paths: Maximum paths to return
 
         Returns:
-            List of paths to target type nodes
+            The paths to target type nodes, each step's direction recorded,
+            and whether the budget `max_paths` stopped the search while work
+            remained (a node not yet expanded or a neighbour not yet read).
         """
         paths: List[ReasoningPath] = []
 
-        # BFS state: (current_node, path_nodes, path_edges)
-        queue: List[Tuple[NodeID, List[NodeID], List[EdgeType]]] = [
-            (source_id, [source_id], [])
+        # BFS state: (current_node, path_nodes, path_edges, path_directions)
+        queue: list[tuple[NodeID, list[NodeID], list[EdgeType], list[str]]] = [
+            (source_id, [source_id], [], [])
         ]
+        if max_paths <= 0:
+            return paths, True
 
         visited_states: Set[Tuple[str, int]] = set()  # (node_id, path_length)
+        cut = False
 
         while queue and len(paths) < max_paths:
-            current_id, path_nodes, path_edges = queue.pop(0)
+            current_id, path_nodes, path_edges, path_dirs = queue.pop(0)
             current_len = len(path_edges)
 
             if current_len >= max_length:
                 continue
 
-            # Get neighbors
-            neighbors = kg.get_neighbors(current_id, direction="both")
+            # Neighbours in the graph's order (its outgoing edges, then its
+            # incoming ones), each with the way its edge is walked.
+            neighbors = [(n, e, FORWARD) for n, e in kg.get_neighbors(current_id, direction="out")]
+            neighbors += [(n, e, REVERSE) for n, e in kg.get_neighbors(current_id, direction="in")]
 
-            for neighbor_id, edge_type in neighbors:
+            for index, (neighbor_id, edge_type, way) in enumerate(neighbors):
                 # Avoid cycles
                 if neighbor_id in path_nodes:
                     continue
@@ -253,6 +338,7 @@ class PathReasoner:
                 # Build new path
                 new_nodes = path_nodes + [neighbor_id]
                 new_edges = path_edges + [edge_type]
+                new_dirs = path_dirs + [way]
 
                 # Check if reached target type
                 neighbor_node = kg.get_node(neighbor_id)
@@ -260,16 +346,19 @@ class PathReasoner:
                     paths.append(ReasoningPath(
                         nodes=new_nodes,
                         edges=new_edges,
+                        directions=new_dirs,
                     ))
 
                     if len(paths) >= max_paths:
+                        cut = (bool(queue) or index + 1 < len(neighbors)
+                               or len(new_edges) < max_length)
                         break
 
                 # Continue BFS if not at max length
                 if len(new_edges) < max_length:
-                    queue.append((neighbor_id, new_nodes, new_edges))
+                    queue.append((neighbor_id, new_nodes, new_edges, new_dirs))
 
-        return paths
+        return paths, cut
 
     def score_paths(
         self,
@@ -387,6 +476,7 @@ class DirectPathFinder:
                         paths.append(ReasoningPath(
                             nodes=[pheno_id, gene_id, disease_id],
                             edges=[pheno_gene_edge, gene_disease_edge],
+                            directions=[REVERSE, FORWARD],
                         ))
 
         return paths

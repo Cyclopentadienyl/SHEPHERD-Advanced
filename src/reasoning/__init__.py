@@ -14,6 +14,8 @@
 #   - ReasoningPath: Path data structure
 #   - DirectPathFinder: Optimized direct path finding
 #   - ExplanationGenerator: Human-readable explanation generation
+#   - EvidenceFinder / CandidateEvidence: the returned rows' evidence, found
+#     once per request (exact annotations, two-step relations, longer paths)
 #   - create_path_reasoner: Factory function
 #   - create_explanation_generator: Factory function
 #
@@ -50,6 +52,11 @@ from src.reasoning.explanation_generator import (
     create_explanation_generator,
     find_matching_phenotypes,
 )
+from src.reasoning.candidate_evidence import (
+    CandidateEvidence,
+    EvidenceFinder,
+    path_kind,
+)
 from src.reasoning.evidence_panel import (
     EvidencePanel,
     EvidencePanelConfig,
@@ -71,6 +78,10 @@ __all__ = [
     "SCORE_MEANING",
     "create_explanation_generator",
     "find_matching_phenotypes",
+    # The returned rows' evidence, found once (BACKLOG 118)
+    "CandidateEvidence",
+    "EvidenceFinder",
+    "path_kind",
     # Evidence panel (Step C)
     "EvidencePanel",
     "EvidencePanelConfig",
