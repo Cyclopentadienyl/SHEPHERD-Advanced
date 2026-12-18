@@ -4186,6 +4186,9 @@ weight must be set.」，旁邊不再多一則通知。表單夠寬時（部署�
 （「● Completed」）和新的失敗工作放在一起顯示，直到下一次啟動。*2026-12-18（Codex 複審 R2）：*
 程序無法啟動的子模型，其原因與失敗橫幅的文字相同（"The server has too many open files, so training
 did not start. Ask the administrator …"），唯讀瀏覽器與操作者看到的都一樣，不會顯示系統的錯誤文字。
+*2026-12-18（BACKLOG 117，R2 修正第 1 輪）：* 子模型在程序啟動前就被伺服器拒絕（設定檔無法開啟，或無法為它
+命名 run 目錄）時也一樣，工作卡與 Start 的「Not started: 」之後都是這段文字；之前顯示 "Its configuration
+could not be written ([Errno 24] Too many open files: '/tmp/…')"。系統的錯誤文字只寫入服務日誌。
 **Data Paths 與它的 Save Path 已移除**：workspace 由 run bar 選擇，儀表板不再
 讀取或寫入伺服器工作目錄中的 `.shepherd_training_config.json`（留在那裡的檔案會被忽略；是否
 提供「Save as the default dataset」是擁有者要決定的問題）。參數放不進視窗時（兩個收合區都收合時，

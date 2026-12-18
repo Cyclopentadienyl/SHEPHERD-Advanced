@@ -4452,7 +4452,11 @@ first child's process cannot start (the system refused it) is the job card's sta
 "● Completed", beside the new failed job until the next start. *2026-12-18 (Codex's review, R2):*
 the why of a child whose process could not start is the failure banner's words ("The server has
 too many open files, so training did not start. Ask the administrator …"), for a read-only browser
-and an operator alike, never the system's text.
+and an operator alike, never the system's text. *2026-12-18 (BACKLOG 117, R2, fix round 1):* so is
+the why of a child the server refused just before its process, when its configuration file could
+not be opened or its run directory could not be named, in the card and after Start's "Not
+started: " alike; it said "Its configuration could not be written ([Errno 24] Too many open files:
+'/tmp/…')". The system's text is in the service log.
 **Data Paths and its Save Path are gone**: the workspace
 is the run bar's choice, and the dashboard no longer reads or writes
 `.shepherd_training_config.json` in the server's working directory (a file left there is
