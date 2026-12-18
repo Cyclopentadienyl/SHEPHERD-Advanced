@@ -1081,9 +1081,13 @@ K8-4: such a file is refused at load (below, "No model, no answer").
   explanations off, when `matching_phenotypes` is still filled. `evidence_package` adds
   `evidence_rule` (`evidence-description/v1`), `status`, `exact_matches`, `inputs_used`,
   `support`, `notes`, `paths` (each with its steps' `relations` and `directions` and its
-  `kind`), `paths_found` with `paths_found_complete` (false means "at least") and `coverage`
-  (the depth checked completely, the longer search's depth and the limits it reached);
-  `direct_paths` stays the first five as node lists. The shape is unchanged, so
+  `kind`), `paths_found` with `paths_found_complete` (false means "at least"), `paths_by_kind`
+  (how many paths of each kind were found, counted over every path and not over those listed,
+  each with whether that is all of them) and `coverage` (the depth checked completely, the
+  longer search's depth and the limits it reached); `direct_paths` stays five paths as node
+  lists. Every list cut to a size (`paths`, ten besides every exact one; `direct_paths` and
+  `reasoning_paths`, five) takes the exact ones first, then the first path of each other kind
+  found, then the rest in order. The shape is unchanged, so
   `result_schema_version` stays 3. A record without `evidence_rule` was written by the earlier
   rule: its "Strong path support", "Weak path support" and "Insufficient evidence" grouped rows
   by the length of the shortest path found and are not a confidence.
@@ -1319,9 +1323,9 @@ empty when no evidence package was built (explanations off). *2026-12-18 (BACKLO
 columns and their order are unchanged; `evidence_label` holds the row's words ("Direct
 annotation 1/2", "Via gene, direct 0/2", …; "Not requested" with explanations off),
 `evidence_summary` what was found, what was checked completely and how far the longer search
-went, and `num_direct_paths` still counts the package's `direct_paths` (the first five, of any
-kind), never the direct annotations alone. A record of the earlier rule is exported as it
-was. `score` and
+went, and `num_direct_paths` still counts the package's `direct_paths` (five, of any kind: the
+exact ones first, then one of each other kind found), never the direct annotations alone. A
+record of the earlier rule is exported as it was. `score` and
 `similarity` are candidate columns, not part of the identity block below. A gene result's SP
 bounds and a patients-like-me result's reference cohort version are the same on
 every row.
@@ -3820,12 +3824,15 @@ Phenotypes beside it ("○ Direct annotation", "○ Via gene", "○ Extended rel
 limited, nothing found yet", "○ Not requested"), with an ⓘ; the marks grade nothing (▲ only
 where an absence is not proven). Evidence answers with the row's words and counts ("Direct
 annotation 1/2"), then its facts: Direct annotation, Indirect (via a gene or the hierarchy, never
-counted as matches), Extended, Paths ("at least n found"), Checked and Longer paths (▲ Search
-limited where the search was cut short). Paths lists each path with its kind and each step's
-relation the way its edge points ("← has phenotype"). A result of the earlier rule keeps its
-label and mark, with "Earlier rule: this label grouped the row by the length of the shortest
-path found. It is not a confidence." under the table and in its Evidence; the report says the
-same.
+counted as matches), Extended, Paths ("at least n found", and how many are not shown), Checked
+and Longer paths (▲ Search limited where the search was cut short); each kind is counted over
+every path found, never over those listed. Paths lists each path with its kind and each step's
+relation the way its edge points ("← has phenotype"), the three shown first holding the first
+path of each kind found; with explanations off it lists the paths the response carries, "Listed
+without relations, kinds or a total". The ⓘ names all seven states. A result of the earlier
+rule keeps its label and mark, with "Earlier rule: this label grouped the row by the length of
+the shortest path found. It is not a confidence." under the table and in its Evidence; the
+report says the same.
 
 **The identity drawer** opens over the details panel, with two views. "Model in use" is the
 served model's facts, every section open (since T06: Warnings first when there are any, then

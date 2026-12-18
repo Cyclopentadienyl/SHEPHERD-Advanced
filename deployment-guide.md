@@ -1455,8 +1455,11 @@ Markdown 報告會寫明所保存回應的版本。
   "Could not be fully checked, direct x/y"；說明關閉時為 null，`matching_phenotypes` 照常填寫。
   `evidence_package` 新增 `evidence_rule`（`evidence-description/v1`）、`status`、
   `exact_matches`、`inputs_used`、`support`、`notes`、`paths`（每條含各步的 `relations`、
-  `directions` 與 `kind`）、`paths_found` 與 `paths_found_complete`（false 表示「至少」）以及
-  `coverage`（完整查核的深度、較長搜尋的深度與觸及的上限）；`direct_paths` 仍是前五條的節點清單。
+  `directions` 與 `kind`）、`paths_found` 與 `paths_found_complete`（false 表示「至少」）、
+  `paths_by_kind`（各類型找到幾條，以全部找到的路徑計，不以列出的計，並註明是否即為全部）以及
+  `coverage`（完整查核的深度、較長搜尋的深度與觸及的上限）；`direct_paths` 仍是五條的節點清單。
+  每份有長度上限的清單（`paths` 在所有精確匹配外另列十條；`direct_paths` 與 `reasoning_paths`
+  五條）都先放精確匹配，再放其他每種類型找到的第一條，其餘依序補上。
   形狀不變，`result_schema_version` 維持 3。沒有 `evidence_rule` 的紀錄出自舊規則：其 "Strong
   path support"、"Weak path support" 與 "Insufficient evidence" 是依最短路徑長度的分組，不是信心。
 - **拒絕條件。** 服務無法計算的模型分數（圖中有、但節點對應中沒有對應列的表型）或不是有限值的
@@ -1645,8 +1648,8 @@ id，以 `; ` 連接）與 `phenotypes_not_used`（每個未使用的項目與�
 都相同；回應沒有說明其表型時，兩欄皆為 `not_reported`。沒有建立證據包時（說明關閉），路徑數留空。
 *2026-12-18（BACKLOG 118）：* 欄位與順序不變；`evidence_label` 是該列的描述（"Direct annotation
 1/2"、"Via gene, direct 0/2" 等；說明關閉時為 "Not requested"），`evidence_summary` 說明找到什麼、
-哪些已完整查核、較長搜尋查到多遠，`num_direct_paths` 仍是證據包 `direct_paths`（前五條，任何
-類型）的條數，不是直接註記數。舊規則的紀錄照原樣匯出。`score` 與 `similarity` 是候選欄位，
+哪些已完整查核、較長搜尋查到多遠，`num_direct_paths` 仍是證據包 `direct_paths`（五條，任何
+類型：先放精確匹配，再放其他每種類型的一條）的條數，不是直接註記數。舊規則的紀錄照原樣匯出。`score` 與 `similarity` 是候選欄位，
 不屬於下方的身分欄位。基因結果的 SP 上下界與 patients-like-me
 結果的參考 cohort 版本，每一列都相同。
 
@@ -3698,8 +3701,11 @@ Matching phenotypes 把使用的表型分成 "Annotated to this disease (k)" 與
 annotation"、"○ Via gene"、"○ Extended relation"、"▲ Search limited, nothing found yet"、"○ Not
 requested"），附 ⓘ；標記不分級（▲ 只用在無法證明「沒有」的地方）。Evidence 以該列的描述與數量
 作答（"Direct annotation 1/2"），接著是事實：Direct annotation、Indirect（經基因或經階層，不計入
-匹配）、Extended、Paths（"at least n found"）、Checked 與 Longer paths（搜尋被截斷時為 ▲ Search
-limited）。Paths 列出每條路徑的類型，以及每一步依邊方向寫出的關係（"← has phenotype"）。舊規則的
+匹配）、Extended、Paths（"at least n found" 及未顯示的條數）、Checked 與 Longer paths（搜尋被截斷
+時為 ▲ Search limited）；各類型都以全部找到的路徑計數，不以列出的計。Paths 列出每條路徑的類型，
+以及每一步依邊方向寫出的關係（"← has phenotype"），先顯示的三條含每種找到的類型的第一條；說明
+關閉時列出回應帶回的路徑，並註明 "Listed without relations, kinds or a total"。ⓘ 列出全部七種
+狀態。舊規則的
 結果保留原標籤與標記，表格下方與其 Evidence 寫明 "Earlier rule: this label grouped the row by the
 length of the shortest path found. It is not a confidence."；報告亦同。
 
