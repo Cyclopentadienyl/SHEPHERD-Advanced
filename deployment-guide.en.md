@@ -4256,6 +4256,10 @@ a run.
   batch counts with the epoch's end (validation follows it), so the bar reads 100 only once the
   run's last epoch is recorded, never by rounding (it read 100 during the last epoch's validation,
   and from 99.95 % up).
+  *2026-12-18 (BACKLOG 117, Codex's review, R1):* an ended run's count is its history's, else its
+  own `last.pt`'s; a run whose history is gone and that kept only an earlier file (a `best.pt`
+  saved at epoch 2, say) has no count, "FAILED" alone, never that file's epoch (it read "FAILED · 2
+  of 100 epochs completed" for a run that completed 4).
 - **Run name**, beside Dataset. Since 2026-11-24 the bar is two groups: what you set (Dataset and
   Run name, the facts line under them) and what you do (Start, Continue… and Stop, the job's
   state under them). It stands on one line only while the facts line is the dataset's identity
@@ -4370,7 +4374,16 @@ a run.
   paths as text, whatever characters a workspace or run name holds. *2026-12-17 (BACKLOG 117):*
   the headline says how many epochs the run completed when its record holds a count, "✕ Training
   failed (2 of 100 epochs completed): Process exited with code 1"; it read "Training failed at
-  epoch 2 of 100" for a run that failed during its third epoch.
+  epoch 2 of 100" for a run that failed during its third epoch. *2026-12-18 (BACKLOG 117, Codex's
+  review, R1 and R2):* the count follows the pill's rule (no count from an earlier `best.pt`). A
+  job whose process the server could not start says why in plain words and what to do, the
+  system's own text only in the service log: "✕ Training failed: The server has too many open
+  files, so training did not start. Ask the administrator to check the open-file limit, then try
+  again.", and for any other cause "✕ Training failed: The server could not start the process
+  for training. Ask the administrator to check the service log for the cause, then try again."
+  (the start's answer says the same after "Not started: "). It said "The training process could
+  not be started: " and the system's text ("[Errno 24] Too many open files"). Such a notice has no
+  Details ›: the process printed nothing.
 
 **Parameters, "for the next base run"**: every setting a new base takes, each starting at the
 value the run takes without it (the reference recipe's, `src/config/recipe.py` BASE, or this
@@ -4436,7 +4449,10 @@ panel's **Stop** is drawn only while a child of this page's start runs or stops 
 finetune-7), as the Training run bar's. *2026-12-17 (BACKLOG 117, fix round 2):* a start whose
 first child's process cannot start (the system refused it) is the job card's start: its first task
 "✕ Failed" with why, the tasks after it "○ Cancelled"; it showed the previous start's children,
-"● Completed", beside the new failed job until the next start.
+"● Completed", beside the new failed job until the next start. *2026-12-18 (Codex's review, R2):*
+the why of a child whose process could not start is the failure banner's words ("The server has
+too many open files, so training did not start. Ask the administrator …"), for a read-only browser
+and an operator alike, never the system's text.
 **Data Paths and its Save Path are gone**: the workspace
 is the run bar's choice, and the dashboard no longer reads or writes
 `.shepherd_training_config.json` in the server's working directory (a file left there is
@@ -4637,6 +4653,10 @@ stopped or failed, reads "Stopped · 2 of 100 epochs completed" or "Failed · 2 
 completed" (it read "epoch 2 of 100"), a completed one "Completed · epoch 60 of 60" as before.
 *2026-12-17 (BACKLOG 117, fix round 2):* one that completed no epoch reads "Stopped." or
 "Failed." before "Checkpoint details are an operator control" (it lost the word).
+*2026-12-18 (BACKLOG 117, Codex's review, R1):* so does one whose history is gone and that kept
+only an earlier file (it read "Failed · 2 of 100 epochs completed" from a `best.pt` saved at
+epoch 2 of a run that completed 4); the operator's line names that file with its own epoch, as
+above.
 **Details ›** holds what is read less often: the run's folder (relative to the
 workspaces root), its checkpoint and its log by their place in that folder (the newest
 checkpoint while it runs), the checkpoint's model fingerprint (12 hex digits; Copy gives all 64),

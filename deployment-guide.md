@@ -4035,6 +4035,10 @@ Training Console 現在是分成三部分的一個頁面：上方橫跨整頁的
   *2026-12-17（BACKLOG 117，修正第 1 輪）：* 一輪要做完才算整輪：該輪最後一個 batch 要等該輪結束
   （之後還有驗證）才計入，所以只有最後一輪記錄完成後進度條才顯示 100，不會因四捨五入而顯示 100
   （之前在最後一輪驗證時，以及 99.95 % 以上時，就顯示 100）。
+  *2026-12-18（BACKLOG 117，Codex 複審 R1）：* 已結束 run 的完成輪數取自它的訓練歷史，沒有歷史時取自
+  它自己的 `last.pt`；歷史已不存在、只留下較早存檔（例如第 2 輪存的 `best.pt`）的 run 沒有完成輪數，
+  只顯示「FAILED」，不會把那個存檔的輪數當成整個工作的完成數（之前完成 4 輪的 run 會顯示「FAILED · 2
+  of 100 epochs completed」）。
 - **Run name**，在 Dataset 旁邊。自 2026-11-24 起，bar 分為兩組：要設定的（Dataset 與 Run name，
   其下是資料行）與要執行的（Start、Continue… 與 Stop，其下是工作的狀態）。只有資料行是資料集的身分、
   動作旁沒有任何說明，而且這一列放得下時（例如選了資料集的 1850 × 960），它才排成一行；較窄時，兩組
@@ -4125,7 +4129,14 @@ Training Console 現在是分成三部分的一個頁面：上方橫跨整頁的
   瀏覽器分頁中隱藏橫幅。run bar 中的每則通知都把名稱與路徑當作文字顯示，不論 workspace 或 run
   名稱含有什麼字元。*2026-12-17（BACKLOG 117）：* 紀錄中有完成輪數時，標題會說明已完成幾輪：
   "✕ Training failed (2 of 100 epochs completed): Process exited with code 1"；第 3 輪中途失敗的
-  run 之前顯示 "Training failed at epoch 2 of 100"。
+  run 之前顯示 "Training failed at epoch 2 of 100"。*2026-12-18（BACKLOG 117，Codex 複審 R1、R2）：*
+  完成輪數依上面狀態標籤的規則（不會取自較早的 `best.pt`）。伺服器無法啟動訓練程序時，以一般文字說明
+  原因與下一步，系統原本的錯誤文字只寫入服務日誌："✕ Training failed: The server has too many open
+  files, so training did not start. Ask the administrator to check the open-file limit, then try
+  again."；其他原因則是 "✕ Training failed: The server could not start the process for training.
+  Ask the administrator to check the service log for the cause, then try again."（啟動的回覆在
+  "Not started: " 之後說同樣的話）。之前顯示 "The training process could not be started: " 加上系統的
+  文字（"[Errno 24] Too many open files"）。這種通知沒有 Details ›，因為程序沒有任何輸出。
 
 **參數，「for the next base run」**：新 base 會讀取的每一項設定，每一欄都從不設定時 run 會採用的
 值開始（參考 recipe 的值，`src/config/recipe.py` 的 BASE；recipe 未設定者則為本版本的預設值）。
@@ -4172,7 +4183,9 @@ weight must be set.」，旁邊不再多一則通知。表單夠寬時（部署�
 子模型執行或停止中時才顯示（NEW-training-finetune-7），與 Training 的 run bar 相同。
 *2026-12-17（BACKLOG 117，修正第 2 輪）：* 第一個子模型的程序無法啟動（被系統拒絕）時，工作卡顯示的是
 這次啟動：第一個任務「✕ Failed」並附原因，其後的任務「○ Cancelled」；之前會把上一次啟動的子模型
-（「● Completed」）和新的失敗工作放在一起顯示，直到下一次啟動。
+（「● Completed」）和新的失敗工作放在一起顯示，直到下一次啟動。*2026-12-18（Codex 複審 R2）：*
+程序無法啟動的子模型，其原因與失敗橫幅的文字相同（"The server has too many open files, so training
+did not start. Ask the administrator …"），唯讀瀏覽器與操作者看到的都一樣，不會顯示系統的錯誤文字。
 **Data Paths 與它的 Save Path 已移除**：workspace 由 run bar 選擇，儀表板不再
 讀取或寫入伺服器工作目錄中的 `.shepherd_training_config.json`（留在那裡的檔案會被忽略；是否
 提供「Save as the default dataset」是擁有者要決定的問題）。參數放不進視窗時（兩個收合區都收合時，
@@ -4327,6 +4340,9 @@ run（在建立 run 目錄之前就被拒絕）會如實說明：沒有 checkpoi
 「Failed · 2 of 100 epochs completed」（之前是「epoch 2 of 100」），已完成的 run 照舊顯示
 「Completed · epoch 60 of 60」。*2026-12-17（BACKLOG 117，修正第 2 輪）：* 一輪都沒完成的 run，在
 「Checkpoint details are an operator control」之前顯示「Stopped.」或「Failed.」（之前少了這個字）。
+*2026-12-18（BACKLOG 117，Codex 複審 R1）：* 歷史已不存在、只留下較早存檔的 run 也是如此（之前完成
+4 輪的 run 會依第 2 輪存的 `best.pt` 顯示「Failed · 2 of 100 epochs completed」）；操作者看到的那一行
+仍寫出該檔名與它自己的輪數，如上。
 **Details ›** 收著較少看的資訊：run 的資料夾（相對於 workspace 根目錄）、它的 checkpoint 與日誌在該
 資料夾中的位置（執行中為最新的 checkpoint）、checkpoint 的模型指紋（12 個十六進位字元；Copy 會複製
 完整的 64 個），以及它使用的資料集：與 run bar 相同時寫「same as the run bar」，否則是它的指紋與
