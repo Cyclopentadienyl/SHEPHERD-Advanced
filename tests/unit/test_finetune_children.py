@@ -309,7 +309,9 @@ def test_what_fails_in_starting_a_child_never_stops_the_monitor(base, popen, mon
     children = manager.get_status()["finetune"]["children"]
     assert [(c["task"], c["status"]) for c in children] == [
         ("disease", "completed"), ("gene", "failed"), ("patients_like_me", "running")]
-    assert "Its configuration could not be written" in children[1]["error"]
+    # The words of a process that could not be started (S7-R2, fix round 1, F1); it read
+    # "Its configuration could not be written ([Errno 28] No space left on device)."
+    assert children[1]["error"] == NOT_STARTED
     third.finish(0)
     _wait(lambda: manager.active_job() is None)
 
@@ -559,6 +561,119 @@ def test_a_process_that_cannot_start_says_its_cause_in_our_words_and_logs_the_sy
                              banner).group(1) == f"Training failed: {lead}."
             assert f'<span class="shep-nb-then">{step}</span>' in banner
             assert "<details" not in banner and tc.FAILED_NEXT not in banner
+    finally:
+        later.finish(0)
+        _wait(lambda: manager.active_job() is None)
+
+
+@pytest.mark.parametrize("cause, said", [
+    ("too many open files", OPEN_FILES),
+    ("another OSError", NOT_STARTED),
+], ids=["EMFILE", "another OSError"])
+@pytest.mark.parametrize("refused", ["its configuration file", "its run directory"])
+@pytest.mark.parametrize("where", ["the first child", "a middle child"])
+def test_a_child_the_system_refuses_before_its_process_says_its_cause_in_our_words(
+        base, monkeypatch, caplog, where, refused, cause, said):
+    """S7-R2, fix round 1 (F1 of the probe of `b7e3df87`): a Fine-tune child whose
+    configuration file the system could not open (`tempfile.mkstemp`: under real
+    fd exhaustion it fails before the process, which needs more files), or whose
+    run directory it could not name (`propose_run_dir` raised an OSError), said
+    "Its configuration could not be written ([Errno 24] Too many open files:
+    '/tmp/…/train_config_x.yaml')." or the exception's text alone: in the
+    start's 409 answer for the first child, in both Fine-tune cards for a middle
+    one, and nothing in the service log. It says the words of a process that
+    could not be started, by the cause's class; the exception's text is in the
+    service log only. Kept: a first child that failed before its job existed
+    leaves the job and the start shown as they were (fix round 2, N1); a middle
+    child Failed and the one after it started."""
+    import errno
+    import json
+    import logging
+
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+
+    from src.api.routes.training import router
+    from src.webui.components import finetune_page as fp
+    from src.webui.components import training_console as tc
+    from tests.fixtures.operator_access import OPERATOR_BASE_URL, operator_mode
+    from tests.unit.test_training_api import _http_status
+
+    raised = (OSError(errno.EMFILE, "Too many open files", f"/tmp/{MARKER}/train_config_x.yaml")
+              if cause == "too many open files" else OSError(errno.EACCES, MARKER))
+    refused_on = 1 if where == "the first child" else 2
+    seen = {"run directory": 0, "configuration file": 0}
+    real_mkstemp = tm.tempfile.mkstemp
+    from src.utils import checkpoint_paths
+
+    real_propose = checkpoint_paths.propose_run_dir
+
+    def mkstemp(*args, **kwargs):
+        if kwargs.get("prefix") == "train_config_":
+            seen["configuration file"] += 1
+            if refused == "its configuration file" and seen["configuration file"] == refused_on:
+                raise raised
+        return real_mkstemp(*args, **kwargs)
+
+    def propose_run_dir(*args, **kwargs):
+        seen["run directory"] += 1
+        if refused == "its run directory" and seen["run directory"] == refused_on:
+            raise raised
+        return real_propose(*args, **kwargs)
+
+    monkeypatch.setattr(tm.tempfile, "mkstemp", mkstemp)
+    monkeypatch.setattr(checkpoint_paths, "propose_run_dir", propose_run_dir)
+    first, later = FakeProcess(pid=1), FakeProcess(pid=3)
+    calls = Popens(first, later)
+    monkeypatch.setattr("subprocess.Popen", calls)
+    manager = TrainingManager()
+    try:
+        with caplog.at_level(logging.ERROR):
+            if where == "the first child":
+                # Through the route, as the Fine-tune page's Start reaches it.
+                monkeypatch.setattr("src.api.routes.training.training_manager", manager)
+                operator_mode(monkeypatch)
+                app = FastAPI()
+                app.include_router(router, prefix="/api/v1")
+                answer = TestClient(app, base_url=OPERATOR_BASE_URL).post(
+                    "/api/v1/training/finetune",
+                    json={"data_dir": str(base[0]), "finetune_from": str(base[1]),
+                          "tasks": ["disease", "gene"], "device": "cpu",
+                          "settings": ONE_HOP})
+                reply = answer.json()
+                assert answer.status_code == 409 and said in json.dumps(reply), reply
+                assert calls.calls == [], "no process was started"
+            else:
+                reply = manager.start_finetune(_inputs(base, "disease", "gene",
+                                                       "patients_like_me"))
+                assert reply["success"], reply
+                first.finish(0)  # the next child is started as this one ends
+                _wait(lambda: len(calls.calls) == 2)
+        status = manager.get_status()
+        if where == "a middle child":
+            assert _children(manager) == [("disease", "completed"), ("gene", "failed"),
+                                          ("patients_like_me", "running")]
+            assert status["finetune"]["children"][1]["error"] == said
+            assert status["status"] == "running" and not status.get("error_message")
+        else:
+            # No job of this start exists: the job and the start shown stay as they were.
+            assert (status["status"], status["job_id"], status["finetune"]) == ("idle", None, None)
+        cards = {access: fp.job_card_html(status, operator=access == "operator")
+                 for access in ("read-only", "operator")}
+        banner, _key = tc._build_error_banner_payload(status, None)
+        shown = {"reply": json.dumps(reply), "status": json.dumps(status, default=str),
+                 "operator's status": json.dumps(_http_status(manager, monkeypatch)),
+                 "read-only status": json.dumps(_http_status(manager, monkeypatch,
+                                                             operator=False)),
+                 **{f"{access} card": card for access, card in cards.items()},
+                 "banner": banner or ""}
+        assert [place for place, text in shown.items()
+                if MARKER in text or "Errno" in text or "Too many open files" in text] == []
+        assert MARKER in caplog.text, "the system's text is in the service log"
+        if where == "a middle child":
+            for card in cards.values():
+                assert said in " ".join(re.sub(r"<[^>]+>", " ", card).split())
+            assert banner is None  # the job shown is the child started after it
     finally:
         later.finish(0)
         _wait(lambda: manager.active_job() is None)

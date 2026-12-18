@@ -480,7 +480,9 @@ _TOO_MANY_OPEN_FILES = frozenset({errno.EMFILE, errno.ENFILE})
 
 def start_failure_words(kind: JobType, exc: BaseException) -> str:
     """**Why a job of `kind` did not start when its process could not be
-    started** (`_spawn_locked`: `Popen` raised), the one message its start's
+    started** (`_spawn_locked`: `Popen` raised; for a Fine-tune child also the
+    system's refusal before it, of its run directory or its configuration file,
+    `_launch_child_locked`, fix round 1, F1), the one message its start's
     answer, the job, its record and every page say (Codex's review of
     `768e217f`, S7-R2): the cause's class in our words, the next step and
     where the details are, never the exception's text, which can name a path,
@@ -2400,20 +2402,32 @@ class TrainingManager:
 
         inputs = sequence.inputs
         kind = JOB_TYPES["training"]
+
+        def refused_by_the_system(exc: OSError, what: str) -> str:
+            # Before its process, as when its process could not be started: the
+            # cause's class in our words, the exception's text in the service log only
+            # (S7-R2; fix round 1, F1: it said "Its configuration could not be written
+            # ([Errno 24] Too many open files: '/tmp/…')" and logged nothing).
+            logger.error("The Fine-tune child %s could not be started: %s: %s", child.task,
+                         what, exc, exc_info=True)
+            child.status, child.error = "failed", start_failure_words(kind, exc)
+            return child.error
+
         try:
             run_dir = propose_run_dir(self.workspace_path(inputs.data_dir), sequence.encoder,
                                       "-".join(filter(None, (inputs.run_name, child.task))))
-        except (ValueError, OSError) as exc:
+        except ValueError as exc:  # a refusal in our words, as a base start says it
             child.status, child.error = "failed", str(exc)
             return str(exc)
+        except OSError as exc:
+            return refused_by_the_system(exc, "its run directory could not be named")
         config = {"data_dir": inputs.data_dir, "learning_stage": "finetune", "task": child.task,
                   "finetune_from": inputs.finetune_from, "device": inputs.device,
                   **dict(inputs.settings), "run_dir": str(run_dir)}
         try:
             temp_fd, temp_path = tempfile.mkstemp(suffix=".yaml", prefix="train_config_")
         except OSError as exc:
-            child.status, child.error = "failed", f"Its configuration could not be written ({exc})."
-            return child.error
+            return refused_by_the_system(exc, "its configuration file could not be opened")
         config_path = Path(temp_path)
         try:
             with os.fdopen(temp_fd, "w") as f:
