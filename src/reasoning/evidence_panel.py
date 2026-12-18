@@ -51,10 +51,8 @@ from src.core.types import (
     PatientPhenotypes,
 )
 from src.reasoning.candidate_evidence import (
-    EXACT,
     CandidateEvidence,
     EvidenceFinder,
-    path_kind,
     path_record,
 )
 from src.reasoning.path_reasoning import PathReasoner, ReasoningPath
@@ -84,12 +82,16 @@ class EvidencePackage:
     `evidence_label` its words, with the exact matches `exact_matches` of
     `inputs_used` phenotypes used; `support` the kinds of path found, `notes`
     what the reader is told beside the state (`SEARCH_LIMITED`,
-    `MORE_NOT_SHOWN`). `direct_paths` are the first five of the candidate's
-    paths in the stable order (the shape every reader of version 3 knows:
-    node lists), `paths` the paths it lists with each step's relation and
-    direction and the path's kind (every exact annotation, and others up to
-    `max_paths_listed`), `paths_found` how many were found (a lower bound
-    unless `paths_found_complete`), and `coverage` how deep every allowed
+    `MORE_NOT_SHOWN`). `direct_paths` are five of the candidate's paths in
+    the stable order (the shape every reader of version 3 knows: node lists),
+    `paths` the paths it lists with each step's relation and direction and
+    the path's kind (every exact annotation, and others up to
+    `max_paths_listed`), both cut by one rule (`candidate_evidence.listed_paths`:
+    the exact ones first, then the first of each other kind found, then the
+    rest); `paths_found` how many were found (a lower bound unless
+    `paths_found_complete`), `paths_by_kind` how many of each kind were found,
+    counted over every path and not over those listed, each with whether that
+    count is all of them (`complete`), and `coverage` how deep every allowed
     relation was checked, how far the longer search looked and which limit
     it reached.
     """
@@ -108,6 +110,7 @@ class EvidencePackage:
     paths: List[ReasoningPath] = field(default_factory=list)
     paths_found: int = 0
     paths_found_complete: bool = False
+    paths_by_kind: Dict[str, Dict[str, Any]] = field(default_factory=dict)
     coverage: Dict[str, Any] = field(default_factory=dict)
 
     def to_dict(self) -> Dict[str, Any]:
@@ -128,6 +131,7 @@ class EvidencePackage:
             "paths": [path_record(p) for p in self.paths],
             "paths_found": self.paths_found,
             "paths_found_complete": self.paths_found_complete,
+            "paths_by_kind": {kind: dict(count) for kind, count in self.paths_by_kind.items()},
             "coverage": dict(self.coverage),
         }
 
@@ -236,10 +240,9 @@ class EvidencePanel:
             evidence = EvidenceFinder(self.kg, self.path_reasoner).gather(
                 [candidate.disease_id], patient_input.phenotypes)[str(candidate.disease_id)]
 
-        # Every exact annotation, and the others up to the listing's size.
-        others = [id(p) for p in evidence.paths if path_kind(p) != EXACT]
-        listed_ids = set(others[: self.config.max_paths_listed])
-        listed = [p for p in evidence.paths if path_kind(p) == EXACT or id(p) in listed_ids]
+        # Every exact annotation, and the others up to the listing's size, the
+        # first of each kind among them (one rule for every list cut to a size).
+        listed = evidence.listed(self.config.max_paths_listed, every_exact=True)
         coverage = {
             "complete_depth": evidence.complete_depth,
             "search_depth": evidence.search_depth,
@@ -272,11 +275,13 @@ class EvidencePanel:
             inputs_used=len(evidence.inputs),
             support=evidence.kinds,
             notes=notes,
-            direct_paths=list(evidence.paths[: self.config.max_direct_paths_displayed]),
+            direct_paths=evidence.listed(self.config.max_direct_paths_displayed),
             min_path_length=evidence.shortest,
             paths=listed,
             paths_found=len(evidence.paths),
             paths_found_complete=evidence.paths_complete,
+            paths_by_kind={kind: {"found": count, "complete": evidence.kind_complete(kind)}
+                           for kind, count in evidence.found_by_kind.items()},
             coverage=coverage,
         )
 

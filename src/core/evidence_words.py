@@ -31,7 +31,7 @@
 """
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from typing import Any
 
 #: The rule a package's words were written by (the package's `evidence_rule`).
@@ -172,6 +172,31 @@ def longer_sentence(coverage: Mapping[str, Any]) -> str:
     if limits:
         return f"Longer paths, up to {depth} steps, were searched until {limits}."
     return f"Longer paths, up to {depth} steps, were searched without reaching a limit."
+
+
+def listed(paths: Sequence[Any], room: int, kind_of: Callable[[Any], Any], *,
+           every_exact: bool = False) -> list[Any]:
+    """The paths (in their stable order, `kind_of` naming each one's kind) a
+    list of `room` shows, kept in that order: the direct annotations first
+    (every one when `every_exact`, with `room` others beside them), then the
+    first path of each other kind found, so a cut never drops a kind while
+    there is room for one, then the rest in order. Every list of paths cut to
+    a size is cut by this rule (the evidence package's, the five-path lists,
+    the paths the page shows before "More paths"), so a shorter list is part
+    of a longer one (fix round 1 of BACKLOG 118)."""
+    kinds = [kind_of(path) for path in paths]
+    exact = [i for i, kind in enumerate(kinds) if kind == EXACT_PATH]
+    others = [i for i, kind in enumerate(kinds) if kind != EXACT_PATH]
+    if not every_exact:
+        exact = exact[:max(room, 0)]
+        room -= len(exact)
+    found = list(dict.fromkeys(kinds[i] for i in others))
+    ranked = [kind for kind in PATH_KINDS if kind in found] + [
+        kind for kind in found if kind not in PATH_KINDS]
+    firsts = [next(i for i in others if kinds[i] == kind) for kind in ranked][:max(room, 0)]
+    rest = [i for i in others if i not in firsts][:max(room - len(firsts), 0)]
+    keep = set(exact) | set(firsts) | set(rest)
+    return [path for i, path in enumerate(paths) if i in keep]
 
 
 def paths_count(found: int, complete: bool) -> str:

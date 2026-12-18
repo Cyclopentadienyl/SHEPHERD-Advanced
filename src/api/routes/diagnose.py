@@ -334,9 +334,10 @@ class _ServedCandidate(_Candidate):
         "its rule (evidence_rule) and state (status), its words (evidence_label, summary), "
         "the exact matches of the phenotypes used (exact_matches of inputs_used), the kinds "
         "of path found (support) and notes, the paths listed with each step's relation and "
-        "direction (paths; direct_paths, the first five as node lists), how many were found "
-        "(paths_found, a lower bound unless paths_found_complete) and how far the check "
-        "went (coverage)")
+        "direction (paths; direct_paths, five as node lists; each list cut with the exact "
+        "ones first, then the first path of each other kind found), how many were found "
+        "(paths_found, a lower bound unless paths_found_complete; paths_by_kind, per kind, "
+        "counted over every path found) and how far the check went (coverage)")
     evidence_label: Optional[str] = Field(
         None, description="Describes the evidence, never a strength or a confidence in the "
         "diagnosis: 'Direct annotation x/y', 'Via gene, direct 0/y', 'Extended relation, "

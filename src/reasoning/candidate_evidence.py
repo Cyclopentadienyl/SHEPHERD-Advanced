@@ -32,15 +32,25 @@
 # candidate's matches, supporting genes and paths, the evidence package, the
 # written explanation, the API, the page and its exports) is projected from
 # this one result: nothing searches again.
+#
+# **Counted whole, listed by one rule** (fix round 1, 2026-12-18): how many
+# paths of each kind were found, and whether that count is all of them, is
+# read from every path found (`found_by_kind`, `kind_complete`), never from a
+# list cut for display; and every list cut to a size (the package's paths, the
+# five-path lists, the paths the page shows before "More paths") is cut by
+# one rule (`evidence_words.listed`), which keeps the first path of each kind
+# found, so a cut never hides a kind the row's words name.
 # ==============================================================================
 """
 from __future__ import annotations
 
 import logging
+from collections import Counter
 from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
+from src.core import evidence_words as words
 from src.core.types import DataSource, EdgeType, NodeID, NodeType
 from src.reasoning.explanation_generator import find_matching_phenotypes
 from src.reasoning.path_reasoning import (
@@ -122,6 +132,29 @@ class CandidateEvidence:
     @property
     def shortest(self) -> int | None:
         return min((p.length for p in self.paths), default=None)
+
+    @property
+    def found_by_kind(self) -> dict[str, int]:
+        """How many paths of each kind were found, for the kinds found, in
+        listing order: counted over every path, never a list cut for display."""
+        counts = Counter(path_kind(p) for p in self.paths)
+        return {kind: counts[kind] for kind in PATH_KINDS if counts[kind]}
+
+    def kind_complete(self, kind: str) -> bool:
+        """Whether the count of `kind` is every such path: the direct
+        annotations always (every phenotype used is checked), the two-step
+        relations once they were read (`complete_depth`), longer paths only
+        when none was found at all (`paths_complete`)."""
+        if kind == EXACT:
+            return True
+        if kind in (VIA_GENE, VIA_HIERARCHY):
+            return self.complete_depth >= CHECKED_DEPTH
+        return self.paths_complete
+
+    def listed(self, room: int, *, every_exact: bool = False) -> list[ReasoningPath]:
+        """The paths a list of `room` shows, by the one rule for every list
+        cut to a size (`evidence_words.listed`)."""
+        return words.listed(self.paths, room, path_kind, every_exact=every_exact)
 
     @property
     def paths_complete(self) -> bool:

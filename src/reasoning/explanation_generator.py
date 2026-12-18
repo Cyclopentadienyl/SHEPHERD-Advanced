@@ -32,7 +32,7 @@
 from __future__ import annotations
 
 import logging
-from typing import Dict, List, Optional, Sequence, Tuple, TYPE_CHECKING
+from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple, TYPE_CHECKING
 
 from src.core.types import (
     Candidate,
@@ -154,6 +154,7 @@ class ExplanationGenerator:
         kg: "KnowledgeGraph",
         paths: Optional[List[ReasoningPath]] = None,
         score_label: Optional[str] = None,
+        found_by_kind: Mapping[str, Mapping[str, Any]] | None = None,
     ) -> str:
         """
         Generate a human-readable explanation for a diagnosis candidate.
@@ -162,9 +163,14 @@ class ExplanationGenerator:
             candidate: A candidate of the result union, with its kind's score
             phenotypes: Patient's phenotypes
             kg: Knowledge graph for context
-            paths: Supporting paths (optional)
+            paths: Supporting paths (optional): the paths listed
             score_label: The result kind's label (`InferenceResult.label`), so
                 the score line says what the number is
+            found_by_kind: How many paths of each kind were found, counted over
+                every path and not over `paths` (the evidence package's
+                `paths_by_kind`: kind -> {"found", "complete"}), so each
+                kind's "…and n more" counts what was found, "at least" where
+                that count is not all of them; without it, `paths` are counted
 
         Returns:
             Human-readable explanation string
@@ -211,7 +217,8 @@ class ExplanationGenerator:
 
         # Evidence paths, by kind (BACKLOG 118, D2a): a direct annotation is
         # never listed with a relation through a gene or the hierarchy, and
-        # each kind says how many of its paths it left out.
+        # each kind says how many of its paths found it left out (fix round
+        # 1: of every path found, not of those listed).
         if paths:
             sections.append("### Evidence Paths")
             for kind in PATH_KINDS:
@@ -222,9 +229,12 @@ class ExplanationGenerator:
                 sections.append(f"**{PATH_KIND_WORDS[kind]}:**")
                 for path in of_kind[: self.PATHS_LISTED_PER_KIND]:
                     sections.append(f"- {self._format_path(path, kg)}")
-                unlisted = len(of_kind) - self.PATHS_LISTED_PER_KIND
+                count = (found_by_kind or {}).get(kind) or {}
+                shown = len(of_kind[: self.PATHS_LISTED_PER_KIND])
+                unlisted = int(count.get("found") or len(of_kind)) - shown
                 if unlisted > 0:
-                    sections.append(f"- …and {unlisted} more")
+                    whole = not count or bool(count.get("complete"))
+                    sections.append(f"- …and {'' if whole else 'at least '}{unlisted} more")
                 sections.append("")
 
         # No disclaimer of its own (NEW-diagnosis-1): the explanation is one

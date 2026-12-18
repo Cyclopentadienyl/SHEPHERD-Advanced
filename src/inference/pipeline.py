@@ -1361,7 +1361,7 @@ class DiagnosisPipeline:
             replace(candidate,
                     matching_phenotypes=list(found.matching),
                     supporting_genes=self._extract_supporting_genes(list(found.paths)),
-                    reasoning_paths=[list(p.nodes) for p in found.paths[:5]],
+                    reasoning_paths=[list(p.nodes) for p in found.listed(5)],
                     evidence_sources=self._determine_evidence_sources(list(found.paths)))
             for candidate in candidates
             for found in [evidence[str(candidate.disease_id)]]
@@ -1621,6 +1621,7 @@ class DiagnosisPipeline:
                     phenotypes=patient_input,
                     kg=self.kg,
                     paths=package.paths,
+                    found_by_kind=package.paths_by_kind,
                     score_label=label,
                 ),
                 "evidence_package": package.to_dict(),

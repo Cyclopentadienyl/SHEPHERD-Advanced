@@ -718,6 +718,10 @@ def test_a_relation_that_cannot_be_read_leaves_the_row_not_fully_checked(monkeyp
     assert package["coverage"]["failed"] == "two_step_unread"
     assert "/srv/secret" not in repr(package) and "read failed" not in repr(package)
     assert "read failed" in caplog.text
+    # The direct annotations are counted whole; the gene relation the longer
+    # search found is not all of them (fix round 1, F1).
+    assert package["paths_by_kind"] == {"exact": {"found": 1, "complete": True},
+                                        "gene": {"found": 1, "complete": False}}
 
 
 def test_the_returned_rows_keep_their_order_and_scores_with_explanations_on_or_off():
@@ -877,3 +881,62 @@ def test_the_total_budget_is_its_own_limit_and_takes_no_exact_or_two_step_relati
         ["P1", "D1"], ["P2", "D1"]]
     assert "search_limited" in package["notes"]
     assert "the limit of 50 paths in all was reached" in package["summary"]
+
+
+# =============================================================================
+# Fix round 1 (2026-12-18): more relations than a list holds (probe-1's F1, F2)
+# =============================================================================
+GCD = "gene_causes_disease"
+#: Sixteen gene relations from P1 to D1: G1..G15 associated with it, G1 also
+#: causing it. Ten are listed besides the exact ones.
+_MANY_GENES = ([(f"G{i}", GHP, "P1") for i in range(1, 16)]
+               + [(f"G{i}", GAWD, "D1") for i in range(1, 16)] + [("G1", GCD, "D1")])
+#: Eleven gene relations, then P9, a narrower term of P1 annotated to D1: in the
+#: stable order the genes' ids ("disgenet:") come before the term's ("hpo:").
+_GENES_THEN_HIERARCHY = ([(f"G{i}", GHP, "P1") for i in range(1, 12)]
+                         + [(f"G{i}", GAWD, "D1") for i in range(1, 12)]
+                         + [("P9", IS_A, "P1"), ("P9", POD, "D1")])
+
+
+def _served(edges, used=("P1",)):
+    """D1 as the pipeline returns it over `edges`, explanations on."""
+    pipeline = stub_ranked_pipeline(_token_graph(edges), [_token_id("D1")])
+    return pipeline.run(PatientPhenotypes(patient_id="many", phenotypes=[
+        _token_id(t).local_id for t in used]), top_k=1).candidates[0]
+
+
+def test_each_kind_is_counted_over_every_path_found_not_over_those_listed():
+    """F1: sixteen gene relations found (the two-step check is whole), ten
+    listed. Kinds were counted in the list only, so the page said "10 via a
+    gene" and the written explanation "…and 7 more". The package says how
+    many of each kind were found and whether that is all of them, and the
+    explanation counts what it leaves out from that."""
+    candidate = _served(_MANY_GENES)
+    package = candidate.evidence_package
+    assert package["paths_by_kind"] == {"gene": {"found": 16, "complete": True}}
+    assert (package["paths_found"], len(package["paths"]), package["notes"]) == (
+        16, 10, ["more_not_shown"])
+    section = candidate.explanation.split("**Via a gene:**\n")[1].split("\n\n")[0]
+    assert section.splitlines()[3:] == ["- …and 13 more"]
+
+
+def test_a_kind_found_is_listed_whatever_comes_before_it():
+    """F2: P9's hierarchy step came after eleven gene relations, so the ten
+    paths listed, the five-path lists and the written explanation were all
+    genes while the row read "Via gene and hierarchy". Every list cut to a
+    size keeps the first path of each kind found, in the stable order, and a
+    shorter list is part of a longer one."""
+    candidate = _served(_GENES_THEN_HIERARCHY)
+    hierarchy = (["P1", "P9", "D1"], [(IS_A, "reverse"), (POD, "forward")], "hierarchy")
+    assert candidate.evidence_label == "Via gene and hierarchy, direct 0/1"
+    assert [kind for *_, kind in _listed(candidate)] == ["gene"] * 9 + ["hierarchy"]
+    assert _listed(candidate)[-1] == hierarchy
+    carried = _carried_paths(candidate)
+    assert carried["reasoning_paths"] == carried["direct_paths"]
+    assert carried["direct_paths"][-1] == ["P1", "P9", "D1"] and len(carried["direct_paths"]) == 5
+    assert all(path in carried["paths"] for path in carried["direct_paths"])
+    assert candidate.evidence_package["paths_by_kind"] == {
+        "gene": {"found": 11, "complete": True}, "hierarchy": {"found": 1, "complete": True}}
+    assert ("**Via the hierarchy:**\n- P1 <--[is a]-- P9 --[phenotype of disease]--> D1"
+            in candidate.explanation)
+
