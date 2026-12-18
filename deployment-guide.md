@@ -3561,7 +3561,7 @@ CORS 只決定頁面能讀取什麼。不需要預檢的跨來源請求仍會抵
 | `GPU jobs: not set up`（灰色 ○） | 沒有設定 workspaces 資料夾，所以沒有 GPU 鎖，在 ⚙ Settings › Data locations 中選擇一個之前，每個訓練與測試執行都會被拒絕（§4.11、§4.12）；ⓘ 寫出這一步。*2026-11-22 以前它寫作「refused, no workspaces folder」，2026-11-16 以前寫作「refused, lock not configured」並指名 `SHEPHERD_WORKSPACES_ROOT`* |
 | `GPU jobs: not read yet`（灰色，無標記） | 頁面還沒讀取狀態（剛載入時；此時操作者 chip 寫著「Operator controls: not read yet」） |
 | `GPU jobs: could not be read`（灰色 ○） | 讀取失敗，因此無法確認狀態 |
-| `GPU jobs: lock not usable`（紅色 ✕） | 鎖的設定已設定但無法使用，因此每個受管理的 GPU 工作都會被拒絕。ⓘ 會說明原因，但只對 D8 允許的瀏覽器顯示路徑 |
+| `GPU jobs: lock not usable`（紅色 ✕） | 鎖的設定已設定但無法使用，因此每個受管理的 GPU 工作都會被拒絕。ⓘ 會說明原因，但只對 D8 允許的瀏覽器顯示路徑。*2026-12-18（BACKLOG 117）：* 系統不讓服務檢查鎖時（開啟的檔案過多、權限不足），以原因的類別與下一步說明，例如 "… cannot be checked because the server has too many open files. Ask the administrator to check the open-file limit, then try again."，系統原本的文字只寫入服務日誌（之前顯示 "([Errno 24] Too many open files: '…')"） |
 
 自 2026-11-24 起，這四個狀態各有自己的文字與外觀；在那之前，「not read」代表其中不只一個狀態。
 
@@ -4189,6 +4189,11 @@ did not start. Ask the administrator …"），唯讀瀏覽器與操作者看到
 *2026-12-18（BACKLOG 117，R2 修正第 1 輪）：* 子模型在程序啟動前就被伺服器拒絕（設定檔無法開啟，或無法為它
 命名 run 目錄）時也一樣，工作卡與 Start 的「Not started: 」之後都是這段文字；之前顯示 "Its configuration
 could not be written ([Errno 24] Too many open files: '/tmp/…')"。系統的錯誤文字只寫入服務日誌。
+*2026-12-18（BACKLOG 117，R2 修正第 2 輪）：* 子模型的設定檔無法寫入時也一樣（之前顯示 "Its configuration
+could not be written (an unexpected error, written to the service log)."）；伺服器在 GPU 鎖本身的檢查就
+拒絕啟動時（完全無法再開啟檔案時，這是第一個失敗的步驟）也一樣：training 或 Fine-tune 的啟動在
+「Not started: 」之後說同樣的話（測試執行則在它啟動的通知中），已結束的子模型之後的子模型則以這段文字
+顯示「✕ Refused」；之前顯示 "The GPU lock cannot be used: the GPU lock … cannot be checked ([Errno 24] …)"。
 **Data Paths 與它的 Save Path 已移除**：workspace 由 run bar 選擇，儀表板不再
 讀取或寫入伺服器工作目錄中的 `.shepherd_training_config.json`（留在那裡的檔案會被忽略；是否
 提供「Save as the default dataset」是擁有者要決定的問題）。參數放不進視窗時（兩個收合區都收合時，

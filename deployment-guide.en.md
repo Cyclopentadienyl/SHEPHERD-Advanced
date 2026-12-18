@@ -3649,7 +3649,7 @@ dataset to start."). None of them says "disabled".
 | `GPU jobs: not set up` (grey ○) | No workspaces folder is set, so the GPU lock is not configured and every training and test run is refused until one is chosen in ⚙ Settings › Data locations (§4.11, §4.12); the ⓘ gives that step. *Until 2026-11-22 it read "refused, no workspaces folder", and until 2026-11-16 "refused, lock not configured", naming `SHEPHERD_WORKSPACES_ROOT`* |
 | `GPU jobs: not read yet` (grey, no mark) | The page has not read the state yet (just after it loads; the operator chip then says "Operator controls: not read yet") |
 | `GPU jobs: could not be read` (grey ○) | The read failed, so the state cannot be verified |
-| `GPU jobs: lock not usable` (red ✕) | The lock setting is set and cannot be used, so every managed GPU job is refused. The ⓘ says why, naming the path only to a browser D8 allows |
+| `GPU jobs: lock not usable` (red ✕) | The lock setting is set and cannot be used, so every managed GPU job is refused. The ⓘ says why, naming the path only to a browser D8 allows. *2026-12-18 (BACKLOG 117):* a lock the system will not let the service check (too many open files, a permission) is said by the cause's class and the next step, "… cannot be checked because the server has too many open files. Ask the administrator to check the open-file limit, then try again.", the system's own text only in the service log (it said "([Errno 24] Too many open files: '…')") |
 
 Since 2026-11-24 each of these four states has its own words and look; before, "not read" stood
 for more than one of them.
@@ -4456,7 +4456,13 @@ and an operator alike, never the system's text. *2026-12-18 (BACKLOG 117, R2, fi
 the why of a child the server refused just before its process, when its configuration file could
 not be opened or its run directory could not be named, in the card and after Start's "Not
 started: " alike; it said "Its configuration could not be written ([Errno 24] Too many open files:
-'/tmp/…')". The system's text is in the service log.
+'/tmp/…')". The system's text is in the service log. *2026-12-18 (BACKLOG 117, R2, fix round 2):*
+so is the why of a child whose configuration file could not be written (it said "Its configuration
+could not be written (an unexpected error, written to the service log)."), and of a start the
+server refuses at the GPU lock's own check, which is the first step to fail when no file can be
+opened at all: a training or Fine-tune start says the same words after "Not started: " (a test
+run in its start's notice), and the children after one that ended "✕ Refused" with them; it
+said "The GPU lock cannot be used: the GPU lock … cannot be checked ([Errno 24] …)".
 **Data Paths and its Save Path are gone**: the workspace
 is the run bar's choice, and the dashboard no longer reads or writes
 `.shepherd_training_config.json` in the server's working directory (a file left there is
