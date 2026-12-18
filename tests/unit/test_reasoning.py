@@ -969,18 +969,39 @@ def test_the_written_explanations_genes_are_counted_over_every_path_found():
     genes read "(1 evidence paths)" as if that were all, and nothing said
     seven more were found. Each gene's paths are counted over every path
     found, as the package counts its kinds; the genes with the most come
-    first; a longer path's count, never whole, says "at least"; a cut list
-    says how many genes it leaves out."""
+    first; a cut list says how many genes it leaves out. Fix round 3 (G1): a
+    count is whole only when every kind that can pass through a gene was
+    counted whole, and the longer kind never is once a path was found, so
+    each count and the genes left out say "at least"."""
     candidate = _served(_TWELVE_GENES)
     assert candidate.evidence_package["paths_by_kind"] == {"gene": {"found": 13, "complete": True}}
     assert len(candidate.supporting_genes) == 12
-    assert _key_genes(candidate) == ["- G12 (2 evidence paths)"] + [
-        f"- G{i} (1 evidence path)" for i in range(1, 5)] + ["- …and 7 more"]
+    assert _key_genes(candidate) == ["- G12 (at least 2 evidence paths)"] + [
+        f"- G{i} (at least 1 evidence path)" for i in range(1, 5)] + ["- …and at least 7 more"]
     # C8: P1 ← P3 ← G1 → D1, three steps; such a count is a lower bound.
     longer = _explained("C8")
     assert longer.evidence_package["paths_by_kind"] == {"extended": {"found": 1,
                                                                      "complete": False}}
     assert _key_genes(longer) == ["- G1 (at least 1 evidence path)"]
+
+
+#: The probe of `9efc66a2`, G1: P1 ← P4 ← G2 → D1 and P1 ← P3 ← G1 → D1, with
+#: P1 ← G1 → D1. The search keeps one path per node and length, so whether
+#: G1's three-step path is kept depends on the order its edges are read.
+_GRAPH_Y = [("G1", GHP, "P1"), ("G1", GAWD, "D1"), ("P4", IS_A, "P1"), ("G2", GHP, "P4"),
+            ("G2", GAWD, "D1"), ("P3", IS_A, "P1"), ("G1", GHP, "P3")]
+
+
+@pytest.mark.parametrize("reverse", [False, True], ids=["listed", "reversed"])
+def test_a_genes_count_is_whole_only_when_every_kind_through_a_gene_was(reverse):
+    """G1 (fix round 3): a gene's count was judged whole by the kinds of the
+    paths found through it, so G1 read "(1 evidence path)" with its edges in
+    one order, its three-step path dropped by the search, and "(at least 2
+    evidence paths)" in the other. A longer path is never counted whole once
+    any path was found, so no gene's count reads whole."""
+    candidate = _served(_GRAPH_Y[::-1] if reverse else _GRAPH_Y)
+    genes = _key_genes(candidate)
+    assert genes and all("(at least " in line for line in genes), genes
 
 
 def test_paths_that_differ_only_by_a_relation_are_one_node_list():

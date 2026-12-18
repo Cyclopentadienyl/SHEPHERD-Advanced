@@ -45,7 +45,7 @@ from src.core.types import (
     PatientPhenotypes,
     candidate_score,
 )
-from src.core.evidence_words import PATH_KIND_WORDS, PATH_KINDS
+from src.core.evidence_words import EXTENDED_PATH, GENE_PATH, PATH_KIND_WORDS, PATH_KINDS
 from src.reasoning.path_reasoning import ReasoningPath, path_kind
 
 if TYPE_CHECKING:
@@ -132,6 +132,9 @@ class ExplanationGenerator:
     PATHS_LISTED_PER_KIND = 3
     #: Genes listed by name; the candidate's `supporting_genes` names them all.
     GENES_LISTED = 5
+    #: The kinds of path that can pass through a gene: a gene's count is whole
+    #: only when each of them was counted whole (fix round 3 of BACKLOG 118, G1).
+    GENE_PATH_KINDS = (GENE_PATH, EXTENDED_PATH)
 
     def __init__(
         self,
@@ -157,7 +160,7 @@ class ExplanationGenerator:
         paths: Optional[List[ReasoningPath]] = None,
         score_label: Optional[str] = None,
         found_by_kind: Mapping[str, Mapping[str, Any]] | None = None,
-        every_path: Optional[Sequence[ReasoningPath]] = None,
+        every_path: Sequence[ReasoningPath] | None = None,
     ) -> str:
         """
         Generate a human-readable explanation for a diagnosis candidate.
@@ -213,7 +216,7 @@ class ExplanationGenerator:
 
         # Key genes (fix round 2 of BACKLOG 118): each gene's paths counted
         # over every path found, never over those listed, the genes with the
-        # most first; a count of a kind not counted whole says "at least", and
+        # most first; a count that is not every such path says "at least", and
         # a cut list says how many genes it leaves out.
         genes = self._find_connecting_genes(
             phenotypes, candidate.disease_id, kg,
@@ -291,28 +294,34 @@ class ExplanationGenerator:
         """
         Find genes that connect phenotypes to the disease: each gene on
         `paths` with how many of them pass through it and whether that count
-        is whole, i.e. every such path is of a kind `found_by_kind` counts
-        whole (a longer path's count is a lower bound). Without
-        `found_by_kind`, `paths` are taken as they are.
+        is whole, i.e. `found_by_kind` counts every kind that can pass through
+        a gene whole (`GENE_PATH_KINDS`). A kind it does not count is not known
+        whole, and the longer kind never is once a path was found
+        (`CandidateEvidence.kind_complete`): the search keeps one path per node
+        and length, so a gene's longer paths may be missing whatever kinds
+        were found through it (fix round 3 of BACKLOG 118, G1: it judged by
+        those kinds, and the same graph read "1 evidence path" in one edge
+        order and "at least 2" in the other). Without `found_by_kind`, `paths`
+        are taken as they are.
 
         Returns:
             List of (gene_name, evidence_count, whole), the most paths first,
             ties in the order of `paths`
         """
         genes: Dict[str, List[Any]] = {}
+        whole = not found_by_kind or all(
+            bool((found_by_kind.get(kind) or {}).get("complete"))
+            for kind in self.GENE_PATH_KINDS)
 
         for path in paths or []:
             if path.target != disease_id:
                 continue
-            count = (found_by_kind or {}).get(path_kind(path)) or {}
-            whole = not found_by_kind or bool(count.get("complete"))
             # Find genes in path
             for node_id in path.nodes:
                 node = kg.get_node(node_id)
                 if node and node.node_type == NodeType.GENE:
-                    gene = genes.setdefault(str(node_id), [node.name, 0, True])
+                    gene = genes.setdefault(str(node_id), [node.name, 0, whole])
                     gene[1] += 1
-                    gene[2] = gene[2] and whole
 
         # The most paths first; a stable sort keeps ties in the paths' order.
         return sorted((tuple(gene) for gene in genes.values()),
