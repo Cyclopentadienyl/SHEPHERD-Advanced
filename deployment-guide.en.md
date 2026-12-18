@@ -1091,8 +1091,9 @@ K8-4: such a file is refused at load (below, "No model, no answer").
   listed, `insufficient` when none is, for whatever reason `status` gives. Every list cut to a
   size (`paths`, ten besides every exact one; `direct_paths` and `reasoning_paths`, five) takes
   the exact ones first, then the first path of each other kind found, then the rest in order.
-  The written explanation counts each gene's paths over every path found too ("at least" where
-  a longer path is among them) and says how many genes it does not name. The shape is
+  The written explanation counts each gene's paths over every path found too, under "Genes on
+  the paths found" ("at least": a gene's longer paths are never all found), says how many genes
+  it does not name, and gives a path no score. The shape is
   unchanged, so `result_schema_version` stays 3. A record without `evidence_rule` was written by the earlier
   rule: its "Strong path support", "Weak path support" and "Insufficient evidence" grouped rows
   by the length of the shortest path found and are not a confidence.

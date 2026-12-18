@@ -1463,7 +1463,8 @@ Markdown 報告會寫明所保存回應的版本。
   `direct_path`，沒有列出時為 `insufficient`，原因見 `status`。
   每份有長度上限的清單（`paths` 在所有精確匹配外另列十條；`direct_paths` 與 `reasoning_paths`
   五條）都先放精確匹配，再放其他每種類型找到的第一條，其餘依序補上。書面說明的每個基因也以全部
-  找到的路徑計數（其中有較長路徑時寫 "at least"），並說明還有幾個基因未列名。
+  找到的路徑計數，標題為 "Genes on the paths found"（寫 "at least"：經過基因的較長路徑不保證全部
+  找到），並說明還有幾個基因未列名；路徑不附分數。
   形狀不變，`result_schema_version` 維持 3。沒有 `evidence_rule` 的紀錄出自舊規則：其 "Strong
   path support"、"Weak path support" 與 "Insufficient evidence" 是依最短路徑長度的分組，不是信心。
 - **拒絕條件。** 服務無法計算的模型分數（圖中有、但節點對應中沒有對應列的表型）或不是有限值的
