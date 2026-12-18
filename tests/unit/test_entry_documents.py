@@ -523,3 +523,36 @@ def test_the_guides_say_why_a_generated_report_is_not_registered_and_that_it_is_
         assert said in text, said
     for gone in withdrawn:
         assert gone not in text, gone
+
+
+@pytest.mark.parametrize("guide, says", [
+    ("deployment-guide.en.md",
+     ("`evidence_mode` keeps its earlier meaning: `direct_path` when the package\nlists a path of "
+      "any kind or length (the earlier rule's name, not a direct annotation),\n`insufficient` "
+      "when it lists none, whatever the reason `evidence_label` gives",
+      "`mode` keeps its meaning: `direct_path` when a path of any kind or length is\n  listed, "
+      "`insufficient` when none is",
+      "`direct_paths` (five, of any kind, each\nnode sequence once")),
+    ("deployment-guide.md",
+     ("`evidence_mode` 沿用原義：證據包列出任何類型或長度的路徑時為 `direct_path`（舊規則的名稱，"
+      "不代表\n直接註記），沒有列出時為 `insufficient`，原因見 `evidence_label`",
+      "`mode` 沿用原義：列出任何類型或長度的路徑時為\n  `direct_path`，沒有列出時為 "
+      "`insufficient`",
+      "`direct_paths`（五條，任何\n類型，每個節點序列一次")),
+])
+def test_the_guides_say_what_evidence_mode_keeps_beside_the_new_words(guide, says):
+    """BACKLOG 118, fix round 2 (N3): the guides gave every evidence column's
+    new meaning but `evidence_mode`'s, which kept the earlier rule's ("Mode
+    A": a path of any kind listed, or none) beside the new words, so
+    "direct_path" sat beside "Via gene, direct 0/1" and "insufficient" beside
+    "Search limited, nothing found yet". A field with a contract keeps its
+    meaning (Codex's handoff, 02_DESIGN), and the pinned CSV holds both values
+    (`tests/fixtures/diagnosis_csv_pin.json`); both guides say what it means,
+    and that the five node lists list each sequence once (N2). The package
+    still writes these two values."""
+    from src.reasoning.evidence_panel import EvidenceMode
+
+    text = _text(guide)
+    for said in says:
+        assert said in text, said
+    assert {mode.value for mode in EvidenceMode} == {"direct_path", "insufficient"}

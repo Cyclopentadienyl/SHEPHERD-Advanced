@@ -1085,10 +1085,15 @@ K8-4: such a file is refused at load (below, "No model, no answer").
   (how many paths of each kind were found, counted over every path and not over those listed,
   each with whether that is all of them) and `coverage` (the depth checked completely, the
   longer search's depth and the limits it reached); `direct_paths` stays five paths as node
-  lists. Every list cut to a size (`paths`, ten besides every exact one; `direct_paths` and
-  `reasoning_paths`, five) takes the exact ones first, then the first path of each other kind
-  found, then the rest in order. The shape is unchanged, so
-  `result_schema_version` stays 3. A record without `evidence_rule` was written by the earlier
+  lists, each node sequence once, as in `reasoning_paths` (two paths that differ only by a
+  relation, a gene associated with the disease and causing it, are two in `paths` and one list
+  there), and `mode` keeps its meaning: `direct_path` when a path of any kind or length is
+  listed, `insufficient` when none is, for whatever reason `status` gives. Every list cut to a
+  size (`paths`, ten besides every exact one; `direct_paths` and `reasoning_paths`, five) takes
+  the exact ones first, then the first path of each other kind found, then the rest in order.
+  The written explanation counts each gene's paths over every path found too ("at least" where
+  a longer path is among them) and says how many genes it does not name. The shape is
+  unchanged, so `result_schema_version` stays 3. A record without `evidence_rule` was written by the earlier
   rule: its "Strong path support", "Weak path support" and "Insufficient evidence" grouped rows
   by the length of the shortest path found and are not a confidence.
 - **Refusals.** A model term the service cannot compute (a phenotype the graph
@@ -1323,9 +1328,13 @@ empty when no evidence package was built (explanations off). *2026-12-18 (BACKLO
 columns and their order are unchanged; `evidence_label` holds the row's words ("Direct
 annotation 1/2", "Via gene, direct 0/2", …; "Not requested" with explanations off),
 `evidence_summary` what was found, what was checked completely and how far the longer search
-went, and `num_direct_paths` still counts the package's `direct_paths` (five, of any kind: the
-exact ones first, then one of each other kind found), never the direct annotations alone. A
-record of the earlier rule is exported as it was. `score` and
+went, and `num_direct_paths` still counts the package's `direct_paths` (five, of any kind, each
+node sequence once: the exact ones first, then one of each other kind found), never the direct
+annotations alone. `evidence_mode` keeps its earlier meaning: `direct_path` when the package
+lists a path of any kind or length (the earlier rule's name, not a direct annotation),
+`insufficient` when it lists none, whatever the reason `evidence_label` gives (nothing found
+within the checked scope, a search cut short, a row not fully checked); empty with explanations
+off. A record of the earlier rule is exported as it was. `score` and
 `similarity` are candidate columns, not part of the identity block below. A gene result's SP
 bounds and a patients-like-me result's reference cohort version are the same on
 every row.
@@ -3828,9 +3837,9 @@ counted as matches), Extended, Paths ("at least n found", and how many are not s
 and Longer paths (▲ Search limited where the search was cut short); each kind is counted over
 every path found, never over those listed. Paths lists each path with its kind and each step's
 relation the way its edge points ("← has phenotype"), the three shown first holding the first
-path of each kind found; with explanations off it lists the paths the response carries, "Listed
-without relations, kinds or a total". The ⓘ names all seven states. A result of the earlier
-rule keeps its label and mark, with "Earlier rule: this label grouped the row by the length of
+path of each kind found; with explanations off it lists the paths the response carries, each
+node sequence once, "Listed without relations, kinds or a total". The ⓘ names all seven
+states. A result of the earlier rule keeps its label and mark, with "Earlier rule: this label grouped the row by the length of
 the shortest path found. It is not a confidence." under the table and in its Evidence; the
 report says the same.
 
