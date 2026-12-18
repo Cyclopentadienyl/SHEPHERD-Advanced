@@ -9401,7 +9401,11 @@ def test_each_stop_is_measured_with_the_pointer_at_rest_and_no_help_bubble_open(
         assert "shep-i" not in str(stop["extra"]["hovered"]), stop["extra"]
 
 
-#: Each key-value list of `_kv_page`: its width, and each row's key and value boxes.
+#: Each key-value list of `_kv_page`: its width, and each row's key and value boxes; and each
+#: shared report's relations (``rel``): the room its wide row's value gives, the inner list, how
+#: far it scrolls sideways, and per row its key and value boxes, its status shape's box and each
+#: word of its status by the line boxes the browser drew it in (a word broken across lines has
+#: more than one).
 _KV_JS = r"""
 const ENGINE = require('playwright')[process.env.SHEP_WALK_BROWSER || 'chromium'];
 (async () => {
@@ -9410,14 +9414,39 @@ const ENGINE = require('playwright')[process.env.SHEP_WALK_BROWSER || 'chromium'
   await page.goto(process.argv[2], { waitUntil: 'domcontentloaded' });
   await page.waitForSelector('#kv-wide dl.shep-kv', { timeout: 60000 });
   await page.evaluate(() => document.fonts.ready.then(() => true));
-  console.log(JSON.stringify(await page.evaluate(() => Object.fromEntries(
-    [...document.querySelectorAll('[id^="kv-"]')].map((box) => {
-      const dl = box.querySelector('dl.shep-kv'), q = (e) => { const r = e.getBoundingClientRect();
-        return [r.left, r.top, r.right, r.bottom]; };
+  console.log(JSON.stringify(await page.evaluate(() => {
+    const q = (e) => { const r = e.getBoundingClientRect(); return [r.left, r.top, r.right, r.bottom]; };
+    const kv = Object.fromEntries([...document.querySelectorAll('[id^="kv-"]')].map((box) => {
+      const dl = box.querySelector('dl.shep-kv');
       const rows = [];
       for (const dt of dl.querySelectorAll(':scope > dt')) { rows.push({ k: q(dt), v: q(dt.nextElementSibling) }); }
       return [box.id, { list: q(dl), rows }];
-    })))));
+    }));
+    const rel = Object.fromEntries([...document.querySelectorAll('[id^="rel-"]')].map((box) => {
+      const list = box.querySelector('dl.shep-kv-rel'), cell = list.parentElement, cs = getComputedStyle(cell);
+      const rows = [];
+      for (const dt of list.querySelectorAll(':scope > dt')) {
+        const dd = dt.nextElementSibling, shape = dd.querySelector('.shep-st-shape');
+        const said = dd.querySelector('.shep-st-w'), words = [];
+        if (said) {
+          const node = said.firstChild;
+          let at = 0;
+          for (const word of node.textContent.split(' ')) {
+            const range = document.createRange();
+            range.setStart(node, at);
+            range.setEnd(node, at + word.length);
+            words.push({ word, lines: [...range.getClientRects()].filter((r) => r.width > 0)
+              .map((r) => [r.left, r.top, r.right, r.bottom]) });
+            at += word.length + 1;
+          }
+        }
+        rows.push({ key: dt.textContent, k: q(dt), v: q(dd), shape: shape ? q(shape) : null, words });
+      }
+      return [box.id, { room: cell.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight),
+                        list: q(list), sideways: list.scrollWidth - list.clientWidth, rows }];
+    }));
+    return { kv, rel };
+  })));
   await browser.close();
 })().catch((e) => { console.error(e); process.exit(1); });
 """
@@ -9428,10 +9457,18 @@ def _kv_page():
     and the Continue drawer draw it, in boxes as wide as a panel's at 320 CSS px (288) and at the
     owner's window (720, and 351: Settings › Data locations' "In effect" list at 1550 × 830, the
     narrowest list there): the plain list (the package panel's ``shep-pk-kv`` is it since LR3c
-    deleted the panel's own key column) and Datasets' own 11em key column."""
+    deleted the panel's own key column) and Datasets' own 11em key column. And the shared report
+    Test › Reports and Models › Recorded results draw (`renderers.record_html`, a generated split's
+    kept disease report as the one reader reads it, `record_views.result_view`), whose Relations
+    is a list of its own in its wide row's value (`relations_html`): in a box as wide as either
+    page's report at the owner's window (720: the GB10 trial's of 2026-12-17), a middle width
+    where the list keeps its keys beside their states (420) and a panel's at 320 CSS px (288)."""
     import gradio as gr
 
+    from src.api.services.record_views import result_view
+    from src.evaluation.sidecar import build_record
     from src.webui.components import renderers as r
+    from tests.unit.test_ledger_by_data_kind import generated_report
 
     rows = [("Transfer folder", r.e("Not on a drive: the package stays on this server's own disk.")),
             ("What it adds here", r.e("Same dataset as fixture-2026-11: its models are added there.")),
@@ -9440,6 +9477,12 @@ def _kv_page():
         f'<div id="kv-{name}" class="{cls}" style="width: {width}px">{r.summary_list(rows, classes=kv)}</div>'
         for name, width, cls, kv in (("narrow", 288, "", ""), ("wide", 720, "", ""), ("owner-wide", 351, "", ""),
                                      ("ds", 288, "shep-ds-bd", "")))
+    record = build_record(generated_report(), "f" * 64)
+    view = result_view(dict(record)).model_dump(mode="json")
+    report = r.record_html(view, {name: record["metrics"][name] for name in view["metrics"]},
+                           registration=r.e("registered as record 1"))
+    boxes += "".join(f'<div id="rel-{name}" style="width: {width}px">{report}</div>'
+                     for name, width in (("owner", 720), ("middle", 420), ("narrow", 288)))
     with gr.Blocks() as demo:
         gr.HTML(f'<style>.shep-ds-bd > .shep-kv {{ grid-template-columns: 11em minmax(0, 1fr); }}</style>{boxes}')
     return demo
@@ -9459,7 +9502,19 @@ def test_a_key_value_lists_values_keep_their_room_and_stay_with_their_keys(tmp_p
     Whether a key stands beside or above its value is the layout's own choice
     (`style.KV_STACK_BELOW`), never asserted here. Served with the dashboard's style sheets
     (`mount_options`). Fails with the list's own container rule taken out (the defect: at 288 px
-    the values beside an 8 to 11em key)."""
+    the values beside an 8 to 11em key).
+
+    The same list as a wide row's value (UI-A, the GB10 trial of 2026-12-17 on 232fa6be: Test ›
+    Reports' and Models › Recorded results' Relations read a word a line, "Verified" a few
+    letters a line, its dot alone on a line above it, with the panel's width empty beside them):
+    the shared report's Relations list takes its row's whole room (the trial's took 14 of 720 px:
+    the wide value is a flex box, and the list, its own size container, gave it the size of an
+    empty list); each status word is drawn whole on one line (one line box per word), its shape on
+    the line of its first word, before it; each state stays with its relation's name as above,
+    inside the list, which never scrolls sideways. Fails on 768e217f at every width (the list
+    14 px wide, "Verified" in several line boxes); with the list given its row alone, at the
+    middle width (a relation's name up to 32em beside a state column of no floor broke
+    "Verified" by letters)."""
     from src.webui.app import mount_options
     from tests.fixtures.browser import node_with_playwright, run_node
     from tests.fixtures.served_page import served
@@ -9468,8 +9523,18 @@ def test_a_key_value_lists_values_keep_their_room_and_stay_with_their_keys(tmp_p
         pytest.skip("Node with Playwright is not installed")
     with served(_kv_page(), **mount_options()) as base:
         seen = run_node(_KV_JS, tmp_path, base[:-len("gradio_api")])
-    assert set(seen) == {"kv-narrow", "kv-wide", "kv-owner-wide", "kv-ds"}, seen
-    for name, facts in seen.items():
+    (tmp_path / "seen.json").write_text(json.dumps(seen), encoding="utf-8")
+
+    def with_its_key(row, left, at):
+        # The value stays with its key: on its line to its right, or right under it on the edge.
+        k, v = row["k"], row["v"]
+        beside = v[0] >= k[2] - 0.5 and abs(v[1] - k[1]) <= 2
+        under = 0 <= v[1] - k[3] + 0.5 <= (k[3] - k[1]) and abs(v[0] - left) <= 0.5 and abs(k[0] - left) <= 0.5
+        assert beside or under, ("a value parted from its key", at)
+
+    kv, rel = seen["kv"], seen["rel"]
+    assert set(kv) == {"kv-narrow", "kv-wide", "kv-owner-wide", "kv-ds"}, kv
+    for name, facts in kv.items():
         left, _top, right, _bottom = facts["list"]
         assert len(facts["rows"]) == 3, (name, facts)
         below = None
@@ -9479,11 +9544,36 @@ def test_a_key_value_lists_values_keep_their_room_and_stay_with_their_keys(tmp_p
             # The value keeps at least its key's room, inside its list.
             assert v[2] - v[0] >= (k[2] - k[0]) - 0.5, ("a value squeezed narrower than its key", at)
             assert v[0] >= left - 0.5 and v[2] <= right + 0.5, ("a value outside its list", at)
-            # The value stays with its key: on its line to its right, or right under it on the edge.
-            beside = v[0] >= k[2] - 0.5 and abs(v[1] - k[1]) <= 2
-            under = 0 <= v[1] - k[3] + 0.5 <= (k[3] - k[1]) and abs(v[0] - left) <= 0.5 and abs(k[0] - left) <= 0.5
-            assert beside or under, ("a value parted from its key", at)
+            with_its_key(row, left, at)
             # Each row under the one before.
+            if below is not None:
+                assert k[1] >= below - 0.5, ("a row over the one before", at)
+            below = max(k[3], v[3])
+    assert set(rel) == {"rel-owner", "rel-middle", "rel-narrow"}, rel
+    for name, facts in rel.items():
+        left, _top, right, _bottom = facts["list"]
+        # The list takes its wide row's whole room, and never scrolls sideways in it.
+        assert right - left >= facts["room"] - 0.5, ("relations narrower than their row", name, facts)
+        assert facts["sideways"] <= 0, ("relations scrolled sideways", name, facts)
+        assert [row["key"] for row in facts["rows"]] == [
+            "Graph files match the workspace manifest (R1)",
+            "Generated split's samples match the workspace manifest (R2)",
+            "Model trained on this graph (R3)", "Dataset record bound to this graph (R5)",
+            "Data version bound to this graph"], (name, facts)
+        below = None
+        for row in facts["rows"]:
+            k, v, shape, words = row["k"], row["v"], row["shape"], row["words"]
+            at = (name, row, facts["list"])
+            assert k[0] >= left - 0.5 and k[2] <= right + 0.5, ("a relation's name outside its list", at)
+            assert v[0] >= left - 0.5 and v[2] <= right + 0.5, ("a state outside its list", at)
+            with_its_key(row, left, at)
+            # Each word of the state whole on one line; the shape on its first word's line, before it.
+            assert [w["word"] for w in words] in (["Verified"], ["Not", "applicable"]), at
+            for word in words:
+                assert len(word["lines"]) == 1, ("a status word broken across lines", word, at)
+            first = words[0]["lines"][0]
+            assert min(shape[3], first[3]) - max(shape[1], first[1]) > 0, ("a shape off its word's line", at)
+            assert shape[2] <= first[0] + 0.5, ("a shape after its word", at)
             if below is not None:
                 assert k[1] >= below - 0.5, ("a row over the one before", at)
             below = max(k[3], v[3])

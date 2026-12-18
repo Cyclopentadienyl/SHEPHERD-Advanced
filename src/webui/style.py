@@ -1127,14 +1127,28 @@ span.shep-note { display: inline-block; }
 .shep-kv > .shep-k.shep-kv-wide { font-size: var(--shep-key-size); font-weight: 600; margin-bottom: -4px; }
 .shep-kv > .shep-v.shep-kv-wide { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; }
 .shep-kv > .shep-v.shep-kv-wide > code.shep-full { flex: 0 1 auto; min-width: 0; }
+/* A list that is a wide row's value (a record's relations, `renderers.relations_html`) takes
+   the row's whole room: as a flex item sized by its content, the list, its own size container,
+   was as wide as an empty list, the gap between its columns (UI-A, the GB10 trial of 2026-12-17:
+   14 of 720 px, so it stacked and broke its states a few letters a line). */
+.shep-kv > .shep-v.shep-kv-wide > .shep-kv { flex: 1 1 100%; }
 .shep-k { color: var(--shep-text-2); }
 /* A summary list among a form's fields (`renderers.FIELD_ROWS`): its keys are
    the form's field labels (R-16, one label style per page). */
 .shep-kv.shep-kv-field > .shep-k { font-size: var(--shep-label-size); font-weight: var(--shep-label-weight); color: var(--shep-label-color); }
 /* A record's relations (`renderers.relations_html`): a list of its own whose
-   key column takes a relation's whole name on one line, up to 32em. */
-.shep-kv.shep-kv-rel { grid-template-columns: fit-content(32em) minmax(0, 1fr); gap: 2px 14px; }
+   key column takes a relation's whole name on one line, up to 32em, and whose
+   state keeps its room beside it: the state column is never narrower than the
+   state's longest word ("applicable", "● Verified": the shape is tied to its
+   word, `renderers.MARK_SPACE`), the state broken only between its words, and
+   the two columns share what is left equally until the state stands on one
+   line, so a long name wraps at its spaces before a state is squeezed (UI-A,
+   the GB10 trial of 2026-12-17: beside a 32em name a state column of no floor
+   broke "Verified" a few letters a line). Under `KV_STACK_BELOW` the list draws
+   each name above its state, as every summary list does. */
+.shep-kv.shep-kv-rel { grid-template-columns: fit-content(32em) minmax(min-content, auto); gap: 2px 14px; }
 .shep-kv.shep-kv-rel > .shep-k { overflow-wrap: normal; }
+.shep-kv.shep-kv-rel > .shep-v > .shep-st { overflow-wrap: break-word; }
 /* R10's overlap matrix (`renderers.r10_table_html`, the skill's §4): a row
    per scope, a column per label, row lines only (no box of its own inside
    its region's). `table.` outranks the research tables' `.shep-tbl th/td`
