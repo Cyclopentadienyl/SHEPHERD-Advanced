@@ -2613,13 +2613,27 @@ file … cannot be read (the server has too many open files): the workspaces fol
 Ask the administrator to check the open-file limit, then try again. The GPU lock under it cannot
 be checked either, so every managed GPU job is refused until the file can be read." ("permission
 to read it is denied" with the file's permissions as the step, "the system could not read it"
-with the service log). A training, Fine-tune or test start refused for it says "The server has
-too many open files, so training did not start. Ask the administrator …" ("The server could not
-check the GPU lock, …" for another cause; for a permission refusal, the status's words), the
-system's text is in the service log, and the next start reads the file again: once the cause is
-gone it goes ahead, with no change to the file and no restart. It said "(OSError: Too many open
-files) … Fix it in Settings › Data locations." and, read from a cache, kept refusing until the
-file changed or the service restarted.
+with the service log). A training or Fine-tune start refused for it says "The server has too
+many open files, so training did not start. Ask the administrator …" ("The server could not check
+the GPU lock, …" for another cause; for a permission refusal, "The GPU lock cannot be checked: "
+and the status's words). A test start checks its report's place first (since fix round 1) and
+says that refusal, in the same class's words and step, for example "The test report … cannot be
+checked against the results registry, so it is not written: The saved settings file … cannot be
+read (the server has too many open files): the results registry is not known. Ask the
+administrator to check the open-file limit, then try again. Nothing was started."
+The system's text is in the service log, and the next start reads the file again: once the cause
+is gone it goes ahead, with no change to the file and no restart. It said "(OSError: Too many
+open files) … Fix it in Settings › Data locations." and, read from a cache, kept refusing until
+the file changed or the service restarted. *2026-12-19 (BACKLOG 120, fix round 2):* the job's own
+process reads the file too (its write rule and its GPU lock), and when the system refuses that
+read there only, the job ends with its refusal in the class's words and step, as its last error;
+its output says "The saved settings file … cannot be read (…)." and, for the exception, the one
+line "An unexpected error, written to the service log with this job's whole output (job …); Ref:
+OSError" (PermissionError for a permission refusal: the exception's type, never its text). The
+system's text is in the service log only: until then it was in the job's status and the error
+banner's Details for every viewer. A permission refusal of the file is a lock not checked, as the
+other causes are: the start leads "The GPU lock cannot be checked: " (it said "cannot be used",
+above words that said the lock cannot be checked).
 
 `train_model.py` and `measure_scorer.py` take the lock right after reading their command line,
 before the device or any input is read, and hold it until they end. When it is busy they keep
@@ -3220,6 +3234,17 @@ server has too many open files). Ask the administrator to check the open-file li
 again.", and the GPU chip's ⓘ leads with "The GPU lock cannot be checked: managed jobs are refused
 until the server can check it." for every viewer. One page (Data locations, Datasets › Sources)
 reads the file once, so it never says the file cannot be read beside folders read from it.
+*2026-12-19 (BACKLOG 120, fix round 2):* that lead holds for a permission refusal of the file
+too (it led "The GPU lock cannot be used: …"). The page's view of the GPU lock (`GET
+/api/v1/settings/deployment`, `scripts/deployment_settings.py show`) checks the lock's place as
+every GPU start and the chip do: a lock under a workspaces folder that overlaps the source files
+or transfer folder, or that cannot be checked against one saved in a file that cannot be read,
+is "not configured", with the lock's problem for an operator and the chip's lead for anyone else;
+it said configured, with no problem. Apply takes the GPU lock under the old workspaces folder; when
+a read of the file after Apply's own is refused, so that lock's place cannot be checked, it applies
+nothing and says "Nothing was applied: The GPU lock … cannot be checked against the workspaces
+folder, so it is not written: The saved settings file … cannot be read (…): the workspaces folder
+is not known. Ask the administrator to …, then try again." (it applied without taking that lock).
 
 **For a read-only browser** every path reads "Set (path hidden)", the sources stay, and every box
 and button is locked. One notice above the rows says what that means, "🔒 Folder paths are hidden
@@ -4505,7 +4530,8 @@ Data locations: a saved settings file read again while no file could be opened f
 the start was refused with "The saved settings file … cannot be read (OSError: Too many open
 files)" until the file changed or the service restarted. *2026-12-19 (BACKLOG 120):* such a start
 says the same words now, the children after it "✕ Refused" with them, and the next start reads
-the file again.
+the file again (a test run, which checks its report's place first, says that this place cannot
+be checked, in the same class's words and step; fix round 1).
 **Data Paths and its Save Path are gone**: the workspace
 is the run bar's choice, and the dashboard no longer reads or writes
 `.shepherd_training_config.json` in the server's working directory (a file left there is

@@ -2714,11 +2714,22 @@ shell 或從服務啟動：這個版本的鎖看不到較早版本所啟動的�
 files): the workspaces folder is not known. Ask the administrator to check the open-file limit, then try
 again. The GPU lock under it cannot be checked either, so every managed GPU job is refused until the file
 can be read."（權限不足是 "permission to read it is denied"，下一步是檔案的權限；其他原因是 "the system could
-not read it"，下一步是服務日誌）。因此被拒絕的 training、Fine-tune 或測試執行的啟動會說 "The server has too
-many open files, so training did not start. Ask the administrator …"（其他原因是 "The server could not check
-the GPU lock, …"；權限不足則是狀態的那段文字），系統的原文只寫進服務日誌，而下一次啟動會重新讀取檔案：原因
-消除後就會啟動，不必修改檔案，也不必重新啟動服務。之前顯示 "(OSError: Too many open files) … Fix it in
-Settings › Data locations."，而且因為讀取結果被快取，會一直拒絕，直到檔案變更或服務重新啟動為止。
+not read it"，下一步是服務日誌）。因此被拒絕的 training 或 Fine-tune 啟動會說 "The server has too many
+open files, so training did not start. Ask the administrator …"（其他原因是 "The server could not check the
+GPU lock, …"；權限不足則以 "The GPU lock cannot be checked: " 開頭，接著是狀態的那段文字）。測試執行的啟動
+會先檢查報告的位置（修正第 1 輪起），並以同一原因的文字與下一步說明那項拒絕，例如 "The test report …
+cannot be checked against the results registry, so it is not written: The saved settings file … cannot be
+read (the server has too many open files): the results registry is not known. Ask the administrator to check
+the open-file limit, then try again. Nothing was started."。系統的原文只寫進服務日誌，而下一次啟動會重新
+讀取檔案：原因消除後就會啟動，不必修改檔案，也不必重新啟動服務。之前顯示 "(OSError: Too many open files) …
+Fix it in Settings › Data locations."，而且因為讀取結果被快取，會一直拒絕，直到檔案變更或服務重新啟動為止。
+*2026-12-19（BACKLOG 120，修正第 2 輪）：* 工作本身的程序也會讀取這個檔案（它的寫入規則與 GPU 鎖）；系統只在
+那個程序裡拒絕這次讀取時，工作以原因的文字與下一步拒絕並結束，這就是它最後的錯誤；它的輸出說 "The saved
+settings file … cannot be read (…)."，例外則只以一行說明："An unexpected error, written to the service log
+with this job's whole output (job …); Ref: OSError"（權限不足時是 PermissionError：只有例外的類型，絕不是它的
+文字）。系統的原文只寫進服務日誌：在此之前，每位檢視者都會在
+工作的狀態與錯誤橫幅的 Details 中看到它。權限不足與其他原因一樣，視為鎖無法檢查：啟動以 "The GPU lock
+cannot be checked: " 開頭（之前是 "cannot be used"，後面的文字卻說鎖無法檢查）。
 
 `train_model.py` 與 `measure_scorer.py` 在讀完命令列後立刻取鎖——在解析裝置或讀取任何輸入
 之前——並持有到結束。鎖被占用時，它們會再嘗試約一秒（讓剛要結束的工作不會擋下下一個），
@@ -3201,7 +3212,15 @@ refused: the GPU lock cannot be checked, because the saved settings file cannot 
 many open files). Ask the administrator to check the open-file limit, then try again."；GPU chip 的 ⓘ 對每位
 檢視者都以 "The GPU lock cannot be checked: managed jobs are refused until the server can check it." 開頭。
 同一個頁面（Data locations、Datasets › Sources）只讀取這個檔案一次，因此不會一邊說檔案無法讀取、一邊顯示
-從它讀到的資料夾。
+從它讀到的資料夾。*2026-12-19（BACKLOG 120，修正第 2 輪）：* 權限不足而無法讀取這個檔案時，也是以這句開頭
+（之前是 "The GPU lock cannot be used: …"）。這個頁面的 GPU 鎖檢視（`GET /api/v1/settings/deployment`、
+`scripts/deployment_settings.py show`）與每次 GPU 啟動及 chip 一樣檢查鎖的位置：工作區資料夾與來源檔或傳輸
+資料夾重疊、或無法與儲存在讀不出的檔案裡的這類資料夾比對時，鎖顯示為「未設定」（not configured），operator
+看到鎖的問題，其他人看到 chip 的開頭句；之前顯示已設定且沒有問題。Apply 會取舊工作區資料夾底下的 GPU 鎖；
+若在 Apply 自己的讀取之後，再次讀取檔案被拒絕，以致無法檢查那個鎖的位置，Apply 不套用任何東西，並說
+"Nothing was applied: The GPU lock … cannot be checked against the workspaces folder, so it is not written:
+The saved settings file … cannot be read (…): the workspaces folder is not known. Ask the administrator to …,
+then try again."（之前它沒有取那個鎖就套用了）。
 
 **對唯讀的瀏覽器**，每個路徑都顯示「Set (path hidden)」，來源照樣顯示，每個路徑框與按鈕都上鎖。
 各列上方的一則通知說明這代表什麼：「🔒 Folder paths are hidden in this read-only view.」（自 2026-11-24
@@ -4226,7 +4245,8 @@ check the GPU lock, so training did not start. Ask the administrator …"，因�
 2026-12-19 之前，工作區資料夾儲存在 Settings › Data locations 時並非如此：若在無法開啟任何檔案的當下需要
 重新讀取已儲存的設定檔，最先失敗的是這次讀取，啟動會以 "The saved settings file … cannot be read (OSError:
 Too many open files)" 被拒絕，直到檔案變更或服務重新啟動為止。*2026-12-19（BACKLOG 120）：* 現在這樣的
-啟動也說同樣的話，之後的子模型以這段文字顯示「✕ Refused」，而下一次啟動會重新讀取檔案。
+啟動也說同樣的話，之後的子模型以這段文字顯示「✕ Refused」，而下一次啟動會重新讀取檔案（測試執行會先檢查
+報告的位置，以同一原因的文字與下一步說明這個位置無法檢查；修正第 1 輪）。
 **Data Paths 與它的 Save Path 已移除**：workspace 由 run bar 選擇，儀表板不再
 讀取或寫入伺服器工作目錄中的 `.shepherd_training_config.json`（留在那裡的檔案會被忽略；是否
 提供「Save as the default dataset」是擁有者要決定的問題）。參數放不進視窗時（兩個收合區都收合時，
