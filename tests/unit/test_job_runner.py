@@ -433,8 +433,8 @@ def test_a_start_whose_saved_settings_the_system_refuses_says_its_class_and_the_
                   "administrator to check the open-file limit, then try again.",
         "EIO": "The server could not check the GPU lock, so training did not start. Ask the "
                "administrator to check the service log for the cause, then try again.",
-        "EACCES": f"The GPU lock cannot be used: The saved settings file {settings} cannot be "
-                  "read (permission to read it is denied): the workspaces folder is not "
+        "EACCES": f"The GPU lock cannot be checked: The saved settings file {settings} cannot "
+                  "be read (permission to read it is denied): the workspaces folder is not "
                   "known. Ask the administrator to check the file's permissions, then try "
                   "again. The GPU lock under it cannot be checked either, so every managed "
                   "GPU job is refused until the file can be read. Nothing was started.",

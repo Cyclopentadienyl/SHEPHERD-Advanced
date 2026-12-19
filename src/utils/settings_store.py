@@ -79,7 +79,7 @@ from src.config.deployment_settings import (
     SETTING_KEYS,
 )
 from src.utils.file_lock import FileLockBusy, exclusive_lock
-from src.utils.gpu_lock import GpuLock, GpuLockBusy, place_refused, probe
+from src.utils.gpu_lock import GpuLock, GpuLockBusy, GpuLockMisconfigured, place_refused, probe
 
 #: How long a write waits for another writer of the file before it refuses.
 WRITE_GRACE_SECONDS = 5.0
@@ -478,7 +478,11 @@ def apply_saved(environ: Optional[Mapping[str, str]] = None, *,
     Held, the key waits as for any held lock; free or absent, nothing is made
     there, since no GPU job of this configuration can take it (`take_gpu_lock`
     refuses that place), and the Apply goes on, so it can still correct the
-    folders."""
+    folders. **A lock file whose place cannot be checked** (a folder it is
+    compared with would come from the saved file, whose read the system refused
+    since Apply's own: `place_refused` raises) refuses the Apply, in that
+    refusal's words, the read's class and step, applying nothing (BACKLOG 120,
+    fix round 2, G3: it was probed only, and the new folder applied)."""
     place = _place(environ)
     if not isinstance(place, Path):
         return ApplyOutcome(False, False, f"Nothing is saved: {place}.")
@@ -521,6 +525,11 @@ def apply_saved(environ: Optional[Mapping[str, str]] = None, *,
                                              command=APPLY_COMMAND).acquire(grace=0))
                     except GpuLockBusy as exc:
                         why = lock_busy_words(exc.path, exc.holder)
+                    except GpuLockMisconfigured as exc:
+                        # Its place not known: a read of the saved file refused since
+                        # this one (BACKLOG 120, fix round 2, G3). Refused, never only
+                        # probed, so no GPU job under the old folder starts meanwhile.
+                        return ApplyOutcome(False, False, f"Nothing was applied: {exc}")
                     except OSError as exc:
                         why = lock_unchecked_words(lock_file, exc)
                     if why:

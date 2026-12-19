@@ -13,7 +13,9 @@ the service restarted, while reading the same file again worked.
   (its ``strerror``): no problem, refusal, status or page may say it, and the
   service log must. Every other read is the real one. `hits` counts the reads
   it refused; with `shots`, it disarms itself after that many (a fault that
-  clears within one view: BACKLOG 120, fix round 1, F3).
+  clears within one view: BACKLOG 120, fix round 1, F3); with `skip`, the first
+  that many reads while armed are real (a fault that begins after a writer's own
+  read under the file's lock: BACKLOG 120, fix round 2, G3).
 - `CLASSES`: the errnos a test covers and their class, as
   `src.config.system_refusals` names it.
 - `NoFreeDescriptors()`: a real exhaustion (POSIX), the process's soft
@@ -49,17 +51,21 @@ class RefusedReads:
     while `armed` (see the module docstring)."""
 
     def __init__(self, monkeypatch: Any, path: Path, code: int, marker: str,
-                 armed: bool = True, shots: int | None = None) -> None:
+                 armed: bool = True, shots: int | None = None, skip: int = 0) -> None:
         self.path = Path(path)
         self.code = code
         self.marker = marker
         self.armed = armed
         self.shots = shots
+        self.skip = skip
         self.hits = 0
         real = Path.read_bytes
 
         def read_bytes(file: Path) -> bytes:
             if self.armed and Path(file) == self.path:
+                if self.skip > 0:
+                    self.skip -= 1
+                    return real(file)
                 self.hits += 1
                 if self.shots is not None and self.hits >= self.shots:
                     self.armed = False

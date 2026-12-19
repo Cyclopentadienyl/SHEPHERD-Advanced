@@ -465,7 +465,17 @@ def _read_bytes(path: Path) -> bytes | SavedFile:
     absent (nothing saved), a directory, or a read the system refused, said by
     its class (the module docstring's "A read the system refuses"), whose
     exception is written to the service log here, once, with the file and its
-    errno."""
+    errno.
+
+    **The logged line says the class; the exception is the traceback under
+    it** (BACKLOG 120, fix round 2, G1), as a job script logs one it goes on
+    after (`scripts/train_model.py`'s torch.compile warning; the review of lane
+    G, LR2G-TAIL-2): a job's process reads this file too (its write rule, its
+    GPU lock), and its log is its output, whose tail the job's status, error
+    message and banner show to every viewer (`training_manager.OutputTail`),
+    which says a logged traceback in one line by its type; the service log
+    keeps the whole output. The line held the exception's text until then, so
+    the system's text reached the job's status for both access levels."""
     try:
         return path.read_bytes()
     except FileNotFoundError:
@@ -474,8 +484,8 @@ def _read_bytes(path: Path) -> bytes | SavedFile:
         return _unreadable(path, "it is a directory", repairable=False)
     except OSError as exc:
         refused = cause_class(exc)
-        logger.warning("The saved settings file %s cannot be read (%s, errno %s): %s",
-                       path, type(exc).__name__, exc.errno, exc)
+        logger.warning("The saved settings file %s cannot be read (%s).", path,
+                       REFUSED_READ_WORDS[refused], exc_info=exc)
         return _unreadable(path, REFUSED_READ_WORDS[refused],
                            repairable=False)._replace(refused_by_system=refused)
 

@@ -1312,6 +1312,58 @@ class TestSavingApplyingAndRepairing:
         assert store.apply_saved(environ).applied
         assert ss.workspaces_root(environ).value == folders["other"].resolve()
 
+    @pytest.mark.parametrize("shots", [None, 2])
+    def test_an_apply_whose_check_of_the_old_lock_s_place_the_system_refuses_applies_nothing(
+            self, store, saved_file, folders, monkeypatch, caplog, shots):
+        """BACKLOG 120, fix round 2, G3 (the probe of wt/s120's f1f2057d): Apply of a new
+        workspaces folder takes the GPU lock under the old one, unless the write rule
+        refuses that place, when it only probes it. A read of the saved file the system
+        refused after Apply's own (the cache cold) made the lock's place "not known",
+        which `place_refused` took as refused: the old lock was never taken, and the new
+        folder was applied ("Applied: the saved data locations are now in use."), so a
+        GPU job under the old folder could start in between. A place not known refuses
+        the Apply, in the class's words and step, taking and writing nothing; the next
+        Apply, the cause gone, takes the old lock and applies."""
+        import logging
+
+        from src.utils import gpu_lock
+        from tests.fixtures.refused_reads import RefusedReads, identity, rewrite
+
+        path, environ = saved_file
+        _write_saved(path, {"workspaces_root": str(folders["workspaces"])},
+                     saved={"workspaces_root": str(folders["other"])})
+        rewrite(path)                                          # Settings' write: a cold cache
+        before = identity(path)
+        old_lock = folders["workspaces"].resolve() / ss.GPU_LOCK_FILE_NAME
+        taken = []
+        real = gpu_lock.GpuLock.acquire
+
+        def acquire(lock, *args, **kwargs):
+            taken.append(lock.path)
+            return real(lock, *args, **kwargs)
+
+        monkeypatch.setattr(gpu_lock.GpuLock, "acquire", acquire)
+        marker = "S120_SYNTHETIC_APPLY_LOCK"
+        refused = RefusedReads(monkeypatch, path, errno.EIO, marker, shots=shots, skip=1)
+        with caplog.at_level(logging.WARNING):
+            outcome = store.apply_saved(environ)
+        refused.armed = False                                  # the cause gone
+        assert refused.hits >= 2, "Apply's own read went ahead; later ones were refused"
+        assert (outcome.applied, taken) == (False, []), outcome.message
+        assert identity(path) == before, "nothing was written"
+        assert outcome.message.startswith(
+            f"Nothing was applied: The GPU lock {old_lock} cannot be checked against "), (
+            outcome.message)
+        assert (f"so it is not written: The saved settings file {path} cannot be read (the "
+                "system could not read it): ") in outcome.message
+        assert outcome.message.endswith(
+            "Ask the administrator to check the service log for the cause, then try again.")
+        assert [text for text in (marker, "Errno", "OSError") if text in outcome.message] == []
+        assert marker in caplog.text, "the system's text is in the service log"
+        again = store.apply_saved(environ)
+        assert again.applied and taken == [old_lock], (again.message, taken)
+        assert ss.workspaces_root(environ).value == folders["other"].resolve()
+
     def test_an_apply_waits_for_the_lock_in_effect_too(self, store, saved_file, folders):
         """With the root set at start, the registry still comes from the file:
         a job under the environment's lock keeps it until it ends."""
@@ -1667,11 +1719,9 @@ class TestTheOneViewOfTheDataLocations:
         hidden = answers["read-only"]
         assert hidden["settings_file"]["problem"] == (
             view.file.problem.replace(str(path), "a server path"))
-        # The GPU chip's words (fix round 1, F4): a lock not checked for a shortage of open
-        # files or another cause, one not usable for a permission refusal of the file.
-        lead = ("The GPU lock cannot be used: managed jobs are refused until it is fixed."
-                if errno_name == "EACCES" else
-                "The GPU lock cannot be checked: managed jobs are refused until the server "
+        # The GPU chip's words (fix round 1, F4): a lock not checked, for every class (fix
+        # round 2, G5: a permission refusal of the file read "cannot be used").
+        lead = ("The GPU lock cannot be checked: managed jobs are refused until the server "
                 "can check it.")
         assert hidden["gpu_lock"]["problem"] == (
             f"{lead} An operator sees why in Settings › Data locations.")
@@ -1710,6 +1760,56 @@ class TestTheOneViewOfTheDataLocations:
         assert again.file.problem is None
         assert again.field("registry").value == str(folders["registry"].resolve())
         assert again.gpu_lock.value == folders["workspaces"].resolve() / ss.GPU_LOCK_FILE_NAME
+
+    @pytest.mark.parametrize("cause", ["EMFILE", "EIO", "EACCES", "inside"])
+    def test_the_view_s_gpu_lock_is_the_lock_s_state(self, saved_file, folders, monkeypatch,
+                                                     cause):
+        """BACKLOG 120, fix round 2, G2 (the probe of wt/s120's f1f2057d): the workspaces
+        folder set at start and the source files folder saved in Settings, the lock's place
+        is checked against that folder (the write rule). With the saved file's read refused,
+        `lock_state` (the GPU chip, every GPU start) said the lock "cannot be checked against
+        the source files folder", while the view (Settings, ``GET
+        /api/v1/settings/deployment``, ``show``) read only the lock's location and said it
+        configured with no problem, for either viewer; the same for a source files folder
+        saved inside the workspaces folder, the file readable ("inside": the chip "not
+        usable", the view configured). The view's lock is the lock's state, by one rule
+        (`gpu_lock.lock_place`): not configured, the same problem for an operator, the
+        chip's lead for anyone else; the next view, the cause gone, finds it."""
+        import json
+
+        from src.utils.deployment_view import OPERATOR_SEES_WHY, as_dict, deployment_view
+        from src.utils.gpu_lock import lock_state
+        from tests.fixtures.refused_reads import RefusedReads, rewrite
+
+        path, environ = saved_file
+        sources = folders["other"] if cause != "inside" else folders["workspaces"] / "inside"
+        sources.mkdir(exist_ok=True)
+        _write_saved(path, {"sources_dir": str(sources), "intake_dir": str(folders["intake"])})
+        environ = {**environ, ss.ENV_WORKSPACES_ROOT: str(folders["workspaces"])}
+        rewrite(path)                                          # Settings' write: a cold cache
+        marker = f"S120_SYNTHETIC_VIEW_LOCK_{cause}"
+        refused = RefusedReads(monkeypatch, path, getattr(errno, cause, 0), marker,
+                               armed=cause != "inside")
+        state = lock_state(environ)
+        view = deployment_view(environ)
+        answers = {access: as_dict(view, paths_shown=access == "operator")["gpu_lock"]
+                   for access in ("read-only", "operator")}
+        assert state["configured"] is False and state["problem"], state
+        lead = (ss.GPU_LOCK_NOT_CHECKED if cause != "inside" else
+                "The GPU lock cannot be used, so every managed GPU job is refused until the "
+                "workspaces folder is corrected:")
+        assert answers["operator"] == {"path": None, "configured": False,
+                                       "problem": state["problem"]}
+        assert answers["read-only"]["configured"] is False
+        assert answers["read-only"]["problem"].startswith(lead), answers["read-only"]
+        assert OPERATOR_SEES_WHY.split(" ", 1)[1] in answers["read-only"]["problem"]
+        assert [text for text in (marker, "Errno", "OSError", str(path), str(sources))
+                if text in json.dumps(answers["read-only"])] == []
+        refused.armed = False
+        if cause != "inside":
+            again = as_dict(deployment_view(environ), paths_shown=True)["gpu_lock"]
+            assert (again["configured"], again["problem"]) == (True, None)
+            assert lock_state(environ)["configured"] is True
 
     @pytest.mark.parametrize("case", ["mode not set", "mode not M1", "no workspaces folder",
                                       "workspaces folder refused", "settings file refused",

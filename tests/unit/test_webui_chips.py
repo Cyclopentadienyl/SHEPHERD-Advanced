@@ -694,13 +694,60 @@ def test_the_gpu_chip_and_the_read_only_view_say_a_refused_read_in_one_set_of_wo
     hidden = c.gpu_chip_from(None, lock, operator=False).detail.splitlines()
     shown = c.gpu_chip_from(None, lock, operator=True).detail.splitlines()
     view = as_dict(deployment_view(), paths_shown=False)["gpu_lock"]["problem"]
-    lead = ("The GPU lock cannot be used: managed jobs are refused until it is fixed."
-            if errno_name == "EACCES" else
-            "The GPU lock cannot be checked: managed jobs are refused until the server can "
+    # A lock not checked for every class (fix round 2, G5: a permission refusal of the file
+    # led "The GPU lock cannot be used: managed jobs are refused until it is fixed.").
+    lead = ("The GPU lock cannot be checked: managed jobs are refused until the server can "
             "check it.")
     assert hidden[:2] == [lead, c.GPU_LOCK_WHY_HIDDEN]
     assert shown[0] == lead and shown[1] == lock["problem"]
     assert view == f"{hidden[0]} {hidden[1]}"
+
+
+@pytest.mark.parametrize("errno_name", ["EACCES", "EPERM"])
+def test_a_permission_refusal_of_the_settings_file_leads_the_gpu_lock_as_not_checked(
+        monkeypatch, tmp_path, errno_name):
+    """BACKLOG 120, fix round 2, G5 (the probe of wt/s120's f1f2057d): with the workspaces
+    folder saved in Settings and the read of the settings file refused for permission,
+    the operator's GPU chip led "The GPU lock cannot be used: managed jobs are refused
+    until it is fixed." over a problem saying "The GPU lock under it cannot be checked
+    either, so every managed GPU job is refused until the file can be read.", the
+    read-only chip and view said "cannot be used", and CUDA inference "the GPU lock cannot
+    be checked": `lock_state` dropped the permission class, so the lead could not tell
+    it. A lock not known because the system refused the file's read, for any class, is a
+    lock not checked, for every viewer and in the lock's own words; the class stays the
+    status's (`refused_by_system`), and only a shortage of open files or another cause is
+    said as a start the server could not make."""
+    import errno
+    import json
+
+    from src.config import deployment_settings as ds
+    from src.config.server_settings import GPU_LOCK_NOT_CHECKED
+    from src.utils.deployment_view import as_dict, deployment_view
+    from src.utils.gpu_lock import WORKSPACES_ROOT_ENV, lock_state
+    from tests.fixtures.refused_reads import RefusedReads, rewrite
+
+    root = tmp_path / "gpu-root"
+    root.mkdir()
+    settings = tmp_path / "settings" / "deployment.json"
+    settings.parent.mkdir()
+    settings.write_text(json.dumps({"format": ds.FORMAT,
+                                    "applied": {"workspaces_root": str(root)},
+                                    "saved": {"workspaces_root": str(root)}}))
+    monkeypatch.setenv(ds.ENV_SETTINGS_FILE, str(settings))
+    monkeypatch.delenv(WORKSPACES_ROOT_ENV, raising=False)
+    rewrite(settings)
+    RefusedReads(monkeypatch, settings, getattr(errno, errno_name), "S120_SYNTHETIC_CHIP_PERM")
+    lock = lock_state()
+    shown = c.gpu_chip_from(None, lock, operator=True).detail.splitlines()
+    hidden = c.gpu_chip_from(None, lock, operator=False).detail.splitlines()
+    view = as_dict(deployment_view(), paths_shown=False)["gpu_lock"]["problem"]
+    assert shown[0] == hidden[0] == GPU_LOCK_NOT_CHECKED
+    assert shown[1] == lock["problem"] and lock["problem"].endswith(
+        "The GPU lock under it cannot be checked either, so every managed GPU job is refused "
+        "until the file can be read.")
+    assert "check the file's permissions" in lock["problem"]
+    assert view == f"{hidden[0]} {hidden[1]}"
+    assert lock["refused_by_system"] == "permission"
 
 
 #: The header's two chips in a real browser, through the one bubble: each

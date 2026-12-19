@@ -272,9 +272,9 @@ def test_a_check_the_system_refuses_says_its_class_never_its_text(root, monkeypa
      "Ask the administrator to check the open-file limit, then try again."),
     ("EIO", "other", "the system could not read it",
      "Ask the administrator to check the service log for the cause, then try again."),
-    ("EACCES", None, "permission to read it is denied",
+    ("EACCES", "permission", "permission to read it is denied",
      "Ask the administrator to check the file's permissions, then try again."),
-    ("EPERM", None, "permission to read it is denied",
+    ("EPERM", "permission", "permission to read it is denied",
      "Ask the administrator to check the file's permissions, then try again."),
 ])
 def test_a_location_whose_saved_file_the_system_refuses_says_its_class_and_recovers(

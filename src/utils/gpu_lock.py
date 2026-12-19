@@ -132,7 +132,9 @@ SERVING_COMMAND = f"the SHEPHERD service's CUDA inference: {STOP_INFERENCE}"
 #: (`training_manager.start_failure_words`), says so in one set of words.
 #: `lock_state`'s `refused_by_system`: the system refused the lock's check saying
 #: the server has too many open files (`OPEN_FILES`), or for any other cause
-#: (`OTHER_CAUSE`). A caller tells the class by it, never by the words.
+#: (`OTHER_CAUSE`), or refused the saved settings file's read that names the lock,
+#: in that read's class (`PERMISSION` too). A caller tells the class by it, never
+#: by the words.
 
 #: How long a taker keeps trying before it refuses: long enough to step over
 #: the runner's instant check, a holder that has just let go, or the forked
@@ -243,12 +245,50 @@ def place_refused(path: Path, environ: Mapping[str, str] | None = None) -> bool:
     of the folders in use itself, never through `take_gpu_lock`. Such a file is
     probed there, never made (fix round 1 of the write rule, F3): no GPU taker of
     this configuration can take it, and one that exists already is still waited
-    for."""
+    for.
+
+    Raises:
+        GpuLockMisconfigured: whether it is kept apart cannot be told (a folder
+            it is compared with would come from the saved settings file, which
+            cannot be read: `_lock_place_apart`), so the caller refuses (BACKLOG
+            120, fix round 2, G3): it was taken as refused, so Apply only probed
+            the old lock and applied a new workspaces folder without excluding
+            the GPU jobs under the old one."""
     try:
         _lock_place_apart(path, environ)
-    except GpuLockMisconfigured:  # kept apart, or not known to be apart (fix round 1, F1)
+    except GpuLockKeptApart:
         return True
     return False
+
+
+def lock_place(environ: Mapping[str, str] | None = None) -> server_settings.Setting:
+    """**Where the GPU lock is, and whether a taker may make it there**: the one
+    rule `lock_state` (the job runner, the GPU chip, the probe) and the data
+    locations' view (`src.utils.deployment_view`: Settings, ``GET
+    /api/v1/settings/deployment``, ``show``) read the lock's place by (BACKLOG 120,
+    fix round 2, G2): the location (`lock_location`), then the write rule for
+    the lock file (`_lock_place_apart`), as a `server_settings.Setting` of the
+    workspaces root's variable. A lock not configured is `unset`; a root
+    refused, a place kept apart or not known to be apart is the problem in its
+    rule's words, with no value and the class of the system's refusal
+    (`refused_by_system`) when the saved settings file's read was refused; a
+    check the system refused that those do not wrap is `_refused_check`'s, as
+    `lock_state` said it. Until then the view read the location only, and said a
+    lock every GPU start refused configured, with no problem. Reads the settings
+    only; opens no lock file; never raises an `OSError`."""
+    try:
+        path = lock_location(environ)
+        _lock_place_apart(path, environ)
+    except GpuLockNotConfigured as exc:
+        return server_settings.Setting(WORKSPACES_ROOT_ENV, None, str(exc), unset=True)
+    except GpuLockMisconfigured as exc:  # refused, kept apart, or not known to be apart
+        return server_settings.Setting(WORKSPACES_ROOT_ENV, None, str(exc),
+                                       refused_by_system=exc.refused_by_system)
+    except OSError as exc:  # a check `lock_location` does not wrap: still a refusal
+        refused = _refused_check("the GPU lock's location", exc)
+        return server_settings.Setting(WORKSPACES_ROOT_ENV, None, refused["problem"],
+                                       refused_by_system=refused["refused_by_system"])
+    return server_settings.Setting(WORKSPACES_ROOT_ENV, path)
 
 
 def holder_path(lock_path: Path) -> Path:
@@ -530,26 +570,24 @@ def lock_state(environ: Mapping[str, str] | None = None) -> dict[str, Any]:
     None otherwise. **A location not known because the system refused the read
     of the saved settings file** (the workspaces folder saved in Settings;
     BACKLOG 120, the probe of `db264a3a`, N4) is such a check too, logged where
-    that read is caught (`deployment_settings`): too many open files or another
-    cause gives its class here, so a GPU start says the words of a start the
-    server could not make; a permission refusal of that file is its own words,
-    which name the file and who corrects its permissions."""
+    that read is caught (`deployment_settings`), with the read's class here:
+    too many open files or another cause, so a GPU start says the words of a
+    start the server could not make, or a permission refusal (`PERMISSION`),
+    whose start says the location's own words, which name the file and who
+    corrects its permissions. Every class is a lock not checked, for every
+    viewer (`server_settings.gpu_lock_lead`; fix round 2, G5: a permission
+    refusal was given no class here, so the chip led "cannot be used" above a
+    problem that said "cannot be checked"). The location and its place are
+    `lock_place`'s, the rule the data locations' view reads too."""
     state: dict[str, Any] = {"configured": False, "path": None, "held_by": None,
                              "holder": None, "holder_alive": None, "problem": None,
                              "unset": False, "refused_by_system": None}
-    try:
-        path = lock_location(environ)
-        _lock_place_apart(path, environ)
-    except GpuLockNotConfigured as exc:
-        return {**state, "problem": str(exc), "unset": True}
-    except GpuLockKeptApart as exc:
-        return {**state, "problem": str(exc)}
-    except GpuLockMisconfigured as exc:
-        refused = exc.refused_by_system if exc.refused_by_system in (OPEN_FILES,
-                                                                     OTHER_CAUSE) else None
-        return {**state, "problem": str(exc), "refused_by_system": refused}
-    except OSError as exc:  # a check `lock_location` does not wrap: still a refusal
-        return {**state, **_refused_check("the GPU lock's location", exc)}
+    place = lock_place(environ)
+    if place.value is None:
+        if place.unset:
+            return {**state, "problem": place.problem, "unset": True}
+        return {**state, "problem": place.problem, "refused_by_system": place.refused_by_system}
+    path = place.value
     state.update(configured=True, path=str(path))
     try:
         held = _held(path)
@@ -654,6 +692,7 @@ __all__ = [
     "held_by_inference",
     "holder_path",
     "lock_location",
+    "lock_place",
     "lock_state",
     "place_refused",
     "probe",

@@ -1592,8 +1592,8 @@ def test_a_folder_saved_in_a_file_that_cannot_be_read_is_not_known_and_refuses(
     assert said["save"].startswith(f"the source files folder {made['W'] / 'in-src'} cannot be "
                                    "checked against the workspaces folder, so it is not made: ")
     assert all(f"({words}" in text and step in text for text in said.values()), said
-    assert (state["configured"], state["refused_by_system"]) == (
-        False, refused_by if refused_by != "permission" else None)
+    # Every class, a permission refusal too (fix round 2, G5: it was given no class here).
+    assert (state["configured"], state["refused_by_system"]) == (False, refused_by)
     assert state["problem"].startswith(
         f"The GPU lock {made['X'].resolve() / gpu_lock.LOCK_FILE_NAME} cannot be checked "
         "against the source files folder, so it is not written: ")

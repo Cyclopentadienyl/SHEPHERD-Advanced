@@ -158,7 +158,7 @@ from src.config.deployment_settings import (
     KEY_WORKSPACES_ROOT,
     PATH_KEYS,
 )
-from src.config.system_refusals import OPEN_FILES, OTHER_CAUSE
+from src.config.system_refusals import OPEN_FILES, OTHER_CAUSE, PERMISSION
 
 #: The repository this module is part of. Computed from this file, as
 #: `src/config/runtime_presets.py` does, and compared after `resolve()`.
@@ -970,12 +970,15 @@ GPU_LOCK_NOTICE = Notice(
 )
 #: **The lead a GPU lock's problem is said with**, one set of words for the GPU
 #: chip and the read-only deployment view (`gpu_lock_lead`; BACKLOG 120, fix round
-#: 1, F4, 2026-12-19): a lock whose check the system refused, for too many open
-#: files or another cause (its own check, or the read of the saved settings file
-#: that names it: `gpu_lock.lock_state`'s ``refused_by_system``), cannot be
-#: checked; any other problem means it cannot be used. Until then the read-only
-#: view said "cannot be checked … until the settings file can be read" and the
-#: chip "cannot be used … until it is fixed" for the same refused read.
+#: 1, F4, 2026-12-19): a lock whose check the system refused (its own check, for
+#: too many open files or another cause, or the read of the saved settings file
+#: that names it, for any class: `gpu_lock.lock_state`'s ``refused_by_system``)
+#: cannot be checked; any other problem means it cannot be used. Until then the
+#: read-only view said "cannot be checked … until the settings file can be read"
+#: and the chip "cannot be used … until it is fixed" for the same refused read;
+#: until fix round 2 (G5) a permission refusal of that file led "cannot be used"
+#: above its problem's "cannot be checked either", where CUDA said "cannot be
+#: checked".
 GPU_LOCK_NOT_CHECKED = ("The GPU lock cannot be checked: managed jobs are refused until the "
                         "server can check it.")
 GPU_LOCK_NOT_USABLE = "The GPU lock cannot be used: managed jobs are refused until it is fixed."
@@ -984,12 +987,11 @@ GPU_LOCK_NOT_USABLE = "The GPU lock cannot be used: managed jobs are refused unt
 def gpu_lock_lead(refused_by_system: str | None) -> str:
     """The lead of a GPU lock's problem (`GPU_LOCK_NOT_CHECKED`,
     `GPU_LOCK_NOT_USABLE`) by the class of the system's refusal it carries
-    (`src.config.system_refusals`): too many open files or another cause, as
-    `gpu_lock.lock_state` gives them, is a lock not checked; a permission refusal
-    of the saved settings file, which `lock_state` says in the location's own
-    words (naming the file to correct), and every other problem, a lock not
-    usable."""
-    return (GPU_LOCK_NOT_CHECKED if refused_by_system in (OPEN_FILES, OTHER_CAUSE)
+    (`src.config.system_refusals`), as `gpu_lock.lock_state` gives it: any class
+    (too many open files, another cause, a permission refusal of the saved
+    settings file) is a lock not checked; every other problem (None), a lock
+    not usable."""
+    return (GPU_LOCK_NOT_CHECKED if refused_by_system in (OPEN_FILES, OTHER_CAUSE, PERMISSION)
             else GPU_LOCK_NOT_USABLE)
 
 

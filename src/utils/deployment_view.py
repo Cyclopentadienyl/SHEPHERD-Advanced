@@ -16,6 +16,12 @@ compared. This module is that one view; it reads nothing of its own:
   (`server_settings.configured`);
 - what is **saved** and **pending** (saved in Settings, not applied yet) is the
   saved file's (`src.config.deployment_settings.read_saved`);
+- the **GPU lock** is the one rule the lock's state reads its place by
+  (`src.utils.gpu_lock.lock_place`: its location, then the write rule for the
+  lock file), so a lock every GPU start refuses (kept apart, or not known to be
+  apart while the saved file cannot be read) is never shown configured with no
+  problem (BACKLOG 120, fix round 2, G2, 2026-12-19: the view read the location
+  only);
 - why a pending change is not applied yet is **the check Apply makes**, read
   without acting, **key by key** (`settings_store.waits_for` over
   `settings_store.APPLY_GATES`): the job runner's slots, when the caller has
@@ -63,6 +69,7 @@ from src.config.deployment_settings import (
     KEY_WORKSPACES_ROOT,
     KEYS,
 )
+from src.utils.gpu_lock import lock_place
 from src.utils.path_redaction import SERVER_PATH, redact_paths
 
 #: What a hidden path reads as: the words every surface uses for one.
@@ -327,7 +334,7 @@ def _deployment_view(environ: Mapping[str, str] | None, *,
             applied_at=saved_file.applied_at, saved_at=saved_file.saved_at,
             next_step=saved_file.next_step),
         mode=server_settings.deployment_mode(environ),
-        gpu_lock=server_settings.gpu_lock_location(environ),
+        gpu_lock=lock_place(environ),
         pending=pending,
         pending_reason=sentence,
         held=held,
@@ -389,12 +396,14 @@ def file_problem_words(file: FileView, *, paths_shown: bool) -> Optional[str]:
 
 def _lock_problem_words(lock: Any, *, paths_shown: bool) -> Optional[str]:
     """The GPU lock's problem as a viewer may read it: hidden, a refused or
-    unknown workspaces folder in fixed words (its words are the folder's
-    refusal); a location not known because the system refused the saved
-    file's read (`refused_by_system`, BACKLOG 120) never as a folder to
-    correct, but in the GPU chip's words (`src.webui.components.chips`), its
-    lead by the same rule (`server_settings.gpu_lock_lead`; fix round 1, F4:
-    they said the same refused read two ways) and where an operator sees why."""
+    unknown workspaces folder, or a place the write rule refuses
+    (`gpu_lock.lock_place`), in fixed words (its words are the folder's
+    refusal or the rule's, which name paths); a location or place not known
+    because the system refused the saved file's read (`refused_by_system`,
+    BACKLOG 120) never as a folder to correct, but in the GPU chip's words
+    (`src.webui.components.chips`), its lead by the same rule
+    (`server_settings.gpu_lock_lead`; fix round 1, F4: they said the same
+    refused read two ways) and where an operator sees why."""
     if paths_shown or lock.problem is None:
         return lock.problem
     if lock.unset:

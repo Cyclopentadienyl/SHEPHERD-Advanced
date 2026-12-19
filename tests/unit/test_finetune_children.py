@@ -856,8 +856,8 @@ def test_the_children_after_one_whose_saved_settings_the_system_refuses_say_its_
         "EMFILE": OPEN_FILES,
         "EIO": ("The server could not check the GPU lock, so training did not start. Ask the "
                 "administrator to check the service log for the cause, then try again."),
-        "EACCES": (f"The GPU lock cannot be used: The saved settings file {settings} cannot be "
-                   "read (permission to read it is denied): the workspaces folder is not known. "
+        "EACCES": (f"The GPU lock cannot be checked: The saved settings file {settings} cannot "
+                   "be read (permission to read it is denied): the workspaces folder is not known. "
                    "Ask the administrator to check the file's permissions, then try again. The "
                    "GPU lock under it cannot be checked either, so every managed GPU job is "
                    "refused until the file can be read. Nothing was started."),
@@ -899,6 +899,94 @@ def test_the_children_after_one_whose_saved_settings_the_system_refuses_say_its_
         first.finish(0)
         later.finish(0)
         _wait(lambda: manager.active_job() is None)
+
+
+#: Imported by `site` as a job's interpreter starts (on its PYTHONPATH): in that
+#: process only, every read of one file (the saved settings file) is refused as
+#: the system refuses it, with a marker standing where the system's text would be.
+_OWN_READ_REFUSED = '''
+import json, os, pathlib
+_asked = os.environ.get("SHEPHERD_TEST_REFUSED_READ")
+if _asked:
+    _path, _code, _marker = json.loads(_asked)
+    _real = pathlib.Path.read_bytes
+
+    def _read_bytes(self):
+        if str(self) == _path:
+            raise OSError(_code, _marker, _path)
+        return _real(self)
+
+    pathlib.Path.read_bytes = _read_bytes
+'''
+
+
+@pytest.mark.parametrize("errno_name, words, step", [
+    ("EIO", "the system could not read it", "check the service log for the cause"),
+    ("ENFILE", "the server has too many open files", "check the open-file limit"),
+    ("EACCES", "permission to read it is denied", "check the file's permissions"),
+])
+def test_a_job_whose_own_read_of_the_saved_settings_the_system_refuses_shows_none_of_its_text(
+        base, tmp_path, monkeypatch, caplog, errno_name, words, step):
+    """BACKLOG 120, fix round 2, G1 (the probe of wt/s120's f1f2057d): a GPU job's process
+    reads the saved settings file itself (`train_model.py`'s write rule and GPU lock). When
+    the system refused that read in the job's process only, its refusal was in the class's
+    words, but the line the settings module logged there, "The saved settings file … cannot
+    be read (OSError, errno 5): [Errno 5] <the system's text>: '<path>'", is the job's
+    output, so the system's text reached the job's error message, the status for an
+    operator and a read-only viewer, and the error banner's "Last error printed" (at
+    `15176dfd`, the refusal line itself carried it). The line says the class; the
+    exception goes under it as a logged traceback, which the job's tail says in one line
+    and the service log keeps whole; the job fails with its refusal, in the class's words
+    and step, as its last error."""
+    import errno
+    import json
+    import logging
+    import os
+
+    from src.config import deployment_settings as ds
+    from src.webui.components import training_console as tc
+    from tests.unit.test_training_api import _http_status
+
+    marker = f"S120_SYNTHETIC_OWN_READ_{errno_name}"
+    code = getattr(errno, errno_name)
+    root = base[0].parent
+    settings = Path(os.environ[ds.ENV_SETTINGS_FILE])
+    settings.parent.mkdir(parents=True, exist_ok=True)
+    settings.write_text(json.dumps({"format": ds.FORMAT, "applied": {"workspaces_root": str(root)},
+                                    "saved": {"workspaces_root": str(root)}}))
+    monkeypatch.delenv("SHEPHERD_WORKSPACES_ROOT", raising=False)
+    inject = tmp_path / "inject"
+    inject.mkdir()
+    (inject / "sitecustomize.py").write_text(_OWN_READ_REFUSED)
+    monkeypatch.setenv("PYTHONPATH", os.pathsep.join(
+        part for part in (str(inject), os.environ.get("PYTHONPATH")) if part))
+    monkeypatch.setenv("SHEPHERD_TEST_REFUSED_READ", json.dumps([str(settings), code, marker]))
+    manager = TrainingManager()
+    try:
+        with caplog.at_level(logging.INFO):
+            reply = manager.start_training({"data_dir": str(base[0]), "learning_stage": "base",
+                                            "device": "cpu", "num_epochs": 1})
+            assert reply["success"], reply                # the service's own read works
+            _wait(lambda: manager.active_job() is None, 240)
+        status = manager.get_status()
+        banner, _key = tc._build_error_banner_payload(status, None)
+        shown = {"status": json.dumps(status, default=str),
+                 "operator's status": json.dumps(_http_status(manager, monkeypatch)),
+                 "read-only status": json.dumps(_http_status(manager, monkeypatch,
+                                                             operator=False)),
+                 "banner": banner or ""}
+        assert status["status"] == "failed", status
+        assert [place for place, text in shown.items()
+                if marker in text or "Errno" in text or os.strerror(code) in text] == []
+        tail = status["error_message"].partition(tm.LAST_OUTPUT)[2].splitlines()
+        last = tc.last_error_line(tail)
+        assert last is not None and last.startswith("train_model: refused: "), tail
+        assert f"({words})" in last and f"Ask the administrator to {step}, then try again." in (
+            last), last
+        assert marker in caplog.text, "the system's text is in the service log"
+    finally:
+        if manager.active_job() is not None:               # a test that failed: no orphan
+            manager.stop_training()
 
 
 @pytest.mark.parametrize("change, fragment", [

@@ -165,6 +165,7 @@ from src.config.atomic_json import ensure_directory, write_json_atomic
 from src.config.serving_device import requested_serving_device
 from src.utils.gpu_lock import (
     OPEN_FILES,
+    OTHER_CAUSE,
     STOP_INFERENCE,
     TOO_MANY_OPEN_FILES,
     held_by_inference,
@@ -1761,14 +1762,18 @@ class TrainingManager:
         if wanted.resource != GPU:
             return None
         lock = lock_state()
-        if lock.get("refused_by_system"):
+        if lock.get("refused_by_system") in (OPEN_FILES, OTHER_CAUSE):
             # The system refused the lock's check (with no descriptor free, the first step
             # of a start that fails): a start the server could not make, said by the cause's
             # class as at its process; `lock_state` logged the exception (R2 fix round 2, N1).
             return start_failure_words(wanted, open_files=lock["refused_by_system"] == OPEN_FILES,
                                        lock_check=True)
         if lock["problem"]:
-            return f"The GPU lock cannot be used: {lock['problem']} Nothing was started."
+            # A permission refusal of the saved settings file that names the lock is a lock
+            # not checked, as every viewer reads it (`server_settings.gpu_lock_lead`; BACKLOG
+            # 120, fix round 2, G5), in the location's own words: the file and its step.
+            how = "checked" if lock.get("refused_by_system") else "used"
+            return f"The GPU lock cannot be {how}: {lock['problem']} Nothing was started."
         if lock["held_by"]:
             if held_by_inference(lock):
                 return ("The GPU is in use by this service's inference: a model is loaded on "
