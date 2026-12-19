@@ -495,6 +495,43 @@ class TestTheRecordMustBeTheOneBound:
         assert (summary["binding"], summary["origin"]) == ("verified", "synthetic")
         assert summary["incomplete_by_design"], "what the record does not establish is shown"
 
+    def test_the_files_record_a_4f634d2_build_wrote_is_verified(self, tmp_path):
+        """K00's historical load (2026-12-19): the manifest, graph and dataset
+        record 4f634d2 wrote for a build of the sources fixture
+        (`tests/fixtures/history/4f634d2`, its README says how), read as a
+        consumer reads them: the manifest (schema 3), the graph it binds, then
+        the record bound to both, verified with origin `files` and the four
+        inputs by digest. The annotation files' declared versions are null, as
+        that build recorded them (the K00 inventory: the declared version is
+        recorded two ways). A change to these readers that stops an older
+        workspace from reading fails here."""
+        import shutil
+
+        from src.kg.artifacts import read_split_manifest, verify_dataset_record
+        from src.kg.graph import KnowledgeGraph
+
+        history = Path(__file__).resolve().parents[1] / "fixtures" / "history" / "4f634d2"
+        workspace = tmp_path / "ws"
+        shutil.copytree(history / "workspace", workspace)
+
+        manifest = read_split_manifest(workspace)
+        graph = KnowledgeGraph.read_json(workspace / "kg.json")
+        assert graph.identity.sha256 == manifest.manifest["artifacts"]["kg"]
+        assert (graph.kg.total_nodes, sum(graph.kg.num_edges.values())) == (27, 69)
+        record = verify_dataset_record(manifest, graph.identity.sha256)
+
+        assert (record.binding, record.origin) == ("verified", "files")
+        # The store 4f634d2 wrote from the same files: <role>/<sha256>/<file>.
+        kept = {path.parts[-3]: _sha256(path)
+                for path in (history / "sources").glob("*/*/*")
+                if not path.name.startswith("receipt-")}
+        assert {entry["role"]: (entry["digest"], entry["declared_version"])
+                for entry in record.record["sources"]} == {
+            "mondo": (kept["mondo"], "releases/2026-11-03"),
+            "hpo": (kept["hpo"], "hp/releases/2026-09-01"),
+            "phenotype_hpoa": (kept["phenotype_hpoa"], None),
+            "genes_to_phenotype": (kept["genes_to_phenotype"], None)}
+
     def test_another_workspaces_record_in_its_place_is_a_mismatch(self, tmp_path):
         """The swap every file survives well-formed: B's record beside A's graph.
         The manifest's binding catches the bytes."""

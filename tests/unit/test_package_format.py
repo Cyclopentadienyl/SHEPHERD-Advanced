@@ -1458,6 +1458,30 @@ def test_the_format_string_stays_and_a_later_one_is_newer():
     assert (refused.state, refused.words) == ("newer", NEWER)
 
 
+def test_a_package_record_4f634d2_wrote_is_read_as_written():
+    """K00's historical load (2026-12-19): the record of a workspace package
+    4f634d2 exported with its four sources (`tests/fixtures/history/4f634d2`,
+    its README says how) parses at this version: its workspace by the
+    fingerprint of the manifest that build wrote, its sources by the digests
+    of the files it was built from, and its 13 members."""
+    history = Path(__file__).resolve().parents[1] / "fixtures" / "history" / "4f634d2"
+    manifest = pf.parse_manifest((history / "package" / "shepherd-package.json").read_bytes())
+
+    def sha(path):
+        return hashlib.sha256(path.read_bytes()).hexdigest()
+
+    kept = {path.parts[-3]: sha(path) for path in (history / "sources").glob("*/*/*")
+            if not path.name.startswith("receipt-")}
+    assert (manifest.contents, manifest.model, manifest.workspace_name) == (
+        "workspace", None, "k00hist")
+    assert manifest.fingerprint == sha(history / "workspace" / "split_manifest.json")
+    assert {source.role: source.sha256 for source in manifest.sources} == kept
+    members = {member.path: member.sha256 for member in manifest.members}
+    assert len(members) == 13
+    for name in ("kg.json", "kg.provenance.json", "split_manifest.json", "workspace_build.json"):
+        assert members[f"workspace/{name}"] == sha(history / "workspace" / name)
+
+
 def _lineage_record(**change) -> dict:
     """The record of a package that does not carry the base, its first generation
     changed by `change` (key: value; a value of ``...`` deletes the key)."""

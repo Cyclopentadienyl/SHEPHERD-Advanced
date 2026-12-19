@@ -24,6 +24,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import shutil
 import socket
 import stat
 from pathlib import Path
@@ -32,11 +33,14 @@ import pytest
 
 from src.api.services import server_lists
 from src.config import server_settings
+from src.config.kg_sources import SOURCE_ROLES
 from src.kg import source_store
 from src.kg.source_store import Receipt, SourceRefused
 from src.utils import file_modes
 
 FIXTURE = Path(__file__).resolve().parents[1] / "fixtures" / "sources"
+#: The source store 4f634d2 wrote (K00, 2026-12-19; its README says how).
+HISTORY_4F634D2 = Path(__file__).resolve().parents[1] / "fixtures" / "history" / "4f634d2"
 
 
 def _staged(directory: Path, data: bytes, name: str = "staged.part") -> Path:
@@ -422,6 +426,26 @@ class TestListAndResolve:
             monkeypatch.setattr(socket, name, refused)
         assert source_store.list_store(root)[0].buildable
         assert source_store.resolve(root, "phenotype_hpoa", kept.sha256) == kept.path
+
+    def test_a_store_4f634d2_wrote_lists_and_resolves_as_it_was_written(self, root):
+        """K00's historical load (2026-12-19): the store an older version wrote,
+        its files and receipts as 4f634d2 wrote them, the revision the GB10 graph
+        was built at. Each file is listed with its one receipt, ready to build,
+        and resolves for a build; a change to the receipt or its reader that
+        stops an older store from reading fails here."""
+        shutil.copytree(HISTORY_4F634D2 / "sources", root, dirs_exist_ok=True)
+
+        entries = source_store.list_store(root)
+        assert [(e.role, e.problem, e.buildable) for e in entries] == [
+            (role, None, True) for role in SOURCE_ROLES]
+        for entry in entries:
+            [receipt] = entry.receipts
+            assert (receipt.method, receipt.verification) == ("server_file", "buildable")
+            assert receipt.sha256 == hashlib.sha256(entry.path.read_bytes()).hexdigest()
+            assert source_store.resolve_entry(root, entry.role, entry.sha256).path == entry.path
+        assert {e.role: e.declared_version for e in entries} == {
+            "mondo": "releases/2026-11-03", "hpo": "hp/releases/2026-09-01",
+            "phenotype_hpoa": "2026-09-02", "genes_to_phenotype": None}
 
 
 class TestTheServerListers:

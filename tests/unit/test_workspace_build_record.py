@@ -237,6 +237,16 @@ class TestTheReaderSaysNotRecorded:
         read = read_workspace_build(tmp_path, "c" * 64)
         assert read == ("recorded", "2026-10-20T00:00:00Z", _REVISION, None)
 
+    def test_a_record_4f634d2_wrote_is_recorded_as_written(self, tmp_path):
+        """K00's historical load (2026-12-19): the build record 4f634d2 wrote
+        beside its manifest (`tests/fixtures/history/4f634d2`, its README says
+        how), on a copy that was not a git checkout, so its code revision is
+        unrecorded; read as written, never as an older revision's."""
+        workspace = REPO_ROOT / "tests" / "fixtures" / "history" / "4f634d2" / "workspace"
+        read = read_workspace_build(workspace, file_sha256(workspace / "split_manifest.json"))
+        assert (read.state, read.built_at) == ("recorded", "2026-12-19T09:16:00Z")
+        assert read.code_revision["state"] == "unrecorded" and read.code_revision["revision"] is None
+
 
 def test_the_writer_refuses_what_the_reader_would_not_read():
     with pytest.raises(ValueError, match="built_at is not a UTC time"):

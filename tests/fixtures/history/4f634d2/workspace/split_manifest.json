@@ -1,0 +1,50 @@
+{
+  "allocation": {
+    "algorithm": "uniform-without-replacement",
+    "algorithm_version": 1,
+    "allocated": {
+      "train_digest": "aef7d034b5aa143e6ed058f24e888939150b9a0a88862a14c11e060aa997ce07",
+      "train_diseases": 4,
+      "val_digest": "ef2d127de37b942baad06145e54b0c619a1f22327b2ebbcfbec78f5564afe39d",
+      "val_diseases": 1
+    },
+    "eligible_diseases": 5,
+    "seed": 42,
+    "stream_derivation": "random.Random(f'{seed}|{stream_name}')",
+    "universe_digest": "9204d24990017f0b29e84c5466ddfdf94a5aff69836d6c9559e85f648f16a5b1",
+    "val_fraction_requested": 0.2
+  },
+  "artifacts": {
+    "edge_indices": "64de7d808b531e0b47a76786fd53aa78501a40735d27d320961058d3a8f49c6e",
+    "kg": "e0527e983fc424264e0c05a8948697f901d4bc4284e498e02a7f4faf9aede6e1",
+    "node_features": "828c168e9e0a5a6eb788bebf83232b1697b39a64b96d9cb691b505bddae97f98",
+    "num_nodes": "d6bae9db5b9ac1fdf862b7a90cd85a152f7034a6ac4ad6eece97eb46be23913c",
+    "provenance": "cce756baa8ec0ed0746f4faa0d21227c27fb4ae5aba8448f781f937ebd1b70a4",
+    "train_samples": "e233249b522134a8de2de305b2fd8f95d2bd7720960abd88eba076595abd272a",
+    "val_samples": "24772e96ac47e2d66fdbbeca477819239cf4c0772f521d44279bc0836aa91faa"
+  },
+  "disjoint": true,
+  "generation": {
+    "algorithm": "coverage-first-then-replacement",
+    "algorithm_version": 1,
+    "max_phenotypes": 15,
+    "min_phenotypes": 2,
+    "num_train": 200,
+    "num_val": 50,
+    "phenotype_drop_rate": 0.3
+  },
+  "graph_export": {
+    "feature_dim": 64,
+    "feature_seed": 20260909,
+    "initialisation": "standard-normal",
+    "initialisation_version": 1
+  },
+  "realised": {
+    "derived_from": "the emitted sample records, not the allocation",
+    "train_digest": "aef7d034b5aa143e6ed058f24e888939150b9a0a88862a14c11e060aa997ce07",
+    "train_diseases": 4,
+    "val_digest": "ef2d127de37b942baad06145e54b0c619a1f22327b2ebbcfbec78f5564afe39d",
+    "val_diseases": 1
+  },
+  "schema_version": 3
+}

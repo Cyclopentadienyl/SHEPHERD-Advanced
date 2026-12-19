@@ -1,0 +1,42 @@
+{
+  "counters": {
+    "rows_parsed": 23,
+    "rows_skipped_negated": 1,
+    "rows_skipped_unresolved_disease_id": 0
+  },
+  "incomplete_by_design": [
+    "ontology imports resolved at parse time are not identified",
+    "parser and builder versions are not recorded",
+    "graph construction parameters are not recorded"
+  ],
+  "kg_digest": "e0527e983fc424264e0c05a8948697f901d4bc4284e498e02a7f4faf9aede6e1",
+  "missing_roles": [],
+  "origin": "files",
+  "schema_version": 1,
+  "sources": [
+    {
+      "declared_version": "releases/2026-11-03",
+      "digest": "15e5afbbe9e9d90ca6715f223c7e8a1f9a0dea59939a86b30b4c3f1fd98928a4",
+      "filename": "mondo.obo",
+      "role": "mondo"
+    },
+    {
+      "declared_version": "hp/releases/2026-09-01",
+      "digest": "620f4c4f08eccec82f115d48b68cea470e1a0ab9e146b96c35fb95bdfcbcbf9b",
+      "filename": "hp.obo",
+      "role": "hpo"
+    },
+    {
+      "declared_version": null,
+      "digest": "41ae33b96f145c5eeff25288224f10b486067ca09a4edd0013ac5881c6cb8ccf",
+      "filename": "phenotype.hpoa",
+      "role": "phenotype_hpoa"
+    },
+    {
+      "declared_version": null,
+      "digest": "64a4eda1bc53d33118e1c781a894c6dd6b447c4927493336c10889b9de903479",
+      "filename": "genes_to_phenotype.txt",
+      "role": "genes_to_phenotype"
+    }
+  ]
+}

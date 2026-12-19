@@ -160,6 +160,7 @@ and other documents.
 | [`../configs/deployment/README.md`](../configs/deployment/README.md) | Deployment config conventions |
 | [`../models/pretrained/README.md`](../models/pretrained/README.md) | What belongs in the pretrained-model directory |
 | [`../tests/fixtures/sources/README.md`](../tests/fixtures/sources/README.md) | The synthetic four-file source set (MONDO, HPO, phenotype.hpoa, genes_to_phenotype.txt) the Datasets round's acquisition and build tests use (2026-11-29): what each file holds and the sample budget it supports; it belongs with the fixture |
+| [`../tests/fixtures/history/4f634d2/README.md`](../tests/fixtures/history/4f634d2/README.md) | Files commit `4f634d2` wrote from that source set, for the historical-load regressions of KG K00 (2026-12-19): its source store with receipts, a workspace's manifest, dataset record, build record and graph, and a package record; how they were made, and that they are never regenerated; it belongs with the fixture |
 
 ## Validation and diagnostic scripts
 

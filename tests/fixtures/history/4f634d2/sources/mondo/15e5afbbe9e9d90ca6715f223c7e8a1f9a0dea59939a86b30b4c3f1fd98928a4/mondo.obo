@@ -1,0 +1,49 @@
+format-version: 1.2
+data-version: releases/2026-11-03
+ontology: mondo
+default-namespace: mondo
+remark: A synthetic test fixture shaped like MONDO, sized from the demo graph (scripts/setup_demo.py). Not a MONDO release.
+
+[Term]
+id: MONDO:0000001
+name: disease
+
+[Term]
+id: MONDO:0005071
+name: nervous system disorder
+is_a: MONDO:0000001 ! disease
+
+[Term]
+id: MONDO:0011073
+name: Dravet syndrome
+xref: OMIM:607208
+xref: Orphanet:33069
+is_a: MONDO:0005071 ! nervous system disorder
+
+[Term]
+id: MONDO:0010582
+name: Rett syndrome
+xref: OMIM:312750
+xref: Orphanet:778
+is_a: MONDO:0005071 ! nervous system disorder
+
+[Term]
+id: MONDO:0010730
+name: tuberous sclerosis complex
+xref: OMIM:191100
+xref: Orphanet:805
+is_a: MONDO:0000001 ! disease
+
+[Term]
+id: MONDO:0007037
+name: achondroplasia
+xref: OMIM:100800
+xref: Orphanet:15
+is_a: MONDO:0000001 ! disease
+
+[Term]
+id: MONDO:0012091
+name: CDKL5 deficiency disorder
+xref: OMIM:300672
+xref: Orphanet:1934
+is_a: MONDO:0005071 ! nervous system disorder

@@ -1,0 +1,1101 @@
+{
+  "format_version": "1.0",
+  "nodes": [
+    {
+      "id": "mondo:MONDO:0000001",
+      "source": "mondo",
+      "local_id": "MONDO:0000001",
+      "node_type": "disease",
+      "name": "disease",
+      "attributes": {
+        "name": "disease",
+        "definition": null,
+        "synonyms": [],
+        "mondo_id": "MONDO:0000001"
+      }
+    },
+    {
+      "id": "mondo:MONDO:0005071",
+      "source": "mondo",
+      "local_id": "MONDO:0005071",
+      "node_type": "disease",
+      "name": "nervous system disorder",
+      "attributes": {
+        "name": "nervous system disorder",
+        "definition": null,
+        "synonyms": [],
+        "mondo_id": "MONDO:0005071"
+      }
+    },
+    {
+      "id": "mondo:MONDO:0007037",
+      "source": "mondo",
+      "local_id": "MONDO:0007037",
+      "node_type": "disease",
+      "name": "achondroplasia",
+      "attributes": {
+        "name": "achondroplasia",
+        "definition": null,
+        "synonyms": [],
+        "mondo_id": "MONDO:0007037"
+      }
+    },
+    {
+      "id": "mondo:MONDO:0010582",
+      "source": "mondo",
+      "local_id": "MONDO:0010582",
+      "node_type": "disease",
+      "name": "Rett syndrome",
+      "attributes": {
+        "name": "Rett syndrome",
+        "definition": null,
+        "synonyms": [],
+        "mondo_id": "MONDO:0010582"
+      }
+    },
+    {
+      "id": "mondo:MONDO:0010730",
+      "source": "mondo",
+      "local_id": "MONDO:0010730",
+      "node_type": "disease",
+      "name": "tuberous sclerosis complex",
+      "attributes": {
+        "name": "tuberous sclerosis complex",
+        "definition": null,
+        "synonyms": [],
+        "mondo_id": "MONDO:0010730"
+      }
+    },
+    {
+      "id": "mondo:MONDO:0011073",
+      "source": "mondo",
+      "local_id": "MONDO:0011073",
+      "node_type": "disease",
+      "name": "Dravet syndrome",
+      "attributes": {
+        "name": "Dravet syndrome",
+        "definition": null,
+        "synonyms": [],
+        "mondo_id": "MONDO:0011073"
+      }
+    },
+    {
+      "id": "mondo:MONDO:0012091",
+      "source": "mondo",
+      "local_id": "MONDO:0012091",
+      "node_type": "disease",
+      "name": "CDKL5 deficiency disorder",
+      "attributes": {
+        "name": "CDKL5 deficiency disorder",
+        "definition": null,
+        "synonyms": [],
+        "mondo_id": "MONDO:0012091"
+      }
+    },
+    {
+      "id": "hpo:HP:0000001",
+      "source": "hpo",
+      "local_id": "HP:0000001",
+      "node_type": "phenotype",
+      "name": "All",
+      "attributes": {
+        "name": "All",
+        "definition": null,
+        "synonyms": [],
+        "hpo_id": "HP:0000001"
+      }
+    },
+    {
+      "id": "hpo:HP:0000118",
+      "source": "hpo",
+      "local_id": "HP:0000118",
+      "node_type": "phenotype",
+      "name": "Phenotypic abnormality",
+      "attributes": {
+        "name": "Phenotypic abnormality",
+        "definition": null,
+        "synonyms": [],
+        "hpo_id": "HP:0000118"
+      }
+    },
+    {
+      "id": "hpo:HP:0000256",
+      "source": "hpo",
+      "local_id": "HP:0000256",
+      "node_type": "phenotype",
+      "name": "Macrocephaly",
+      "attributes": {
+        "name": "Macrocephaly",
+        "definition": null,
+        "synonyms": [],
+        "hpo_id": "HP:0000256"
+      }
+    },
+    {
+      "id": "hpo:HP:0000486",
+      "source": "hpo",
+      "local_id": "HP:0000486",
+      "node_type": "phenotype",
+      "name": "Strabismus",
+      "attributes": {
+        "name": "Strabismus",
+        "definition": null,
+        "synonyms": [],
+        "hpo_id": "HP:0000486"
+      }
+    },
+    {
+      "id": "hpo:HP:0000729",
+      "source": "hpo",
+      "local_id": "HP:0000729",
+      "node_type": "phenotype",
+      "name": "Autistic behavior",
+      "attributes": {
+        "name": "Autistic behavior",
+        "definition": null,
+        "synonyms": [],
+        "hpo_id": "HP:0000729"
+      }
+    },
+    {
+      "id": "hpo:HP:0001250",
+      "source": "hpo",
+      "local_id": "HP:0001250",
+      "node_type": "phenotype",
+      "name": "Seizure",
+      "attributes": {
+        "name": "Seizure",
+        "definition": null,
+        "synonyms": [],
+        "hpo_id": "HP:0001250"
+      }
+    },
+    {
+      "id": "hpo:HP:0001252",
+      "source": "hpo",
+      "local_id": "HP:0001252",
+      "node_type": "phenotype",
+      "name": "Hypotonia",
+      "attributes": {
+        "name": "Hypotonia",
+        "definition": null,
+        "synonyms": [],
+        "hpo_id": "HP:0001252"
+      }
+    },
+    {
+      "id": "hpo:HP:0001263",
+      "source": "hpo",
+      "local_id": "HP:0001263",
+      "node_type": "phenotype",
+      "name": "Global developmental delay",
+      "attributes": {
+        "name": "Global developmental delay",
+        "definition": null,
+        "synonyms": [],
+        "hpo_id": "HP:0001263"
+      }
+    },
+    {
+      "id": "hpo:HP:0001290",
+      "source": "hpo",
+      "local_id": "HP:0001290",
+      "node_type": "phenotype",
+      "name": "Generalized hypotonia",
+      "attributes": {
+        "name": "Generalized hypotonia",
+        "definition": null,
+        "synonyms": [],
+        "hpo_id": "HP:0001290"
+      }
+    },
+    {
+      "id": "hpo:HP:0002069",
+      "source": "hpo",
+      "local_id": "HP:0002069",
+      "node_type": "phenotype",
+      "name": "Bilateral tonic-clonic seizure",
+      "attributes": {
+        "name": "Bilateral tonic-clonic seizure",
+        "definition": null,
+        "synonyms": [],
+        "hpo_id": "HP:0002069"
+      }
+    },
+    {
+      "id": "hpo:HP:0002311",
+      "source": "hpo",
+      "local_id": "HP:0002311",
+      "node_type": "phenotype",
+      "name": "Incoordination",
+      "attributes": {
+        "name": "Incoordination",
+        "definition": null,
+        "synonyms": [],
+        "hpo_id": "HP:0002311"
+      }
+    },
+    {
+      "id": "hpo:HP:0002360",
+      "source": "hpo",
+      "local_id": "HP:0002360",
+      "node_type": "phenotype",
+      "name": "Sleep abnormality",
+      "attributes": {
+        "name": "Sleep abnormality",
+        "definition": null,
+        "synonyms": [],
+        "hpo_id": "HP:0002360"
+      }
+    },
+    {
+      "id": "hpo:SCN1A",
+      "source": "hpo",
+      "local_id": "SCN1A",
+      "node_type": "gene",
+      "name": "SCN1A",
+      "attributes": {
+        "symbol": "SCN1A",
+        "entrez_id": ""
+      }
+    },
+    {
+      "id": "hpo:SCN2A",
+      "source": "hpo",
+      "local_id": "SCN2A",
+      "node_type": "gene",
+      "name": "SCN2A",
+      "attributes": {
+        "symbol": "SCN2A",
+        "entrez_id": ""
+      }
+    },
+    {
+      "id": "hpo:CDKL5",
+      "source": "hpo",
+      "local_id": "CDKL5",
+      "node_type": "gene",
+      "name": "CDKL5",
+      "attributes": {
+        "symbol": "CDKL5",
+        "entrez_id": ""
+      }
+    },
+    {
+      "id": "hpo:MECP2",
+      "source": "hpo",
+      "local_id": "MECP2",
+      "node_type": "gene",
+      "name": "MECP2",
+      "attributes": {
+        "symbol": "MECP2",
+        "entrez_id": ""
+      }
+    },
+    {
+      "id": "hpo:PTEN",
+      "source": "hpo",
+      "local_id": "PTEN",
+      "node_type": "gene",
+      "name": "PTEN",
+      "attributes": {
+        "symbol": "PTEN",
+        "entrez_id": ""
+      }
+    },
+    {
+      "id": "hpo:TSC1",
+      "source": "hpo",
+      "local_id": "TSC1",
+      "node_type": "gene",
+      "name": "TSC1",
+      "attributes": {
+        "symbol": "TSC1",
+        "entrez_id": ""
+      }
+    },
+    {
+      "id": "hpo:TSC2",
+      "source": "hpo",
+      "local_id": "TSC2",
+      "node_type": "gene",
+      "name": "TSC2",
+      "attributes": {
+        "symbol": "TSC2",
+        "entrez_id": ""
+      }
+    },
+    {
+      "id": "hpo:FGFR3",
+      "source": "hpo",
+      "local_id": "FGFR3",
+      "node_type": "gene",
+      "name": "FGFR3",
+      "attributes": {
+        "symbol": "FGFR3",
+        "entrez_id": ""
+      }
+    }
+  ],
+  "edges": [
+    {
+      "source": "mondo:MONDO:0005071",
+      "target": "mondo:MONDO:0000001",
+      "source_ds": "mondo",
+      "source_lid": "MONDO:0005071",
+      "target_ds": "mondo",
+      "target_lid": "MONDO:0000001",
+      "edge_type": "is_a",
+      "weight": 1.0,
+      "confidence": 1.0
+    },
+    {
+      "source": "mondo:MONDO:0007037",
+      "target": "mondo:MONDO:0000001",
+      "source_ds": "mondo",
+      "source_lid": "MONDO:0007037",
+      "target_ds": "mondo",
+      "target_lid": "MONDO:0000001",
+      "edge_type": "is_a",
+      "weight": 1.0,
+      "confidence": 1.0
+    },
+    {
+      "source": "mondo:MONDO:0010582",
+      "target": "mondo:MONDO:0005071",
+      "source_ds": "mondo",
+      "source_lid": "MONDO:0010582",
+      "target_ds": "mondo",
+      "target_lid": "MONDO:0005071",
+      "edge_type": "is_a",
+      "weight": 1.0,
+      "confidence": 1.0
+    },
+    {
+      "source": "mondo:MONDO:0010730",
+      "target": "mondo:MONDO:0000001",
+      "source_ds": "mondo",
+      "source_lid": "MONDO:0010730",
+      "target_ds": "mondo",
+      "target_lid": "MONDO:0000001",
+      "edge_type": "is_a",
+      "weight": 1.0,
+      "confidence": 1.0
+    },
+    {
+      "source": "mondo:MONDO:0011073",
+      "target": "mondo:MONDO:0005071",
+      "source_ds": "mondo",
+      "source_lid": "MONDO:0011073",
+      "target_ds": "mondo",
+      "target_lid": "MONDO:0005071",
+      "edge_type": "is_a",
+      "weight": 1.0,
+      "confidence": 1.0
+    },
+    {
+      "source": "mondo:MONDO:0012091",
+      "target": "mondo:MONDO:0005071",
+      "source_ds": "mondo",
+      "source_lid": "MONDO:0012091",
+      "target_ds": "mondo",
+      "target_lid": "MONDO:0005071",
+      "edge_type": "is_a",
+      "weight": 1.0,
+      "confidence": 1.0
+    },
+    {
+      "source": "hpo:HP:0000118",
+      "target": "hpo:HP:0000001",
+      "source_ds": "hpo",
+      "source_lid": "HP:0000118",
+      "target_ds": "hpo",
+      "target_lid": "HP:0000001",
+      "edge_type": "is_a",
+      "weight": 1.0,
+      "confidence": 1.0
+    },
+    {
+      "source": "hpo:HP:0000256",
+      "target": "hpo:HP:0000118",
+      "source_ds": "hpo",
+      "source_lid": "HP:0000256",
+      "target_ds": "hpo",
+      "target_lid": "HP:0000118",
+      "edge_type": "is_a",
+      "weight": 1.0,
+      "confidence": 1.0
+    },
+    {
+      "source": "hpo:HP:0000486",
+      "target": "hpo:HP:0000118",
+      "source_ds": "hpo",
+      "source_lid": "HP:0000486",
+      "target_ds": "hpo",
+      "target_lid": "HP:0000118",
+      "edge_type": "is_a",
+      "weight": 1.0,
+      "confidence": 1.0
+    },
+    {
+      "source": "hpo:HP:0000729",
+      "target": "hpo:HP:0000118",
+      "source_ds": "hpo",
+      "source_lid": "HP:0000729",
+      "target_ds": "hpo",
+      "target_lid": "HP:0000118",
+      "edge_type": "is_a",
+      "weight": 1.0,
+      "confidence": 1.0
+    },
+    {
+      "source": "hpo:HP:0001250",
+      "target": "hpo:HP:0000118",
+      "source_ds": "hpo",
+      "source_lid": "HP:0001250",
+      "target_ds": "hpo",
+      "target_lid": "HP:0000118",
+      "edge_type": "is_a",
+      "weight": 1.0,
+      "confidence": 1.0
+    },
+    {
+      "source": "hpo:HP:0001252",
+      "target": "hpo:HP:0000118",
+      "source_ds": "hpo",
+      "source_lid": "HP:0001252",
+      "target_ds": "hpo",
+      "target_lid": "HP:0000118",
+      "edge_type": "is_a",
+      "weight": 1.0,
+      "confidence": 1.0
+    },
+    {
+      "source": "hpo:HP:0001263",
+      "target": "hpo:HP:0000118",
+      "source_ds": "hpo",
+      "source_lid": "HP:0001263",
+      "target_ds": "hpo",
+      "target_lid": "HP:0000118",
+      "edge_type": "is_a",
+      "weight": 1.0,
+      "confidence": 1.0
+    },
+    {
+      "source": "hpo:HP:0001290",
+      "target": "hpo:HP:0001252",
+      "source_ds": "hpo",
+      "source_lid": "HP:0001290",
+      "target_ds": "hpo",
+      "target_lid": "HP:0001252",
+      "edge_type": "is_a",
+      "weight": 1.0,
+      "confidence": 1.0
+    },
+    {
+      "source": "hpo:HP:0002069",
+      "target": "hpo:HP:0001250",
+      "source_ds": "hpo",
+      "source_lid": "HP:0002069",
+      "target_ds": "hpo",
+      "target_lid": "HP:0001250",
+      "edge_type": "is_a",
+      "weight": 1.0,
+      "confidence": 1.0
+    },
+    {
+      "source": "hpo:HP:0002311",
+      "target": "hpo:HP:0000118",
+      "source_ds": "hpo",
+      "source_lid": "HP:0002311",
+      "target_ds": "hpo",
+      "target_lid": "HP:0000118",
+      "edge_type": "is_a",
+      "weight": 1.0,
+      "confidence": 1.0
+    },
+    {
+      "source": "hpo:HP:0002360",
+      "target": "hpo:HP:0000118",
+      "source_ds": "hpo",
+      "source_lid": "HP:0002360",
+      "target_ds": "hpo",
+      "target_lid": "HP:0000118",
+      "edge_type": "is_a",
+      "weight": 1.0,
+      "confidence": 1.0
+    },
+    {
+      "source": "hpo:HP:0001250",
+      "target": "mondo:MONDO:0011073",
+      "source_ds": "hpo",
+      "source_lid": "HP:0001250",
+      "target_ds": "mondo",
+      "target_lid": "MONDO:0011073",
+      "edge_type": "phenotype_of_disease",
+      "weight": 0.9,
+      "confidence": 1.0
+    },
+    {
+      "source": "hpo:HP:0002069",
+      "target": "mondo:MONDO:0011073",
+      "source_ds": "hpo",
+      "source_lid": "HP:0002069",
+      "target_ds": "mondo",
+      "target_lid": "MONDO:0011073",
+      "edge_type": "phenotype_of_disease",
+      "weight": 0.9,
+      "confidence": 1.0
+    },
+    {
+      "source": "hpo:HP:0001263",
+      "target": "mondo:MONDO:0011073",
+      "source_ds": "hpo",
+      "source_lid": "HP:0001263",
+      "target_ds": "mondo",
+      "target_lid": "MONDO:0011073",
+      "edge_type": "phenotype_of_disease",
+      "weight": 0.55,
+      "confidence": 1.0
+    },
+    {
+      "source": "hpo:HP:0001252",
+      "target": "mondo:MONDO:0011073",
+      "source_ds": "hpo",
+      "source_lid": "HP:0001252",
+      "target_ds": "mondo",
+      "target_lid": "MONDO:0011073",
+      "edge_type": "phenotype_of_disease",
+      "weight": 0.55,
+      "confidence": 1.0
+    },
+    {
+      "source": "hpo:HP:0002311",
+      "target": "mondo:MONDO:0011073",
+      "source_ds": "hpo",
+      "source_lid": "HP:0002311",
+      "target_ds": "mondo",
+      "target_lid": "MONDO:0011073",
+      "edge_type": "phenotype_of_disease",
+      "weight": 0.1,
+      "confidence": 1.0
+    },
+    {
+      "source": "hpo:HP:0001263",
+      "target": "mondo:MONDO:0010582",
+      "source_ds": "hpo",
+      "source_lid": "HP:0001263",
+      "target_ds": "mondo",
+      "target_lid": "MONDO:0010582",
+      "edge_type": "phenotype_of_disease",
+      "weight": 0.9,
+      "confidence": 1.0
+    },
+    {
+      "source": "hpo:HP:0001252",
+      "target": "mondo:MONDO:0010582",
+      "source_ds": "hpo",
+      "source_lid": "HP:0001252",
+      "target_ds": "mondo",
+      "target_lid": "MONDO:0010582",
+      "edge_type": "phenotype_of_disease",
+      "weight": 0.55,
+      "confidence": 1.0
+    },
+    {
+      "source": "hpo:HP:0000729",
+      "target": "mondo:MONDO:0010582",
+      "source_ds": "hpo",
+      "source_lid": "HP:0000729",
+      "target_ds": "mondo",
+      "target_lid": "MONDO:0010582",
+      "edge_type": "phenotype_of_disease",
+      "weight": 0.55,
+      "confidence": 1.0
+    },
+    {
+      "source": "hpo:HP:0002360",
+      "target": "mondo:MONDO:0010582",
+      "source_ds": "hpo",
+      "source_lid": "HP:0002360",
+      "target_ds": "mondo",
+      "target_lid": "MONDO:0010582",
+      "edge_type": "phenotype_of_disease",
+      "weight": 0.55,
+      "confidence": 1.0
+    },
+    {
+      "source": "hpo:HP:0001250",
+      "target": "mondo:MONDO:0010582",
+      "source_ds": "hpo",
+      "source_lid": "HP:0001250",
+      "target_ds": "mondo",
+      "target_lid": "MONDO:0010582",
+      "edge_type": "phenotype_of_disease",
+      "weight": 0.1,
+      "confidence": 1.0
+    },
+    {
+      "source": "hpo:HP:0001250",
+      "target": "mondo:MONDO:0010730",
+      "source_ds": "hpo",
+      "source_lid": "HP:0001250",
+      "target_ds": "mondo",
+      "target_lid": "MONDO:0010730",
+      "edge_type": "phenotype_of_disease",
+      "weight": 0.9,
+      "confidence": 1.0
+    },
+    {
+      "source": "hpo:HP:0001263",
+      "target": "mondo:MONDO:0010730",
+      "source_ds": "hpo",
+      "source_lid": "HP:0001263",
+      "target_ds": "mondo",
+      "target_lid": "MONDO:0010730",
+      "edge_type": "phenotype_of_disease",
+      "weight": 0.55,
+      "confidence": 1.0
+    },
+    {
+      "source": "hpo:HP:0000729",
+      "target": "mondo:MONDO:0010730",
+      "source_ds": "hpo",
+      "source_lid": "HP:0000729",
+      "target_ds": "mondo",
+      "target_lid": "MONDO:0010730",
+      "edge_type": "phenotype_of_disease",
+      "weight": 0.1,
+      "confidence": 1.0
+    },
+    {
+      "source": "hpo:HP:0000256",
+      "target": "mondo:MONDO:0010730",
+      "source_ds": "hpo",
+      "source_lid": "HP:0000256",
+      "target_ds": "mondo",
+      "target_lid": "MONDO:0010730",
+      "edge_type": "phenotype_of_disease",
+      "weight": 0.1,
+      "confidence": 1.0
+    },
+    {
+      "source": "hpo:HP:0000256",
+      "target": "mondo:MONDO:0007037",
+      "source_ds": "hpo",
+      "source_lid": "HP:0000256",
+      "target_ds": "mondo",
+      "target_lid": "MONDO:0007037",
+      "edge_type": "phenotype_of_disease",
+      "weight": 1.0,
+      "confidence": 1.0
+    },
+    {
+      "source": "hpo:HP:0001252",
+      "target": "mondo:MONDO:0007037",
+      "source_ds": "hpo",
+      "source_lid": "HP:0001252",
+      "target_ds": "mondo",
+      "target_lid": "MONDO:0007037",
+      "edge_type": "phenotype_of_disease",
+      "weight": 0.55,
+      "confidence": 1.0
+    },
+    {
+      "source": "hpo:HP:0001290",
+      "target": "mondo:MONDO:0007037",
+      "source_ds": "hpo",
+      "source_lid": "HP:0001290",
+      "target_ds": "mondo",
+      "target_lid": "MONDO:0007037",
+      "edge_type": "phenotype_of_disease",
+      "weight": 0.1,
+      "confidence": 1.0
+    },
+    {
+      "source": "hpo:HP:0002360",
+      "target": "mondo:MONDO:0007037",
+      "source_ds": "hpo",
+      "source_lid": "HP:0002360",
+      "target_ds": "mondo",
+      "target_lid": "MONDO:0007037",
+      "edge_type": "phenotype_of_disease",
+      "weight": 0.1,
+      "confidence": 1.0
+    },
+    {
+      "source": "hpo:HP:0001250",
+      "target": "mondo:MONDO:0012091",
+      "source_ds": "hpo",
+      "source_lid": "HP:0001250",
+      "target_ds": "mondo",
+      "target_lid": "MONDO:0012091",
+      "edge_type": "phenotype_of_disease",
+      "weight": 0.9,
+      "confidence": 1.0
+    },
+    {
+      "source": "hpo:HP:0001263",
+      "target": "mondo:MONDO:0012091",
+      "source_ds": "hpo",
+      "source_lid": "HP:0001263",
+      "target_ds": "mondo",
+      "target_lid": "MONDO:0012091",
+      "edge_type": "phenotype_of_disease",
+      "weight": 0.9,
+      "confidence": 1.0
+    },
+    {
+      "source": "hpo:HP:0000486",
+      "target": "mondo:MONDO:0012091",
+      "source_ds": "hpo",
+      "source_lid": "HP:0000486",
+      "target_ds": "mondo",
+      "target_lid": "MONDO:0012091",
+      "edge_type": "phenotype_of_disease",
+      "weight": 0.55,
+      "confidence": 1.0
+    },
+    {
+      "source": "hpo:HP:0001290",
+      "target": "mondo:MONDO:0012091",
+      "source_ds": "hpo",
+      "source_lid": "HP:0001290",
+      "target_ds": "mondo",
+      "target_lid": "MONDO:0012091",
+      "edge_type": "phenotype_of_disease",
+      "weight": 0.55,
+      "confidence": 1.0
+    },
+    {
+      "source": "hpo:HP:0002360",
+      "target": "mondo:MONDO:0012091",
+      "source_ds": "hpo",
+      "source_lid": "HP:0002360",
+      "target_ds": "mondo",
+      "target_lid": "MONDO:0012091",
+      "edge_type": "phenotype_of_disease",
+      "weight": 0.9,
+      "confidence": 1.0
+    },
+    {
+      "source": "hpo:SCN1A",
+      "target": "mondo:MONDO:0011073",
+      "source_ds": "hpo",
+      "source_lid": "SCN1A",
+      "target_ds": "mondo",
+      "target_lid": "MONDO:0011073",
+      "edge_type": "gene_associated_with_disease",
+      "weight": 1.0,
+      "confidence": 1.0
+    },
+    {
+      "source": "hpo:SCN2A",
+      "target": "mondo:MONDO:0011073",
+      "source_ds": "hpo",
+      "source_lid": "SCN2A",
+      "target_ds": "mondo",
+      "target_lid": "MONDO:0011073",
+      "edge_type": "gene_associated_with_disease",
+      "weight": 1.0,
+      "confidence": 1.0
+    },
+    {
+      "source": "hpo:CDKL5",
+      "target": "mondo:MONDO:0012091",
+      "source_ds": "hpo",
+      "source_lid": "CDKL5",
+      "target_ds": "mondo",
+      "target_lid": "MONDO:0012091",
+      "edge_type": "gene_associated_with_disease",
+      "weight": 1.0,
+      "confidence": 1.0
+    },
+    {
+      "source": "hpo:MECP2",
+      "target": "mondo:MONDO:0010582",
+      "source_ds": "hpo",
+      "source_lid": "MECP2",
+      "target_ds": "mondo",
+      "target_lid": "MONDO:0010582",
+      "edge_type": "gene_associated_with_disease",
+      "weight": 1.0,
+      "confidence": 1.0
+    },
+    {
+      "source": "hpo:PTEN",
+      "target": "mondo:MONDO:0010730",
+      "source_ds": "hpo",
+      "source_lid": "PTEN",
+      "target_ds": "mondo",
+      "target_lid": "MONDO:0010730",
+      "edge_type": "gene_associated_with_disease",
+      "weight": 1.0,
+      "confidence": 1.0
+    },
+    {
+      "source": "hpo:TSC1",
+      "target": "mondo:MONDO:0010730",
+      "source_ds": "hpo",
+      "source_lid": "TSC1",
+      "target_ds": "mondo",
+      "target_lid": "MONDO:0010730",
+      "edge_type": "gene_associated_with_disease",
+      "weight": 1.0,
+      "confidence": 1.0
+    },
+    {
+      "source": "hpo:TSC2",
+      "target": "mondo:MONDO:0010730",
+      "source_ds": "hpo",
+      "source_lid": "TSC2",
+      "target_ds": "mondo",
+      "target_lid": "MONDO:0010730",
+      "edge_type": "gene_associated_with_disease",
+      "weight": 1.0,
+      "confidence": 1.0
+    },
+    {
+      "source": "hpo:FGFR3",
+      "target": "mondo:MONDO:0007037",
+      "source_ds": "hpo",
+      "source_lid": "FGFR3",
+      "target_ds": "mondo",
+      "target_lid": "MONDO:0007037",
+      "edge_type": "gene_associated_with_disease",
+      "weight": 1.0,
+      "confidence": 1.0
+    },
+    {
+      "source": "hpo:SCN1A",
+      "target": "hpo:HP:0001250",
+      "source_ds": "hpo",
+      "source_lid": "SCN1A",
+      "target_ds": "hpo",
+      "target_lid": "HP:0001250",
+      "edge_type": "gene_has_phenotype",
+      "weight": 1.0,
+      "confidence": 1.0
+    },
+    {
+      "source": "hpo:SCN1A",
+      "target": "hpo:HP:0001263",
+      "source_ds": "hpo",
+      "source_lid": "SCN1A",
+      "target_ds": "hpo",
+      "target_lid": "HP:0001263",
+      "edge_type": "gene_has_phenotype",
+      "weight": 1.0,
+      "confidence": 1.0
+    },
+    {
+      "source": "hpo:SCN1A",
+      "target": "hpo:HP:0002069",
+      "source_ds": "hpo",
+      "source_lid": "SCN1A",
+      "target_ds": "hpo",
+      "target_lid": "HP:0002069",
+      "edge_type": "gene_has_phenotype",
+      "weight": 1.0,
+      "confidence": 1.0
+    },
+    {
+      "source": "hpo:SCN1A",
+      "target": "hpo:HP:0001252",
+      "source_ds": "hpo",
+      "source_lid": "SCN1A",
+      "target_ds": "hpo",
+      "target_lid": "HP:0001252",
+      "edge_type": "gene_has_phenotype",
+      "weight": 1.0,
+      "confidence": 1.0
+    },
+    {
+      "source": "hpo:SCN2A",
+      "target": "hpo:HP:0001250",
+      "source_ds": "hpo",
+      "source_lid": "SCN2A",
+      "target_ds": "hpo",
+      "target_lid": "HP:0001250",
+      "edge_type": "gene_has_phenotype",
+      "weight": 1.0,
+      "confidence": 1.0
+    },
+    {
+      "source": "hpo:SCN2A",
+      "target": "hpo:HP:0001263",
+      "source_ds": "hpo",
+      "source_lid": "SCN2A",
+      "target_ds": "hpo",
+      "target_lid": "HP:0001263",
+      "edge_type": "gene_has_phenotype",
+      "weight": 1.0,
+      "confidence": 1.0
+    },
+    {
+      "source": "hpo:CDKL5",
+      "target": "hpo:HP:0001250",
+      "source_ds": "hpo",
+      "source_lid": "CDKL5",
+      "target_ds": "hpo",
+      "target_lid": "HP:0001250",
+      "edge_type": "gene_has_phenotype",
+      "weight": 1.0,
+      "confidence": 1.0
+    },
+    {
+      "source": "hpo:CDKL5",
+      "target": "hpo:HP:0001263",
+      "source_ds": "hpo",
+      "source_lid": "CDKL5",
+      "target_ds": "hpo",
+      "target_lid": "HP:0001263",
+      "edge_type": "gene_has_phenotype",
+      "weight": 1.0,
+      "confidence": 1.0
+    },
+    {
+      "source": "hpo:CDKL5",
+      "target": "hpo:HP:0000486",
+      "source_ds": "hpo",
+      "source_lid": "CDKL5",
+      "target_ds": "hpo",
+      "target_lid": "HP:0000486",
+      "edge_type": "gene_has_phenotype",
+      "weight": 1.0,
+      "confidence": 1.0
+    },
+    {
+      "source": "hpo:MECP2",
+      "target": "hpo:HP:0001263",
+      "source_ds": "hpo",
+      "source_lid": "MECP2",
+      "target_ds": "hpo",
+      "target_lid": "HP:0001263",
+      "edge_type": "gene_has_phenotype",
+      "weight": 1.0,
+      "confidence": 1.0
+    },
+    {
+      "source": "hpo:MECP2",
+      "target": "hpo:HP:0001252",
+      "source_ds": "hpo",
+      "source_lid": "MECP2",
+      "target_ds": "hpo",
+      "target_lid": "HP:0001252",
+      "edge_type": "gene_has_phenotype",
+      "weight": 1.0,
+      "confidence": 1.0
+    },
+    {
+      "source": "hpo:MECP2",
+      "target": "hpo:HP:0000729",
+      "source_ds": "hpo",
+      "source_lid": "MECP2",
+      "target_ds": "hpo",
+      "target_lid": "HP:0000729",
+      "edge_type": "gene_has_phenotype",
+      "weight": 1.0,
+      "confidence": 1.0
+    },
+    {
+      "source": "hpo:MECP2",
+      "target": "hpo:HP:0002360",
+      "source_ds": "hpo",
+      "source_lid": "MECP2",
+      "target_ds": "hpo",
+      "target_lid": "HP:0002360",
+      "edge_type": "gene_has_phenotype",
+      "weight": 1.0,
+      "confidence": 1.0
+    },
+    {
+      "source": "hpo:PTEN",
+      "target": "hpo:HP:0000256",
+      "source_ds": "hpo",
+      "source_lid": "PTEN",
+      "target_ds": "hpo",
+      "target_lid": "HP:0000256",
+      "edge_type": "gene_has_phenotype",
+      "weight": 1.0,
+      "confidence": 1.0
+    },
+    {
+      "source": "hpo:PTEN",
+      "target": "hpo:HP:0001263",
+      "source_ds": "hpo",
+      "source_lid": "PTEN",
+      "target_ds": "hpo",
+      "target_lid": "HP:0001263",
+      "edge_type": "gene_has_phenotype",
+      "weight": 1.0,
+      "confidence": 1.0
+    },
+    {
+      "source": "hpo:TSC1",
+      "target": "hpo:HP:0001250",
+      "source_ds": "hpo",
+      "source_lid": "TSC1",
+      "target_ds": "hpo",
+      "target_lid": "HP:0001250",
+      "edge_type": "gene_has_phenotype",
+      "weight": 1.0,
+      "confidence": 1.0
+    },
+    {
+      "source": "hpo:TSC1",
+      "target": "hpo:HP:0001263",
+      "source_ds": "hpo",
+      "source_lid": "TSC1",
+      "target_ds": "hpo",
+      "target_lid": "HP:0001263",
+      "edge_type": "gene_has_phenotype",
+      "weight": 1.0,
+      "confidence": 1.0
+    },
+    {
+      "source": "hpo:TSC2",
+      "target": "hpo:HP:0001250",
+      "source_ds": "hpo",
+      "source_lid": "TSC2",
+      "target_ds": "hpo",
+      "target_lid": "HP:0001250",
+      "edge_type": "gene_has_phenotype",
+      "weight": 1.0,
+      "confidence": 1.0
+    },
+    {
+      "source": "hpo:TSC2",
+      "target": "hpo:HP:0001263",
+      "source_ds": "hpo",
+      "source_lid": "TSC2",
+      "target_ds": "hpo",
+      "target_lid": "HP:0001263",
+      "edge_type": "gene_has_phenotype",
+      "weight": 1.0,
+      "confidence": 1.0
+    },
+    {
+      "source": "hpo:FGFR3",
+      "target": "hpo:HP:0000256",
+      "source_ds": "hpo",
+      "source_lid": "FGFR3",
+      "target_ds": "hpo",
+      "target_lid": "HP:0000256",
+      "edge_type": "gene_has_phenotype",
+      "weight": 1.0,
+      "confidence": 1.0
+    },
+    {
+      "source": "hpo:FGFR3",
+      "target": "hpo:HP:0001290",
+      "source_ds": "hpo",
+      "source_lid": "FGFR3",
+      "target_ds": "hpo",
+      "target_lid": "HP:0001290",
+      "edge_type": "gene_has_phenotype",
+      "weight": 1.0,
+      "confidence": 1.0
+    }
+  ]
+}

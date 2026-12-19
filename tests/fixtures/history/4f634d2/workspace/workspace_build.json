@@ -1,0 +1,13 @@
+{
+  "built_at": "2026-12-19T09:16:00Z",
+  "code_revision": {
+    "dirty": null,
+    "modified_tracked": null,
+    "revision": null,
+    "state": "unrecorded",
+    "untracked": null
+  },
+  "schema_version": 1,
+  "split_manifest_sha256": "fc3af7adba2b7e0a0728150f003f546a62faf1a5221fcd9abe5c9c9d0c9a788b",
+  "what_this_is": "when this workspace was built and from which code revision; descriptive, not bound by split_manifest.json"
+}

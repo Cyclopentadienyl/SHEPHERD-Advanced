@@ -1,0 +1,121 @@
+{
+  "contents": "workspace",
+  "created_at": "2026-12-19T09:16:02Z",
+  "exporter": {
+    "dirty": null,
+    "job_id": "package_export-20261219-091601-3e6344",
+    "revision": null
+  },
+  "files": [
+    {
+      "path": "sources/genes_to_phenotype.txt",
+      "sha256": "64a4eda1bc53d33118e1c781a894c6dd6b447c4927493336c10889b9de903479",
+      "size": 1337
+    },
+    {
+      "path": "sources/hp.obo",
+      "sha256": "620f4c4f08eccec82f115d48b68cea470e1a0ab9e146b96c35fb95bdfcbcbf9b",
+      "size": 1189
+    },
+    {
+      "path": "sources/mondo.obo",
+      "sha256": "15e5afbbe9e9d90ca6715f223c7e8a1f9a0dea59939a86b30b4c3f1fd98928a4",
+      "size": 988
+    },
+    {
+      "path": "sources/phenotype.hpoa",
+      "sha256": "41ae33b96f145c5eeff25288224f10b486067ca09a4edd0013ac5881c6cb8ccf",
+      "size": 2771
+    },
+    {
+      "path": "workspace/edge_indices.pt",
+      "sha256": "64de7d808b531e0b47a76786fd53aa78501a40735d27d320961058d3a8f49c6e",
+      "size": 5893
+    },
+    {
+      "path": "workspace/kg.json",
+      "sha256": "e0527e983fc424264e0c05a8948697f901d4bc4284e498e02a7f4faf9aede6e1",
+      "size": 27677
+    },
+    {
+      "path": "workspace/kg.provenance.json",
+      "sha256": "cce756baa8ec0ed0746f4faa0d21227c27fb4ae5aba8448f781f937ebd1b70a4",
+      "size": 1294
+    },
+    {
+      "path": "workspace/node_features.pt",
+      "sha256": "828c168e9e0a5a6eb788bebf83232b1697b39a64b96d9cb691b505bddae97f98",
+      "size": 8865
+    },
+    {
+      "path": "workspace/num_nodes.json",
+      "sha256": "d6bae9db5b9ac1fdf862b7a90cd85a152f7034a6ac4ad6eece97eb46be23913c",
+      "size": 42
+    },
+    {
+      "path": "workspace/split_manifest.json",
+      "sha256": "fc3af7adba2b7e0a0728150f003f546a62faf1a5221fcd9abe5c9c9d0c9a788b",
+      "size": 1947
+    },
+    {
+      "path": "workspace/train_samples.json",
+      "sha256": "e233249b522134a8de2de305b2fd8f95d2bd7720960abd88eba076595abd272a",
+      "size": 19694
+    },
+    {
+      "path": "workspace/val_samples.json",
+      "sha256": "24772e96ac47e2d66fdbbeca477819239cf4c0772f521d44279bc0836aa91faa",
+      "size": 4978
+    },
+    {
+      "path": "workspace/workspace_build.json",
+      "sha256": "8edf7c6933e02a1f3c6e9d5e818aa625e279edd4a5019dc5bb21d09f16e44e62",
+      "size": 432
+    }
+  ],
+  "format": "shepherd-package/1",
+  "lineage": [],
+  "model": null,
+  "results": null,
+  "runs": [],
+  "sources": [
+    {
+      "acquired_at": "2026-12-19T09:15:58Z",
+      "acquired_method": "server_file",
+      "declared_version": "releases/2026-11-03",
+      "filename": "mondo.obo",
+      "role": "mondo",
+      "sha256": "15e5afbbe9e9d90ca6715f223c7e8a1f9a0dea59939a86b30b4c3f1fd98928a4"
+    },
+    {
+      "acquired_at": "2026-12-19T09:15:58Z",
+      "acquired_method": "server_file",
+      "declared_version": "hp/releases/2026-09-01",
+      "filename": "hp.obo",
+      "role": "hpo",
+      "sha256": "620f4c4f08eccec82f115d48b68cea470e1a0ab9e146b96c35fb95bdfcbcbf9b"
+    },
+    {
+      "acquired_at": "2026-12-19T09:15:58Z",
+      "acquired_method": "server_file",
+      "declared_version": "2026-09-02",
+      "filename": "phenotype.hpoa",
+      "role": "phenotype_hpoa",
+      "sha256": "41ae33b96f145c5eeff25288224f10b486067ca09a4edd0013ac5881c6cb8ccf"
+    },
+    {
+      "acquired_at": "2026-12-19T09:15:58Z",
+      "acquired_method": "server_file",
+      "declared_version": null,
+      "filename": "genes_to_phenotype.txt",
+      "role": "genes_to_phenotype",
+      "sha256": "64a4eda1bc53d33118e1c781a894c6dd6b447c4927493336c10889b9de903479"
+    }
+  ],
+  "workspace": {
+    "built_at": "2026-12-19T09:16:00Z",
+    "fingerprint": "fc3af7adba2b7e0a0728150f003f546a62faf1a5221fcd9abe5c9c9d0c9a788b",
+    "gene_fixture": false,
+    "name": "k00hist"
+  }
+}
