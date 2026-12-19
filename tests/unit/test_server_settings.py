@@ -1761,7 +1761,8 @@ class TestTheOneViewOfTheDataLocations:
         assert again.field("registry").value == str(folders["registry"].resolve())
         assert again.gpu_lock.value == folders["workspaces"].resolve() / ss.GPU_LOCK_FILE_NAME
 
-    @pytest.mark.parametrize("cause", ["EMFILE", "EIO", "EACCES", "inside"])
+    @pytest.mark.parametrize("cause", ["EMFILE", "EIO", "EACCES", "inside", "directory",
+                                       "malformed"])
     def test_the_view_s_gpu_lock_is_the_lock_s_state(self, saved_file, folders, monkeypatch,
                                                      cause):
         """BACKLOG 120, fix round 2, G2 (the probe of wt/s120's f1f2057d): the workspaces
@@ -1774,7 +1775,11 @@ class TestTheOneViewOfTheDataLocations:
         saved inside the workspaces folder, the file readable ("inside": the chip "not
         usable", the view configured). The view's lock is the lock's state, by one rule
         (`gpu_lock.lock_place`): not configured, the same problem for an operator, the
-        chip's lead for anyone else; the next view, the cause gone, finds it."""
+        chip's lead for anyone else; the next view, the cause gone, finds it. The probe of
+        `dccd91b6`, H1: with the saved file a directory or malformed ("directory",
+        "malformed"), and for "inside", the read-only view said the lock is refused "until
+        the workspaces folder is corrected", though the workspaces folder set at start is
+        usable; it says the chip's lead, never a folder to correct."""
         import json
 
         from src.utils.deployment_view import OPERATOR_SEES_WHY, as_dict, deployment_view
@@ -1787,25 +1792,35 @@ class TestTheOneViewOfTheDataLocations:
         _write_saved(path, {"sources_dir": str(sources), "intake_dir": str(folders["intake"])})
         environ = {**environ, ss.ENV_WORKSPACES_ROOT: str(folders["workspaces"])}
         rewrite(path)                                          # Settings' write: a cold cache
+        system = cause.startswith("E")
+        if cause == "directory":
+            path.unlink()
+            path.mkdir()
+        elif cause == "malformed":
+            path.write_text("{not json", encoding="utf-8")
         marker = f"S120_SYNTHETIC_VIEW_LOCK_{cause}"
         refused = RefusedReads(monkeypatch, path, getattr(errno, cause, 0), marker,
-                               armed=cause != "inside")
+                               armed=system)
         state = lock_state(environ)
         view = deployment_view(environ)
         answers = {access: as_dict(view, paths_shown=access == "operator")["gpu_lock"]
                    for access in ("read-only", "operator")}
         assert state["configured"] is False and state["problem"], state
-        lead = (ss.GPU_LOCK_NOT_CHECKED if cause != "inside" else
-                "The GPU lock cannot be used, so every managed GPU job is refused until the "
-                "workspaces folder is corrected:")
+        lead = ss.GPU_LOCK_NOT_CHECKED if system else ss.GPU_LOCK_NOT_USABLE
         assert answers["operator"] == {"path": None, "configured": False,
                                        "problem": state["problem"]}
         assert answers["read-only"]["configured"] is False
         assert answers["read-only"]["problem"].startswith(lead), answers["read-only"]
         assert OPERATOR_SEES_WHY.split(" ", 1)[1] in answers["read-only"]["problem"]
+        assert "workspaces folder" not in answers["read-only"]["problem"]
         assert [text for text in (marker, "Errno", "OSError", str(path), str(sources))
                 if text in json.dumps(answers["read-only"])] == []
         refused.armed = False
+        if cause in ("directory", "malformed"):
+            if path.is_dir():
+                path.rmdir()
+            _write_saved(path, {"sources_dir": str(sources),
+                                "intake_dir": str(folders["intake"])})
         if cause != "inside":
             again = as_dict(deployment_view(environ), paths_shown=True)["gpu_lock"]
             assert (again["configured"], again["problem"]) == (True, None)

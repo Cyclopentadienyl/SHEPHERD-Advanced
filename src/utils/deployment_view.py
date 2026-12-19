@@ -396,23 +396,22 @@ def file_problem_words(file: FileView, *, paths_shown: bool) -> Optional[str]:
 
 def _lock_problem_words(lock: Any, *, paths_shown: bool) -> Optional[str]:
     """The GPU lock's problem as a viewer may read it: hidden, a refused or
-    unknown workspaces folder, or a place the write rule refuses
-    (`gpu_lock.lock_place`), in fixed words (its words are the folder's
-    refusal or the rule's, which name paths); a location or place not known
-    because the system refused the saved file's read (`refused_by_system`,
-    BACKLOG 120) never as a folder to correct, but in the GPU chip's words
+    unknown workspaces folder, a place the write rule refuses or one not known
+    to be apart (`gpu_lock.lock_place`) is said in the GPU chip's words
     (`src.webui.components.chips`), its lead by the same rule
-    (`server_settings.gpu_lock_lead`; fix round 1, F4: they said the same
-    refused read two ways) and where an operator sees why."""
+    (`server_settings.gpu_lock_lead`: a lock not checked when the system
+    refused the saved file's read, `refused_by_system`; else not usable), and
+    where an operator sees why; the problem's own words name paths. Never a
+    folder to correct: a place not known because the saved file is a
+    directory or cannot be parsed is not a workspaces folder to correct
+    (BACKLOG 120, the probe of `dccd91b6`, H1), and the chip and the view
+    said the same lock two ways (fix round 1, F4)."""
     if paths_shown or lock.problem is None:
         return lock.problem
     if lock.unset:
         return hide_paths(lock.problem)
-    if getattr(lock, "refused_by_system", None):
-        return (f"{server_settings.gpu_lock_lead(lock.refused_by_system)} "
-                f"{OPERATOR_SEES_WHY[:1].upper()}{OPERATOR_SEES_WHY[1:]}.")
-    return ("The GPU lock cannot be used, so every managed GPU job is refused until the "
-            f"workspaces folder is corrected: {OPERATOR_SEES_WHY}.")
+    return (f"{server_settings.gpu_lock_lead(getattr(lock, 'refused_by_system', None))} "
+            f"{OPERATOR_SEES_WHY[:1].upper()}{OPERATOR_SEES_WHY[1:]}.")
 
 
 def _shown(value: Any, paths_shown: bool) -> Any:

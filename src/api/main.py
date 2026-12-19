@@ -595,11 +595,13 @@ class AppState:
                         "saved settings file cannot be read "
                         f"({REFUSED_READ_WORDS[exc.refused_by_system]}). "
                         f"{REFUSED_READ_NEXT_STEP[exc.refused_by_system]}") from exc
+                # A workspaces folder refused, or a place not known to be apart because the
+                # saved file is a directory or cannot be parsed: never "the workspaces folder"
+                # as the cause (BACKLOG 120, the probe of dccd91b6, H1).
                 raise ServingRefused(
-                    "CUDA inference is refused: the GPU lock cannot be used (the workspaces "
-                    "folder in effect cannot be used: Settings › Data locations says why), and "
-                    "nothing runs on the GPU without excluding the others. Ref: "
-                    f"{ENV_WORKSPACES_ROOT}") from exc
+                    "CUDA inference is refused: the GPU lock cannot be used (Settings › Data "
+                    "locations says why), and nothing runs on the GPU without excluding the "
+                    f"others. Ref: {ENV_WORKSPACES_ROOT}") from exc
             except GpuLockBusy as exc:
                 raise ServingRefused(
                     f"CUDA inference is refused: the GPU is in use by {exc.holder}. Load "

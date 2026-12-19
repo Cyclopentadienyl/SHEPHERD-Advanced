@@ -263,6 +263,41 @@ def test_a_cuda_load_whose_saved_settings_the_system_refuses_says_its_class(
     assert identity(settings) == before
 
 
+@pytest.mark.parametrize("cause", ["directory", "malformed"])
+def test_a_cuda_load_whose_saved_settings_cannot_be_parsed_names_no_folder_to_correct(
+        service, monkeypatch, tmp_path, cause):
+    """BACKLOG 120, the probe of wt/s120's dccd91b6 (H1): the workspaces folder set at start
+    and the saved settings file a directory or malformed, the lock's place cannot be
+    checked against the folders it would hold, and CUDA inference said "the workspaces
+    folder in effect cannot be used", though that folder is usable. It says the lock cannot
+    be used and where an operator sees why, never a folder to correct; the file repaired,
+    the next CUDA load goes ahead."""
+    import json
+
+    from src.config.deployment_settings import ENV_SETTINGS_FILE, FORMAT
+
+    builds, _, workspace = service
+    settings = tmp_path / "settings" / "deployment.json"
+    settings.parent.mkdir()
+    if cause == "directory":
+        settings.mkdir()
+    else:
+        settings.write_text("{not json", encoding="utf-8")
+    monkeypatch.setenv(ENV_SETTINGS_FILE, str(settings))
+    assert os.environ.get(WORKSPACES_ROOT_ENV), "the workspaces folder is set at start"
+    said = reload(workspace, checkpoint(workspace, "a"), "cuda")
+    assert said.success is False and builds.calls == []
+    assert said.message.startswith(
+        "CUDA inference is refused: the GPU lock cannot be used (Settings › Data locations "
+        "says why)"), said.message
+    assert "workspaces folder" not in said.message and str(tmp_path) not in said.message
+    if settings.is_dir():
+        settings.rmdir()
+    settings.write_text(json.dumps({"format": FORMAT, "applied": {}, "saved": {}}))
+    loaded = reload(workspace, checkpoint(workspace, "b"), "cuda")
+    assert loaded.success, loaded.message
+
+
 # --------------------------------------------------------------------------- switches
 def test_a_failed_first_cuda_candidate_gives_the_lock_back(service):
     builds, _, workspace = service
