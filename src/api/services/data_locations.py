@@ -224,7 +224,16 @@ def source_settings_view() -> Dict[str, SourceSetting]:
     shown without them, and its role's problem says it is refused; a
     settings error, said in every role's problem, quotes none either
     (`src.ontology.settings`' refusals). Read from this process's saved file,
-    as `load_ontology_settings` reads it."""
+    as `load_ontology_settings` reads it, **once for the whole view**
+    (`deployment_settings.one_reading`; BACKLOG 120, fix round 1, F3): a read
+    the system refused and the next one that worked never give the saved part
+    from one and the URLs from the other."""
+    with deployment_settings.one_reading():
+        return _source_settings_view()
+
+
+def _source_settings_view() -> dict[str, SourceSetting]:
+    """`source_settings_view` from the one reading it holds."""
     from src.ontology.settings import OntologySettingsError, load_ontology_settings
     from src.utils.pyg_native_check import strip_credentials
 

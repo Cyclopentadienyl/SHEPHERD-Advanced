@@ -547,6 +547,7 @@ class AppState:
         if not _on_cuda(device):
             return
         from src.api.services.training_manager import training_manager
+        from src.config.deployment_settings import REFUSED_READ_NEXT_STEP, REFUSED_READ_WORDS
         from src.config.server_settings import (
             DATA_LOCATIONS,
             ENV_WORKSPACES_ROOT,
@@ -584,6 +585,16 @@ class AppState:
                     f"{SAVED_VARIABLES[exc.other]}") from exc
             except GpuLockMisconfigured as exc:
                 logger.error("CUDA inference is refused: %s", exc)
+                if exc.refused_by_system in REFUSED_READ_WORDS:
+                    # The system refused the read of the saved settings file that names the
+                    # lock's place: its class and next step, as every GPU start says them,
+                    # never a folder to correct in Settings, and no path (BACKLOG 120, fix
+                    # round 1, F2; the read was logged where it was caught).
+                    raise ServingRefused(
+                        "CUDA inference is refused: the GPU lock cannot be checked, because the "
+                        "saved settings file cannot be read "
+                        f"({REFUSED_READ_WORDS[exc.refused_by_system]}). "
+                        f"{REFUSED_READ_NEXT_STEP[exc.refused_by_system]}") from exc
                 raise ServingRefused(
                     "CUDA inference is refused: the GPU lock cannot be used (the workspaces "
                     "folder in effect cannot be used: Settings › Data locations says why), and "

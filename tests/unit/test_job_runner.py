@@ -398,7 +398,10 @@ def test_a_start_whose_saved_settings_the_system_refuses_says_its_class_and_the_
     A shortage of open files says the words of a start the server could not make, another
     cause that the GPU lock was not checked, a permission refusal names the file and who
     corrects it; the system's text is in the service log only; the next start, the cause
-    gone, goes ahead with no change to the file and no restart."""
+    gone, goes ahead with no change to the file and no restart. *Fix round 1 (F1):* a test
+    run's start checks its report's place first, by the write rule, against the results
+    registry, which that file would hold: not known, so the start says that refusal, in
+    the same class's words and step, before the lock is read."""
     import errno
     import logging
 
@@ -419,19 +422,29 @@ def test_a_start_whose_saved_settings_the_system_refuses_says_its_class_and_the_
         status = manager.get_status()
     shown = json.dumps({"replies": replies, "status": status}, default=str)
     assert [text for text in (marker, "Errno", "OSError", os.strerror(code)) if text in shown] == []
-    for subject, reply in replies.items():
-        said = {
-            "EMFILE": f"The server has too many open files, so {subject} did not start. Ask the "
-                      "administrator to check the open-file limit, then try again.",
-            "EIO": f"The server could not check the GPU lock, so {subject} did not start. Ask "
-                   "the administrator to check the service log for the cause, then try again.",
-            "EACCES": f"The GPU lock cannot be used: The saved settings file {settings} cannot be "
-                      "read (permission to read it is denied): the workspaces folder is not "
-                      "known. Ask the administrator to check the file's permissions, then try "
-                      "again. The GPU lock under it cannot be checked either, so every managed "
-                      "GPU job is refused until the file can be read. Nothing was started.",
-        }[{"ENFILE": "EMFILE", "EPERM": "EACCES"}.get(errno_name, errno_name)]
-        assert (reply["success"], reply["error"]) == (False, said)
+    cause = {"ENFILE": "EMFILE", "EPERM": "EACCES"}.get(errno_name, errno_name)
+    words, step = {
+        "EMFILE": ("the server has too many open files", "check the open-file limit"),
+        "EIO": ("the system could not read it", "check the service log for the cause"),
+        "EACCES": ("permission to read it is denied", "check the file's permissions"),
+    }[cause]
+    said = {
+        "EMFILE": "The server has too many open files, so training did not start. Ask the "
+                  "administrator to check the open-file limit, then try again.",
+        "EIO": "The server could not check the GPU lock, so training did not start. Ask the "
+               "administrator to check the service log for the cause, then try again.",
+        "EACCES": f"The GPU lock cannot be used: The saved settings file {settings} cannot be "
+                  "read (permission to read it is denied): the workspaces folder is not "
+                  "known. Ask the administrator to check the file's permissions, then try "
+                  "again. The GPU lock under it cannot be checked either, so every managed "
+                  "GPU job is refused until the file can be read. Nothing was started.",
+    }[cause]
+    assert (replies["training"]["success"], replies["training"]["error"]) == (False, said)
+    assert (replies["the test run"]["success"], replies["the test run"]["error"]) == (False, (
+        f"The test report {inputs.registry / 'versions' / inputs.version_label / 'reports'} "
+        "cannot be checked against the results registry, so it is not written: The saved "
+        f"settings file {settings} cannot be read ({words}): the results registry is not "
+        f"known. Ask the administrator to {step}, then try again. Nothing was started."))
     assert calls.calls == [] and status["status"] == "idle" and manager.run_dir is None
     assert marker in caplog.text and str(settings) in caplog.text, "the service log has it"
     refused.armed = False

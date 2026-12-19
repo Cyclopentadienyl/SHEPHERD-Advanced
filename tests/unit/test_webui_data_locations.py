@@ -547,6 +547,95 @@ def test_a_read_the_system_refuses_has_its_class_in_the_notice_and_no_replace(
     assert identity(path) == before
 
 
+def _saved_folders(tmp_path) -> tuple:
+    """The workspaces and source files folders saved and applied in Settings, the settings
+    file just written by a new inode (a cold cache, as Settings' Save leaves it)."""
+    from tests.fixtures.refused_reads import rewrite
+
+    folders = {"workspaces_root": tmp_path / "ws-saved", "sources_dir": tmp_path / "src-saved"}
+    for folder in folders.values():
+        folder.mkdir()
+    path = os.environ[ENV_SETTINGS_FILE]
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    values = {key: str(folder) for key, folder in folders.items()}
+    with open(path, "w", encoding="utf-8") as handle:
+        json.dump({"format": "shepherd-deployment-settings/1", "applied": values,
+                   "saved": values}, handle)
+    rewrite(path)
+    return path, folders
+
+
+@pytest.mark.parametrize("errno_name, words, step", [
+    ("EMFILE", "the server has too many open files", "check the open-file limit"),
+    ("EIO", "the system could not read it", "check the service log for the cause"),
+    ("EACCES", "permission to read it is denied", "check the file's permissions"),
+])
+def test_a_check_whose_folders_kept_apart_are_not_known_cannot_be_checked(
+        dl, monkeypatch, tmp_path, errno_name, words, step):
+    """BACKLOG 120, fix round 1, F1: with the workspaces folder saved in Settings and the
+    settings file's read refused, Check of a source files folder inside it said "● Usable",
+    comparing it with no folder saved, though the Save after it is refused and, with the
+    file read, the same Check says "Not usable". It says the folder cannot be checked, in
+    the read's class and next step, never the system's text; the cause gone, the rule's
+    own answer."""
+    import errno
+    import html
+
+    from tests.fixtures.refused_reads import RefusedReads
+
+    marker = f"S120_SYNTHETIC_CHECK_{errno_name}"
+    path, folders = _saved_folders(tmp_path)
+    inside = folders["workspaces_root"] / "in-src"
+    inside.mkdir()
+    refused = RefusedReads(monkeypatch, path, getattr(errno, errno_name), marker)
+    request = operator_request(monkeypatch)
+
+    def result() -> str:
+        rows, _ = _parts(dl, dl._on_check("sources_dir", str(inside), request))
+        return " ".join(html.unescape(re.sub(r"<[^>]+>", "", rows["sources_dir"]["result"][
+            "value"])).replace("\xa0", " ").split())
+
+    said = result()
+    assert "Usable" not in said and marker not in said and "Errno" not in said
+    assert said.startswith(
+        f"○ Cannot be checked: The saved settings file {path} cannot be read ({words}): the "
+        "workspaces folder saved in it is not known."), said
+    assert step in said
+    refused.armed = False
+    said = result()
+    assert said.startswith(f"✕ Not usable: the source files folder {inside.resolve()} lies "
+                           "inside the workspaces folder"), said
+
+
+@pytest.mark.parametrize("errno_name", ["EMFILE", "EIO"])
+def test_one_open_of_the_panel_reads_the_settings_file_once(dl, monkeypatch, tmp_path,
+                                                            errno_name):
+    """BACKLOG 120, fix round 1, F3: a refused read of the settings file is no longer
+    cached, and the panel read the file once for its notice and again for each row, so a
+    fault that cleared within one open drew "✕ Settings file cannot be read: … Save is
+    off …" above rows "In effect <the saved folder>". One open is one reading: the notice
+    and every row agree; the next open reads the file again."""
+    import errno
+
+    from tests.fixtures.refused_reads import RefusedReads
+
+    path, folders = _saved_folders(tmp_path)
+    refused = RefusedReads(monkeypatch, path, getattr(errno, errno_name),
+                           f"S120_SYNTHETIC_ONCE_{errno_name}", shots=1)
+    rows, panel = _parts(dl, dl._on_locations_open(operator_request(monkeypatch)))
+    assert refused.hits == 1 and not refused.armed
+    assert "Settings file cannot be read" in panel["notice"]["value"]
+    states = {key: re.sub(r"<[^>]+>", "", rows[key]["state"]["value"]) for key in KEYS}
+    assert [key for key, state in states.items()
+            if any(str(folder.resolve()) in state for folder in folders.values())] == []
+    assert all("Unknown: the settings file cannot be read" in states[key]
+               for key in folders), states
+    rows, panel = _parts(dl, dl._on_locations_open(operator_request(monkeypatch)))
+    assert "cannot be read" not in panel["notice"]["value"]
+    assert str(folders["sources_dir"].resolve()) in re.sub(r"<[^>]+>", "", rows["sources_dir"][
+        "state"]["value"])
+
+
 def test_a_read_only_request_sees_no_path_and_every_control_locked(dl, monkeypatch, tmp_path):
     """Read-only: what is set and from where stay; no path, no problem text
     naming one; every box and button off with the lock; D8's reason once,

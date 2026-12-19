@@ -658,6 +658,51 @@ def test_every_chip_bubble_leads_with_a_short_line_then_its_lists():
         "the folder is read-only")
 
 
+
+@pytest.mark.parametrize("errno_name", ["EMFILE", "EIO", "EACCES"])
+def test_the_gpu_chip_and_the_read_only_view_say_a_refused_read_in_one_set_of_words(
+        monkeypatch, tmp_path, errno_name):
+    """BACKLOG 120, fix round 1, F4 (the probe of wt/s120, 2026-12-19): with the workspaces
+    folder saved in Settings and the read of the settings file refused, the read-only chip
+    said "The GPU lock cannot be used: managed jobs are refused until it is fixed." and the
+    read-only deployment view "The GPU lock cannot be checked, so every managed GPU job is
+    refused until the settings file can be read: …", and the operator's chip led with
+    "cannot be used" before a problem saying "cannot be checked". One rule gives both the
+    lead (`server_settings.gpu_lock_lead`): a shortage of open files or another cause is a
+    lock not checked; a permission refusal of the file, which the lock's state says in its
+    own words, a lock not usable."""
+    import errno
+    import json
+
+    from src.config import deployment_settings as ds
+    from src.utils.deployment_view import as_dict, deployment_view
+    from src.utils.gpu_lock import WORKSPACES_ROOT_ENV, lock_state
+    from tests.fixtures.refused_reads import RefusedReads, rewrite
+
+    root = tmp_path / "gpu-root"
+    root.mkdir()
+    settings = tmp_path / "settings" / "deployment.json"
+    settings.parent.mkdir()
+    settings.write_text(json.dumps({"format": ds.FORMAT,
+                                    "applied": {"workspaces_root": str(root)},
+                                    "saved": {"workspaces_root": str(root)}}))
+    monkeypatch.setenv(ds.ENV_SETTINGS_FILE, str(settings))
+    monkeypatch.delenv(WORKSPACES_ROOT_ENV, raising=False)
+    rewrite(settings)
+    RefusedReads(monkeypatch, settings, getattr(errno, errno_name), "S120_SYNTHETIC_CHIP")
+    lock = lock_state()
+    hidden = c.gpu_chip_from(None, lock, operator=False).detail.splitlines()
+    shown = c.gpu_chip_from(None, lock, operator=True).detail.splitlines()
+    view = as_dict(deployment_view(), paths_shown=False)["gpu_lock"]["problem"]
+    lead = ("The GPU lock cannot be used: managed jobs are refused until it is fixed."
+            if errno_name == "EACCES" else
+            "The GPU lock cannot be checked: managed jobs are refused until the server can "
+            "check it.")
+    assert hidden[:2] == [lead, c.GPU_LOCK_WHY_HIDDEN]
+    assert shown[0] == lead and shown[1] == lock["problem"]
+    assert view == f"{hidden[0]} {hidden[1]}"
+
+
 #: The header's two chips in a real browser, through the one bubble: each
 #: chip's ⓘ clicked, its pinned bubble's body parts read as the bubble built
 #: them. Waits for what each click shows, never for a fixed time.

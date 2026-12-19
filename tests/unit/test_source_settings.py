@@ -425,6 +425,31 @@ class TestTheFourLayers:
         assert load_ontology_settings().urls_for("hpo") == (f"{MIRROR}/hp.obo",)
         assert service.source_settings_view()["hpo"].problem is None
 
+    @pytest.mark.parametrize("errno_name", ["EMFILE", "EIO"])
+    def test_one_view_of_the_urls_is_one_reading_of_the_file(self, folders, monkeypatch,
+                                                             errno_name):
+        """BACKLOG 120, fix round 1, F3: the view read the file for each role's saved
+        part, then again for the URLs, so a refused read that cleared in between lost the
+        saved part and showed the URLs with no problem. One view is one reading: the
+        refused read is every role's problem, with no URL; the next view, the file's."""
+        import errno
+
+        from src.api.services import data_locations as service
+        from tests.fixtures.refused_reads import RefusedReads, rewrite
+
+        path = _write({"source_urls": {"hpo": [f"{MIRROR}/hp.obo"]},
+                       "sources_dir": str(folders["sources"])},
+                      saved={"source_urls": {"hpo": [f"{MIRROR}/hp-next.obo"]}})
+        rewrite(path)
+        refused = RefusedReads(monkeypatch, path, getattr(errno, errno_name),
+                               f"S120_SYNTHETIC_URLS_{errno_name}", shots=1)
+        view = service.source_settings_view()
+        assert refused.hits == 1 and not refused.armed
+        assert all(row.problem and row.problem.startswith("The saved settings file ")
+                   and row.urls == () for row in view.values()), view
+        again = service.source_settings_view()["hpo"]
+        assert (again.problem, again.urls, again.pending) == (None, (f"{MIRROR}/hp.obo",), True)
+
     def test_a_refused_settings_file_name_refuses_the_url_read(self, monkeypatch):
         from src.ontology.settings import OntologySettingsError, load_ontology_settings
 

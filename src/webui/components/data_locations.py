@@ -697,11 +697,18 @@ def check_words(key: str, text: Any) -> str:
     what that one is saved, applied and set at start as, as a Save checks it): "Usable" and the
     resolved path, then a line of its own saying what the folder holds and, while it holds
     nothing, the next step (`holds_words`; none for a folder the server does not list), and a
-    note under them where the rule has one."""
+    note under them where the rule has one. **The folders kept apart from it not known**, the
+    saved settings file that holds them not read (`server_settings.ApartNotKnown`; BACKLOG 120,
+    fix round 1, F1): "Cannot be checked" and the file's problem with its next step, never
+    "Usable", which compared it with none saved."""
     value = _value_of(key, text)
     if value is None:
         return r.status_mark("neutral", "Nothing to check: type a folder path first")
-    beside = (server_settings.apart_values(key) if key in server_settings.KEPT_APART else None)
+    try:
+        beside = (server_settings.apart_values(key) if key in server_settings.KEPT_APART
+                  else None)
+    except server_settings.ApartNotKnown as exc:
+        return r.status_mark("neutral", f"Cannot be checked: {exc}")
     try:
         resolved, note = server_settings.check_data_location(key, value, beside=beside)
     except ValueError as exc:

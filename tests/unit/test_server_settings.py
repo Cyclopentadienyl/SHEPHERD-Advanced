@@ -531,7 +531,8 @@ def test_the_module_is_importable_without_the_service():
     (`src.config.plain_data`) and since BACKLOG 120 (2026-12-19) the one
     classifier of the system's refusals (`src.config.system_refusals`), none of
     which imports anything of the project (the launcher reads them before
-    anything starts)."""
+    anything starts). Since its fix round 1 (F4) this module reads the
+    classifier's classes too, for the GPU lock's lead (`gpu_lock_lead`)."""
     import ast
 
     from src.config import deployment_settings
@@ -545,7 +546,8 @@ def test_the_module_is_importable_without_the_service():
 
     from src.config import kg_sources, plain_data, system_refusals
 
-    assert imports(ss) == {"src.config", "src.config.deployment_settings"}, imports(ss)
+    assert imports(ss) == {"src.config", "src.config.deployment_settings",
+                           "src.config.system_refusals"}, imports(ss)
     assert imports(deployment_settings) == {"src.config", "src.config.plain_data",
                                             "src.config.system_refusals"}, imports(
         deployment_settings)
@@ -1665,13 +1667,49 @@ class TestTheOneViewOfTheDataLocations:
         hidden = answers["read-only"]
         assert hidden["settings_file"]["problem"] == (
             view.file.problem.replace(str(path), "a server path"))
+        # The GPU chip's words (fix round 1, F4): a lock not checked for a shortage of open
+        # files or another cause, one not usable for a permission refusal of the file.
+        lead = ("The GPU lock cannot be used: managed jobs are refused until it is fixed."
+                if errno_name == "EACCES" else
+                "The GPU lock cannot be checked: managed jobs are refused until the server "
+                "can check it.")
         assert hidden["gpu_lock"]["problem"] == (
-            "The GPU lock cannot be checked, so every managed GPU job is refused until the "
-            "settings file can be read: an operator sees why in Settings › Data locations.")
+            f"{lead} An operator sees why in Settings › Data locations.")
         assert "corrected" not in said["read-only"]
         refused.armed = False
         assert deployment_view(environ).field("workspaces_root").value == str(
             folders["workspaces"].resolve())
+
+    @pytest.mark.parametrize("errno_name", ["EMFILE", "EIO"])
+    def test_one_view_is_one_reading_of_the_file(self, saved_file, folders, monkeypatch,
+                                                 errno_name):
+        """BACKLOG 120, fix round 1, F3: a read the system refused is no longer cached,
+        and the view read the file once for its own line and again for each location and
+        the GPU lock, so a fault that cleared within one view said the file "cannot be
+        read" while every location was in effect from it. One view is one reading
+        (`deployment_settings.one_reading`): the file, each location and the lock agree;
+        the next view reads the file again."""
+        from src.utils.deployment_view import deployment_view
+        from tests.fixtures.refused_reads import RefusedReads, rewrite
+
+        path, environ = saved_file
+        _write_saved(path, {"workspaces_root": str(folders["workspaces"]),
+                            "registry": str(folders["registry"])})
+        rewrite(path)
+        refused = RefusedReads(monkeypatch, path, getattr(errno, errno_name),
+                               f"S120_SYNTHETIC_ONE_VIEW_{errno_name}", shots=1)
+        view = deployment_view(environ)
+        assert refused.hits == 1 and not refused.armed
+        assert view.file.problem is not None and view.file.next_step is not None
+        in_effect = {item.key: item.value for item in view.fields if item.value is not None}
+        assert in_effect == {}
+        assert all(item.problem and item.problem.startswith(view.file.problem)
+                   for item in view.fields), [item.problem for item in view.fields]
+        assert view.gpu_lock.value is None and view.gpu_lock.refused_by_system
+        again = deployment_view(environ)
+        assert again.file.problem is None
+        assert again.field("registry").value == str(folders["registry"].resolve())
+        assert again.gpu_lock.value == folders["workspaces"].resolve() / ss.GPU_LOCK_FILE_NAME
 
     @pytest.mark.parametrize("case", ["mode not set", "mode not M1", "no workspaces folder",
                                       "workspaces folder refused", "settings file refused",

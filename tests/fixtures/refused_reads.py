@@ -12,7 +12,8 @@ the service restarted, while reading the same file again worked.
   ``OSError(code, marker)``, so the marker stands where the system's text would
   (its ``strerror``): no problem, refusal, status or page may say it, and the
   service log must. Every other read is the real one. `hits` counts the reads
-  it refused.
+  it refused; with `shots`, it disarms itself after that many (a fault that
+  clears within one view: BACKLOG 120, fix round 1, F3).
 - `CLASSES`: the errnos a test covers and their class, as
   `src.config.system_refusals` names it.
 - `NoFreeDescriptors()`: a real exhaustion (POSIX), the process's soft
@@ -48,17 +49,20 @@ class RefusedReads:
     while `armed` (see the module docstring)."""
 
     def __init__(self, monkeypatch: Any, path: Path, code: int, marker: str,
-                 armed: bool = True) -> None:
+                 armed: bool = True, shots: int | None = None) -> None:
         self.path = Path(path)
         self.code = code
         self.marker = marker
         self.armed = armed
+        self.shots = shots
         self.hits = 0
         real = Path.read_bytes
 
         def read_bytes(file: Path) -> bytes:
             if self.armed and Path(file) == self.path:
                 self.hits += 1
+                if self.shots is not None and self.hits >= self.shots:
+                    self.armed = False
                 raise OSError(self.code, self.marker)
             return real(file)
 

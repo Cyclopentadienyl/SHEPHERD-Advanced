@@ -1505,3 +1505,111 @@ def test_f12_a_run_directory_climbing_out_of_its_workspace_is_judged_by_its_plac
     assert Path(run).resolve() == made["W"] / "run2" and (Path(run) / "checkpoints").is_dir()
     reason = run_dir_outside(_dotdot(ws / "olnk", "myrun"), ws)
     assert reason is not None and "resolves outside the workspace" in reason
+
+
+# --------------------------------------------------------------------------- BACKLOG 120
+@pytest.mark.parametrize("cause", ["EMFILE", "EIO", "EACCES", "not JSON"])
+def test_a_folder_saved_in_a_file_that_cannot_be_read_is_not_known_and_refuses(
+        tmp_path, monkeypatch, caplog, cause):
+    """BACKLOG 120, fix round 1, F1 (the probe of wt/s120, 2026-12-19): with the
+    workspaces folder W and the source files folder S saved in Settings, and the
+    settings file not read (a read the system refused, or content that is not JSON),
+    the rule took the folders saved there for none: ``--sources-dir W/in`` and a write
+    of ``W/in/hpo`` for the source files folder, a workspace written in S, the Save's
+    check of Create suggested folder and the GPU lock under a workspaces folder set at
+    start inside S all went ahead, where with the file read each is refused. A folder
+    that would come from a file that cannot be read is not known, never nothing set
+    (only an absent file is): what must be compared with it is refused, in the file's
+    problem, the class's words and next step for a refused read, never the system's
+    text, which is in the service log; nothing is written. The cause gone, the same
+    calls meet the rule itself, with no file rewritten; an absent file is nothing
+    saved."""
+    import errno
+    import logging
+
+    from src.config import server_settings
+    from src.utils import gpu_lock
+    from tests.fixtures.refused_reads import CLASSES, RefusedReads, rewrite
+
+    made = _folders(tmp_path, monkeypatch)
+    inside = made["W"] / "in"
+    inside.mkdir()
+    settings = Path(os.environ["SHEPHERD_SETTINGS_FILE"])
+    _saved_file(made, {W: str(made["W"]), S: str(made["S"])},
+                {W: str(made["W"]), S: str(made["S"])})
+    marker = f"S120_SYNTHETIC_APART_{cause.replace(' ', '_')}"
+    calls = {
+        "command": lambda: server_settings.command_folders_apart(
+            {S: inside}, flags={S: "--sources-dir"}),
+        "write": lambda: server_settings.write_apart(S, inside / "hpo",
+                                                     what="The hpo files' folder"),
+        "workspace": lambda: server_settings.write_apart(W, made["S"] / "ws",
+                                                         what="The workspace"),
+        "save": lambda: server_settings.save_apart(S, made["W"] / "in-src"),
+    }
+    readable = settings.read_bytes()
+    if cause == "not JSON":
+        settings.write_text("{not json")
+        words, step, refused_by = "it is not valid JSON", "Fix it in Settings", None
+    else:
+        rewrite(settings)  # Settings' write: a cold cache
+        fault = RefusedReads(monkeypatch, settings, getattr(errno, cause), marker)
+        refused_by = CLASSES[cause]
+        words, step = {"too_many_open_files": ("the server has too many open files",
+                                               "check the open-file limit"),
+                       "other": ("the system could not read it", "check the service log"),
+                       "permission": ("permission to read it is denied",
+                                      "check the file's permissions")}[refused_by]
+
+    def tree() -> dict:  # `_digest` but the settings file, whose read may be refused
+        return {str(p.relative_to(tmp_path)): (p.read_bytes() if p.is_file() else None)
+                for p in sorted(tmp_path.rglob("*")) if p != settings}
+
+    before = tree()
+    said = {}
+    with caplog.at_level(logging.WARNING):
+        for name, call in calls.items():
+            with pytest.raises(server_settings.DirectoryRefused) as raised:
+                call()
+            said[name] = str(raised.value)
+            assert getattr(raised.value, "refused_by_system", "?") == refused_by, name
+        # The GPU lock under a workspaces folder set at start, compared with the source
+        # files folder saved: not known, so not made, said by the read's class.
+        monkeypatch.setenv(VARIABLE[W], str(made["X"]))
+        state = gpu_lock.lock_state()
+        with pytest.raises(gpu_lock.GpuLockMisconfigured):
+            gpu_lock.take_gpu_lock("training", "test_write_rule")
+        monkeypatch.delenv(VARIABLE[W])
+    assert tree() == before
+    assert said["command"].startswith(
+        f"the source files folder {inside} (--sources-dir) cannot be checked against the "
+        f"workspaces folder, so it is not used: The saved settings file {settings} cannot be "
+        f"read ({words}"), said["command"]
+    assert said["write"].startswith(f"The hpo files' folder {inside / 'hpo'} cannot be checked "
+                                    "against the source files folder, so it is not written: ")
+    assert said["workspace"].startswith(f"The workspace {made['S'] / 'ws'} cannot be checked "
+                                        "against the workspaces folder, so it is not written: ")
+    assert said["save"].startswith(f"the source files folder {made['W'] / 'in-src'} cannot be "
+                                   "checked against the workspaces folder, so it is not made: ")
+    assert all(f"({words}" in text and step in text for text in said.values()), said
+    assert (state["configured"], state["refused_by_system"]) == (
+        False, refused_by if refused_by != "permission" else None)
+    assert state["problem"].startswith(
+        f"The GPU lock {made['X'].resolve() / gpu_lock.LOCK_FILE_NAME} cannot be checked "
+        "against the source files folder, so it is not written: ")
+    assert not (made["X"] / gpu_lock.LOCK_FILE_NAME).exists()
+    shown = json.dumps({**said, "state": state})
+    assert [text for text in (marker, "Errno", "OSError") if text in shown] == []
+    if cause != "not JSON":
+        assert marker in caplog.text, "the system's text is in the service log"
+        fault.armed = False
+    else:
+        settings.write_bytes(readable)
+    for name, call in calls.items():
+        with pytest.raises(server_settings.DirectoryRefused) as raised:
+            call()
+        assert not isinstance(raised.value, server_settings.ApartNotKnown), name
+        assert "lies inside" in str(raised.value), (name, str(raised.value))
+    settings.unlink()  # an absent file is nothing saved
+    for name in ("command", "write", "workspace", "save"):
+        calls[name]()

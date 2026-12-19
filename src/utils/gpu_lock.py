@@ -223,12 +223,18 @@ def _lock_place_apart(path: Path, environ: Mapping[str, str] | None) -> None:
 
     Raises:
         GpuLockKeptApart: it overlaps a folder the workspaces folder is kept
-            apart from, in the write rule's words."""
+            apart from, in the write rule's words.
+        GpuLockMisconfigured: a folder it is compared with would come from the
+            saved settings file, which cannot be read (`server_settings.
+            ApartNotKnown`; BACKLOG 120, fix round 1, F1), with the read's class
+            (`refused_by_system`): its place cannot be checked, so it is not made."""
     try:
         server_settings.write_apart(KEY_WORKSPACES_ROOT, path, what="The GPU lock",
                                     environ=environ)
     except server_settings.KeptApart as exc:
         raise GpuLockKeptApart(str(exc), other=exc.other) from None
+    except server_settings.ApartNotKnown as exc:
+        raise GpuLockMisconfigured(str(exc), refused_by_system=exc.refused_by_system) from None
 
 
 def place_refused(path: Path, environ: Mapping[str, str] | None = None) -> bool:
@@ -240,7 +246,7 @@ def place_refused(path: Path, environ: Mapping[str, str] | None = None) -> bool:
     for."""
     try:
         _lock_place_apart(path, environ)
-    except GpuLockKeptApart:
+    except GpuLockMisconfigured:  # kept apart, or not known to be apart (fix round 1, F1)
         return True
     return False
 
@@ -478,7 +484,8 @@ def take_gpu_lock(job_type: str, command: str, *, log: logging.Logger | None = N
         GpuLockKeptApart: the lock's place overlaps a folder the workspaces
             folder is kept apart from; no lock file was made.
         GpuLockMisconfigured: the workspaces root is set but unusable, or its
-            location kept changing while it was taken.
+            location kept changing while it was taken, or a folder its place
+            is compared with is not known (`_lock_place_apart`).
         OSError: the lock file cannot be opened or locked.
     """
     log = log or logger
@@ -532,18 +539,17 @@ def lock_state(environ: Mapping[str, str] | None = None) -> dict[str, Any]:
                              "unset": False, "refused_by_system": None}
     try:
         path = lock_location(environ)
+        _lock_place_apart(path, environ)
     except GpuLockNotConfigured as exc:
         return {**state, "problem": str(exc), "unset": True}
+    except GpuLockKeptApart as exc:
+        return {**state, "problem": str(exc)}
     except GpuLockMisconfigured as exc:
         refused = exc.refused_by_system if exc.refused_by_system in (OPEN_FILES,
                                                                      OTHER_CAUSE) else None
         return {**state, "problem": str(exc), "refused_by_system": refused}
     except OSError as exc:  # a check `lock_location` does not wrap: still a refusal
         return {**state, **_refused_check("the GPU lock's location", exc)}
-    try:
-        _lock_place_apart(path, environ)
-    except GpuLockKeptApart as exc:
-        return {**state, "problem": str(exc)}
     state.update(configured=True, path=str(path))
     try:
         held = _held(path)

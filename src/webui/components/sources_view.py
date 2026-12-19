@@ -114,7 +114,7 @@ import gradio as gr
 from src.api.services import data_locations as locations
 from src.api.services import server_lists, source_acquisition
 from src.api.services.training_manager import training_manager
-from src.config import server_settings
+from src.config import deployment_settings, server_settings
 from src.config.kg_sources import MAX_URLS_PER_ROLE, SOURCE_ROLES, check_source_url
 from src.kg.source_store import (CANONICAL_NAMES, KEPT_RECEIPT_UNUSABLE, RECEIPT_IN_THE_WAY,
                                  SIZE_LIMITS, way_forward)
@@ -298,7 +298,15 @@ def read_sources(*, operator: bool = False,
     (`data_locations.source_settings_view`), the runner's latest sources job
     (`last_job`) and who holds the data slot, and for an operator only (`operator`: D8
     allows this request) the import folder's files of each role's kind. Every server
-    path in a shown text is replaced by its folder's name, for every request."""
+    path in a shown text is replaced by its folder's name, for every request. The saved
+    settings file is read once for the drawing (`deployment_settings.one_reading`; BACKLOG
+    120, fix round 1, F3), so the folder's notice and the addresses agree."""
+    with deployment_settings.one_reading(environ):
+        return _read_sources(operator=operator, environ=environ)
+
+
+def _read_sources(*, operator: bool, environ: Mapping[str, str] | None) -> dict[str, Any]:
+    """`read_sources` from the one reading it holds."""
     setting = server_settings.sources_directory(environ)
     notice = setting_notice(setting)
     roots = _roots(setting.value if setting.available else None)

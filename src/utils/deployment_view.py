@@ -273,7 +273,21 @@ def deployment_view(environ: Optional[Mapping[str, str]] = None, *,
     """Every data location as `environ` (the process's when None) reads it
     now (module docstring). `busy`: the caller's job runner's answer for one
     of its resources (``"gpu"``, ``"data"``: why it would make an Apply wait
-    now, its `busy_reason`), given by a caller that has a runner."""
+    now, its `busy_reason`), given by a caller that has a runner.
+
+    **One reading of the saved file for the whole view**
+    (`deployment_settings.one_reading`; BACKLOG 120, fix round 1, F3,
+    2026-12-19): the file's own line, each location, the pending changes and the
+    GPU lock come from one read, so a read the system refused and the next one
+    that worked never split one page (the file said unreadable, every location in
+    effect from it). The next view reads the file again."""
+    with deployment_settings.one_reading(environ):
+        return _deployment_view(environ, busy=busy)
+
+
+def _deployment_view(environ: Mapping[str, str] | None, *,
+                     busy: Callable[[str], str | None] | None) -> DeploymentView:
+    """`deployment_view` from the one reading it holds."""
     from src.utils.settings_store import held_back
 
     saved_file = deployment_settings.read_saved(environ)
@@ -376,16 +390,18 @@ def file_problem_words(file: FileView, *, paths_shown: bool) -> Optional[str]:
 def _lock_problem_words(lock: Any, *, paths_shown: bool) -> Optional[str]:
     """The GPU lock's problem as a viewer may read it: hidden, a refused or
     unknown workspaces folder in fixed words (its words are the folder's
-    refusal), as the GPU chip says it (`src.webui.components.chips`); a
-    location not known because the system refused the saved file's read
-    (`refused_by_system`, BACKLOG 120) never as a folder to correct."""
+    refusal); a location not known because the system refused the saved
+    file's read (`refused_by_system`, BACKLOG 120) never as a folder to
+    correct, but in the GPU chip's words (`src.webui.components.chips`), its
+    lead by the same rule (`server_settings.gpu_lock_lead`; fix round 1, F4:
+    they said the same refused read two ways) and where an operator sees why."""
     if paths_shown or lock.problem is None:
         return lock.problem
     if lock.unset:
         return hide_paths(lock.problem)
     if getattr(lock, "refused_by_system", None):
-        return ("The GPU lock cannot be checked, so every managed GPU job is refused until the "
-                f"settings file can be read: {OPERATOR_SEES_WHY}.")
+        return (f"{server_settings.gpu_lock_lead(lock.refused_by_system)} "
+                f"{OPERATOR_SEES_WHY[:1].upper()}{OPERATOR_SEES_WHY[1:]}.")
     return ("The GPU lock cannot be used, so every managed GPU job is refused until the "
             f"workspaces folder is corrected: {OPERATOR_SEES_WHY}.")
 
