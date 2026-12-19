@@ -3208,7 +3208,18 @@ Replace; every location that would come from the file says the same step, never 
 Settings › Data locations", and Save, Apply and Replace refuse with it. The next read tries
 again: once the cause is gone the file is read, with no change to it and no restart (until then
 one such read was kept, from a cache, until the file changed or the service restarted). The
-file's path is shown to an operator only, as before.
+file's path is shown to an operator only, as before. *2026-12-19 (BACKLOG 120, fix round 1):* a
+folder saved in that file is not known, never taken for none saved: a command's folder, a write
+(a workspace, a run, the GPU lock, a source file, a package) and Create suggested folder that must
+be kept apart from it are refused, for example "The workspace … cannot be checked against the
+source files folder, so it is not written: The saved settings file … cannot be read (…): the
+source files folder is not known. …", and Check says "Cannot be checked" with the same words (it
+said "Usable"). CUDA inference refused for such a read says its cause and step, "CUDA inference is
+refused: the GPU lock cannot be checked, because the saved settings file cannot be read (the
+server has too many open files). Ask the administrator to check the open-file limit, then try
+again.", and the GPU chip's ⓘ leads with "The GPU lock cannot be checked: managed jobs are refused
+until the server can check it." for every viewer. One page (Data locations, Datasets › Sources)
+reads the file once, so it never says the file cannot be read beside folders read from it.
 
 **For a read-only browser** every path reads "Set (path hidden)", the sources stay, and every box
 and button is locked. One notice above the rows says what that means, "🔒 Folder paths are hidden

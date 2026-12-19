@@ -3192,6 +3192,16 @@ and not used. Save is off until the server can read it. Folders set when the ser
 會來自這個檔案的位置都說同樣的下一步，絕不說 "Fix it in Settings › Data locations"，Save、Apply 與 Replace
 也以它拒絕。下一次讀取會重新嘗試：原因消除後就能讀到檔案，不必修改它，也不必重新啟動服務（在此之前，這樣
 的一次讀取結果會被快取，直到檔案變更或服務重新啟動為止）。檔案的路徑和以前一樣只顯示給 operator。
+*2026-12-19（BACKLOG 120，修正第 1 輪）：* 這個檔案裡儲存的資料夾視為未知，絕不當成沒有儲存：必須與它
+分開的命令資料夾、寫入（工作區、執行、GPU 鎖、來源檔、套件）與 Create suggested folder 都會被拒絕，例如
+"The workspace … cannot be checked against the source files folder, so it is not written: The saved settings
+file … cannot be read (…): the source files folder is not known. …"，Check 也以同樣的文字顯示 "Cannot be
+checked"（之前顯示 "Usable"）。因為這樣的讀取而被拒絕的 CUDA 推論會說明原因與下一步："CUDA inference is
+refused: the GPU lock cannot be checked, because the saved settings file cannot be read (the server has too
+many open files). Ask the administrator to check the open-file limit, then try again."；GPU chip 的 ⓘ 對每位
+檢視者都以 "The GPU lock cannot be checked: managed jobs are refused until the server can check it." 開頭。
+同一個頁面（Data locations、Datasets › Sources）只讀取這個檔案一次，因此不會一邊說檔案無法讀取、一邊顯示
+從它讀到的資料夾。
 
 **對唯讀的瀏覽器**，每個路徑都顯示「Set (path hidden)」，來源照樣顯示，每個路徑框與按鈕都上鎖。
 各列上方的一則通知說明這代表什麼：「🔒 Folder paths are hidden in this read-only view.」（自 2026-11-24
