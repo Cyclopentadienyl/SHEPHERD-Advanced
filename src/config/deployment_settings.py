@@ -63,14 +63,30 @@ explicit environment value or the local start's default
 (`server_settings.deployment_mode`).
 
 **Reading** (`read_saved`): an absent file is nothing saved. A file that
-cannot be read -- an I/O or permission error, text that is not JSON, JSON that
-is not an object of this shape, another format, or a value that is not plain
-data (`src.config.plain_data`: a string holding a lone surrogate, which JSON's
-escapes allow and no answer can encode; review fix R12S-2, 2026-12-01) -- is a
-problem that names the file and why, for every setting that would come from
-it; it is never read as empty and no other file is read instead. Reads are cached by the file's
-identity (device, inode, size, modification and change times), so a reader
-that asks at each use costs one ``stat``.
+cannot be read -- a read the system refuses, a directory in its place, text
+that is not JSON, JSON that is not an object of this shape, another format, or
+a value that is not plain data (`src.config.plain_data`: a string holding a
+lone surrogate, which JSON's escapes allow and no answer can encode; review fix
+R12S-2, 2026-12-01) -- is a problem that names the file and why, for every
+setting that would come from it; it is never read as empty and no other file
+is read instead. What was read is cached by the file's identity (device, inode,
+size, modification and change times), so a reader that asks at each use costs
+one ``stat``; content that cannot be parsed stays a problem for that identity,
+repairable in Settings (`SavedFile.repairable`).
+
+**A read the system refuses** (BACKLOG 120, 2026-12-19; Codex's review of that
+day, CHECKS §1, and the probe of `db264a3a`, N4 and O1) is said by its class
+(`src.config.system_refusals`: too many open files, permission denied, any
+other cause; `SavedFile.refused_by_system`) in our words, with the next step
+for the administrator its readers say (`SavedFile.next_step`), never in
+Settings; the exception, with the file and its errno, goes to the service log
+once, where the read is caught. **It is never cached**: the next read tries
+again, so a request after the cause is gone reads the file, with no rewrite and
+no restart. *Until then the problem quoted the system's text ("(OSError: Too
+many open files)") and was cached by the file's identity, so one EMFILE or EIO
+refused every later reader, a GPU start included, until the file changed or the
+service restarted, while each reader sent the operator to Settings to "fix
+it".*
 
 **One reading for one job's start** (`one_reading`; INTERFACE_SPEC §2.1's
 snapshot rule; the review of `88bbccd`, DS-R2, 2026-12-01): a job's start reads
@@ -83,14 +99,15 @@ every Apply writes under (`HeldReading.in_effect`,
 changes: a reader outside a start reads the file as it is.
 
 Gradio-free and torch-free, standard library only (and `src.config.kg_sources`,
-which checks a source URL with it too, and `src.config.plain_data`): the
-launcher reads it before anything starts.
+which checks a source URL with it too, `src.config.plain_data` and
+`src.config.system_refusals`): the launcher reads it before anything starts.
 
 Module: src/config/deployment_settings.py
 """
 from __future__ import annotations
 
 import json
+import logging
 import os
 import sys
 import threading
@@ -102,6 +119,9 @@ from typing import Any, Dict, Iterator, Mapping, NamedTuple, Optional, Tuple
 
 from src.config import kg_sources
 from src.config.plain_data import plain_data_problem
+from src.config.system_refusals import OPEN_FILES, OTHER_CAUSE, PERMISSION, cause_class
+
+logger = logging.getLogger(__name__)
 
 #: The variable naming the file explicitly.
 ENV_SETTINGS_FILE = "SHEPHERD_SETTINGS_FILE"
@@ -115,6 +135,23 @@ LOCK_SUFFIX = ".lock"
 #: What an unreadable file is renamed to before it is replaced
 #: (`settings_store.replace_unreadable`), followed by a UTC stamp.
 UNREADABLE_SUFFIX = ".unreadable-"
+
+#: **A read the system refused, by its class** (`system_refusals.cause_class`;
+#: BACKLOG 120): why the file cannot be read, in the problem's parentheses, never
+#: the exception's text.
+REFUSED_READ_WORDS: dict[str, str] = {
+    OPEN_FILES: "the server has too many open files",
+    PERMISSION: "permission to read it is denied",
+    OTHER_CAUSE: "the system could not read it",
+}
+#: Each class's next step, which a reader says after its own words
+#: (`SavedFile.next_step`): for the administrator, never Settings, which cannot
+#: correct it.
+REFUSED_READ_NEXT_STEP: dict[str, str] = {
+    OPEN_FILES: "Ask the administrator to check the open-file limit, then try again.",
+    PERMISSION: "Ask the administrator to check the file's permissions, then try again.",
+    OTHER_CAUSE: "Ask the administrator to check the service log for the cause, then try again.",
+}
 
 #: The data locations the file holds, one key each.
 KEY_WORKSPACES_ROOT = "workspaces_root"
@@ -170,6 +207,8 @@ __all__ = [
     "LOCK_SUFFIX",
     "Location",
     "PATH_KEYS",
+    "REFUSED_READ_NEXT_STEP",
+    "REFUSED_READ_WORDS",
     "SETTING_KEYS",
     "SOURCE_KEYS",
     "SUGGESTED",
@@ -286,12 +325,15 @@ class SavedFile(NamedTuple):
     there. `problem`: why it cannot be read, naming the file (None when it was
     read or is absent); `repairable` says the problem is its content (not
     JSON, the wrong shape, another format), which
-    `settings_store.replace_unreadable` may rename away, not an I/O or
-    permission error, which is fixed where it is. `applied` and `saved`: the
-    known keys each holds, normalised (`normalise_value`; a key not set is
-    absent; ``source_urls`` a mapping of a role to a tuple of URLs).
-    `document`: the whole object as read, for a rewrite that keeps unknown
-    keys."""
+    `settings_store.replace_unreadable` may rename away, not a read the
+    system refused or a directory, which is fixed where it is. `applied` and
+    `saved`: the known keys each holds, normalised (`normalise_value`; a key
+    not set is absent; ``source_urls`` a mapping of a role to a tuple of
+    URLs). `document`: the whole object as read, for a rewrite that keeps
+    unknown keys. `refused_by_system`: the class of a read the system refused
+    (`system_refusals`: `OPEN_FILES`, `PERMISSION`, `OTHER_CAUSE`), None
+    otherwise; a caller tells the class by it, never by the words (BACKLOG
+    120)."""
 
     path: Optional[Path]
     exists: bool = False
@@ -302,6 +344,14 @@ class SavedFile(NamedTuple):
     applied_at: Optional[str] = None
     saved_at: Optional[str] = None
     document: Mapping[str, Any] = {}
+    refused_by_system: str | None = None
+
+    @property
+    def next_step(self) -> str | None:
+        """What a reader says to do after this file's problem, when the system
+        refused its read: the class's step for the administrator
+        (`REFUSED_READ_NEXT_STEP`); None otherwise, the reader saying its own."""
+        return REFUSED_READ_NEXT_STEP.get(self.refused_by_system or "")
 
     @property
     def pending(self) -> Tuple[str, ...]:
@@ -406,16 +456,28 @@ def parse(path: Path, data: bytes) -> SavedFile:
 def read_file(path: Path) -> SavedFile:
     """The file at `path` read now, never from the cache (a writer reads it so,
     under the lock). Absent: nothing saved."""
+    data = _read_bytes(Path(path))
+    return data if isinstance(data, SavedFile) else parse(Path(path), data)
+
+
+def _read_bytes(path: Path) -> bytes | SavedFile:
+    """The bytes of the file at `path`, or what it is when it gives none:
+    absent (nothing saved), a directory, or a read the system refused, said by
+    its class (the module docstring's "A read the system refuses"), whose
+    exception is written to the service log here, once, with the file and its
+    errno."""
     try:
-        data = Path(path).read_bytes()
+        return path.read_bytes()
     except FileNotFoundError:
-        return SavedFile(Path(path))
+        return SavedFile(path)
     except IsADirectoryError:
-        return _unreadable(Path(path), "it is a directory", repairable=False)
+        return _unreadable(path, "it is a directory", repairable=False)
     except OSError as exc:
-        return _unreadable(Path(path), f"{type(exc).__name__}: {exc.strerror or exc}",
-                           repairable=False)
-    return parse(Path(path), data)
+        refused = cause_class(exc)
+        logger.warning("The saved settings file %s cannot be read (%s, errno %s): %s",
+                       path, type(exc).__name__, exc.errno, exc)
+        return _unreadable(path, REFUSED_READ_WORDS[refused],
+                           repairable=False)._replace(refused_by_system=refused)
 
 
 _cache_lock = threading.Lock()
@@ -430,7 +492,8 @@ def read_saved(environ: Optional[Mapping[str, str]] = None) -> SavedFile:
     No place for one: an empty `SavedFile` (`path` None), with the location's
     problem when `SHEPHERD_SETTINGS_FILE` is refused. Cached by the file's
     identity, so a read at each use costs one ``stat``; a rewrite (a new
-    inode, by `os.replace`) is read again."""
+    inode, by `os.replace`) is read again, and so is a file whose read the
+    system refused, at every request (`_read_path`)."""
     location = settings_location(environ)
     if location.path is None:
         return SavedFile(None, problem=location.problem)
@@ -441,8 +504,11 @@ def read_saved(environ: Optional[Mapping[str, str]] = None) -> SavedFile:
 
 
 def _read_path(path: Path) -> SavedFile:
-    """The file at `path` as read now, cached by its identity (`read_saved`),
-    whatever reading a start holds."""
+    """The file at `path` as read now, whatever reading a start holds: what was
+    read (its parse, a problem of its content included) cached by the file's
+    identity (`read_saved`); a read that gave no bytes (absent, a directory, a
+    read the system refused) never, so the next read tries again (BACKLOG 120:
+    one EMFILE or EIO was cached and refused every later request)."""
     try:
         info = os.stat(path)
     except FileNotFoundError:
@@ -455,7 +521,10 @@ def _read_path(path: Path) -> SavedFile:
         cached = _cache.get(key)
     if cached is not None and cached[0] == identity:
         return cached[1]
-    result = read_file(path)
+    data = _read_bytes(path)
+    if isinstance(data, SavedFile):
+        return data
+    result = parse(path, data)
     with _cache_lock:
         _cache[key] = (identity, result)
     return result
@@ -479,7 +548,9 @@ class HeldReading:
         this reading applies, or has the same problem. The job runner asks it
         under its lock, which every Apply writes under, so the answer holds
         until the job has its slot (`src.api.services.training_manager.
-        start_from_one_reading`). False marks the reading `superseded`."""
+        start_from_one_reading`). False marks the reading `superseded`: a
+        reading the system refused, with the file readable now, is resolved
+        again from a new one (BACKLOG 120)."""
         if self.saved.path is None:
             return True
         now = _read_path(self.saved.path)

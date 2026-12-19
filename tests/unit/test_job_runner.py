@@ -370,6 +370,124 @@ def test_a_lock_the_system_refuses_to_check_refuses_every_start_in_our_words(
         "too_many_open_files" if errno_name == "EMFILE" else "other")
 
 
+def _saved_workspaces_folder(monkeypatch, root: Path) -> Path:
+    """The workspaces folder saved in Settings › Data locations, as the deployment
+    guides set it, and none in the environment: the lock's location is read from
+    the saved settings file. Returns that file."""
+    from src.config import deployment_settings as ds
+
+    root.mkdir(parents=True, exist_ok=True)
+    settings = Path(os.environ[ds.ENV_SETTINGS_FILE])
+    settings.parent.mkdir(parents=True, exist_ok=True)
+    settings.write_text(json.dumps({"format": ds.FORMAT,
+                                    "applied": {"workspaces_root": str(root)},
+                                    "saved": {"workspaces_root": str(root)}}))
+    monkeypatch.delenv(WORKSPACES_ROOT_ENV, raising=False)
+    return settings
+
+
+@pytest.mark.parametrize("errno_name", ["EMFILE", "ENFILE", "EIO", "EACCES", "EPERM"])
+def test_a_start_whose_saved_settings_the_system_refuses_says_its_class_and_the_next_goes_ahead(
+        tmp_path, popen, monkeypatch, caplog, inputs, errno_name):
+    """BACKLOG 120 (the probe of `db264a3a`, N4; Codex's review of 2026-12-19): with the
+    workspaces folder saved in Settings and the settings cache cold (Settings rewrote the
+    file), a read of the saved file the system refused made every GPU start say "The GPU
+    lock cannot be used: The saved settings file <path> cannot be read (OSError: <the
+    system's text>): … Fix it in Settings › Data locations. … Nothing was started.",
+    logging nothing, and refused every later start from the cache once the cause was gone.
+    A shortage of open files says the words of a start the server could not make, another
+    cause that the GPU lock was not checked, a permission refusal names the file and who
+    corrects it; the system's text is in the service log only; the next start, the cause
+    gone, goes ahead with no change to the file and no restart."""
+    import errno
+    import logging
+
+    from tests.fixtures.refused_reads import RefusedReads, identity, rewrite
+
+    marker = f"S120_SYNTHETIC_START_{errno_name}"
+    code = getattr(errno, errno_name)
+    settings = _saved_workspaces_folder(monkeypatch, tmp_path / "workspaces")
+    rewrite(settings)
+    before = identity(settings)
+    refused = RefusedReads(monkeypatch, settings, code, marker)
+    process = FakeProcess(pid=1)
+    calls = popen(process)
+    manager = TrainingManager()
+    with caplog.at_level(logging.WARNING):
+        replies = {"training": manager.start_training(base_start(tmp_path / "ws")),
+                   "the test run": manager.start_test(inputs)}
+        status = manager.get_status()
+    shown = json.dumps({"replies": replies, "status": status}, default=str)
+    assert [text for text in (marker, "Errno", "OSError", os.strerror(code)) if text in shown] == []
+    for subject, reply in replies.items():
+        said = {
+            "EMFILE": f"The server has too many open files, so {subject} did not start. Ask the "
+                      "administrator to check the open-file limit, then try again.",
+            "EIO": f"The server could not check the GPU lock, so {subject} did not start. Ask "
+                   "the administrator to check the service log for the cause, then try again.",
+            "EACCES": f"The GPU lock cannot be used: The saved settings file {settings} cannot be "
+                      "read (permission to read it is denied): the workspaces folder is not "
+                      "known. Ask the administrator to check the file's permissions, then try "
+                      "again. The GPU lock under it cannot be checked either, so every managed "
+                      "GPU job is refused until the file can be read. Nothing was started.",
+        }[{"ENFILE": "EMFILE", "EPERM": "EACCES"}.get(errno_name, errno_name)]
+        assert (reply["success"], reply["error"]) == (False, said)
+    assert calls.calls == [] and status["status"] == "idle" and manager.run_dir is None
+    assert marker in caplog.text and str(settings) in caplog.text, "the service log has it"
+    refused.armed = False
+    again = manager.start_training(base_start(tmp_path / "ws"))
+    assert again["success"] is True, again
+    assert len(calls.calls) == 1 and identity(settings) == before
+    process.finish(0)
+    ended(manager, "training")
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="RLIMIT_NOFILE is POSIX")
+def test_a_start_with_no_descriptor_free_and_the_folder_saved_in_settings_is_refused_then_goes(
+        tmp_path, popen, monkeypatch, caplog):
+    """BACKLOG 120 (the probe of `db264a3a`, N4, by real exhaustion): the workspaces folder
+    saved in Settings and the settings file just rewritten (a cold cache), a training start
+    with no descriptor free failed first at reading that file, and said "The GPU lock cannot
+    be used: The saved settings file <path> cannot be read (OSError: Too many open files):
+    the workspaces folder is not known. Fix it in Settings › Data locations. …", logging
+    nothing; with the descriptors back, the same start was refused again from the cache. It
+    says the open-file words with the next step, the cause is in the service log, and once
+    descriptors are free again the next start goes ahead, with no change to the file and no
+    restart."""
+    import errno
+    import logging
+
+    from tests.fixtures.refused_reads import NoFreeDescriptors, identity, rewrite
+
+    settings = _saved_workspaces_folder(monkeypatch, tmp_path / "workspaces")
+    first, second = FakeProcess(pid=1), FakeProcess(pid=2)
+    calls = popen(first, second)
+    manager = TrainingManager()
+    warm = manager.start_training(base_start(tmp_path / "ws"))      # imports, caches
+    assert warm["success"] is True, warm
+    first.finish(0)
+    ended(manager, "training")
+    rewrite(settings)                                                 # Settings' write
+    before = identity(settings)
+    reply = None
+    with caplog.at_level(logging.WARNING):
+        with NoFreeDescriptors():
+            reply = manager.start_training(base_start(tmp_path / "ws"))
+    status = manager.get_status()
+    shown = json.dumps({"reply": reply, "status": status}, default=str)
+    assert [text for text in ("Errno", "OSError", os.strerror(errno.EMFILE)) if text in shown] == []
+    assert (reply["success"], reply["error"]) == (
+        False, "The server has too many open files, so training did not start. Ask the "
+               "administrator to check the open-file limit, then try again.")
+    assert os.strerror(errno.EMFILE) in caplog.text and str(settings) in caplog.text
+    assert len(calls.calls) == 1, "nothing was started"
+    again = manager.start_training(base_start(tmp_path / "ws"))
+    assert again["success"] is True, again
+    assert len(calls.calls) == 2 and identity(settings) == before
+    second.finish(0)
+    ended(manager, "training")
+
+
 # --------------------------------------------------------------------------- serving
 def test_a_start_is_refused_while_this_service_serves_on_cuda_naming_inference(
         tmp_path, popen, inputs):

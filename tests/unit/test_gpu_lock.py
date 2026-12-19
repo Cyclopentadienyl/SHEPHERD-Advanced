@@ -265,6 +265,67 @@ def test_a_check_the_system_refuses_says_its_class_never_its_text(root, monkeypa
     assert state["refused_by_system"] == refused_by
 
 
+@pytest.mark.parametrize("errno_name, refused_by, words, step", [
+    ("EMFILE", "too_many_open_files", "the server has too many open files",
+     "Ask the administrator to check the open-file limit, then try again."),
+    ("ENFILE", "too_many_open_files", "the server has too many open files",
+     "Ask the administrator to check the open-file limit, then try again."),
+    ("EIO", "other", "the system could not read it",
+     "Ask the administrator to check the service log for the cause, then try again."),
+    ("EACCES", None, "permission to read it is denied",
+     "Ask the administrator to check the file's permissions, then try again."),
+    ("EPERM", None, "permission to read it is denied",
+     "Ask the administrator to check the file's permissions, then try again."),
+])
+def test_a_location_whose_saved_file_the_system_refuses_says_its_class_and_recovers(
+        tmp_path, monkeypatch, caplog, errno_name, refused_by, words, step):
+    """BACKLOG 120 (the probe of `db264a3a`, N4 and O1; Codex's review of 2026-12-19):
+    with the workspaces folder saved in Settings › Data locations, the lock's location
+    is read from the saved settings file, and a read the system refused there was the
+    lock's problem "The saved settings file <path> cannot be read (OSError: <the
+    system's text>): the workspaces folder is not known. Fix it in Settings › Data
+    locations. …" with `refused_by_system` None, nothing logged, and the same problem
+    at every later read, from the cache. The location's problem says the class and the
+    next step for the administrator; a shortage of open files or another cause is the
+    system's refusal of the lock's check (`refused_by_system`), so a GPU start says the
+    words of a start the server could not make; a permission refusal keeps its own
+    words, naming the file to correct. The system's text is in the service log only,
+    and the next read, the cause gone, finds the lock."""
+    import errno
+
+    from src.config import deployment_settings as ds
+    from tests.fixtures.refused_reads import RefusedReads, rewrite
+
+    marker = f"S120_SYNTHETIC_LOCK_{errno_name}"
+    root = tmp_path / "workspaces"
+    root.mkdir()
+    settings = Path(os.environ[ds.ENV_SETTINGS_FILE])
+    settings.parent.mkdir(parents=True, exist_ok=True)
+    settings.write_text(json.dumps({"format": ds.FORMAT, "applied": {"workspaces_root": str(root)},
+                                    "saved": {"workspaces_root": str(root)}}))
+    monkeypatch.delenv(WORKSPACES_ROOT_ENV, raising=False)
+    assert lock_location() == root.resolve() / LOCK_FILE_NAME
+    rewrite(settings)                                          # Settings' write: a cold cache
+    refused = RefusedReads(monkeypatch, settings, getattr(errno, errno_name), marker)
+    with caplog.at_level(logging.WARNING):
+        state = lock_state()
+    assert [text for text in (marker, "Errno", "OSError", os.strerror(getattr(errno, errno_name)))
+            if text in json.dumps(state)] == []
+    assert state["problem"] == (
+        f"The saved settings file {settings} cannot be read ({words}): the workspaces folder is "
+        f"not known. {step} The GPU lock under it cannot be checked either, so every managed GPU "
+        "job is refused until the file can be read.")
+    assert (state["configured"], state["unset"], state["refused_by_system"]) == (
+        False, False, refused_by)
+    assert caplog.text.count(marker) == 1, "the system's text is in the service log, once"
+    with pytest.raises(GpuLockMisconfigured):
+        take_gpu_lock("test", "measure_scorer.py")
+    refused.armed = False
+    again = lock_state()
+    assert (again["configured"], again["problem"]) == (True, None)
+    assert again["path"] == str(root.resolve() / LOCK_FILE_NAME)
+
+
 # --------------------------------------------------------------------------- in one process
 def test_a_held_lock_refuses_a_second_taker_naming_the_holder(root):
     path = root / LOCK_FILE_NAME

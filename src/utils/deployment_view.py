@@ -163,7 +163,9 @@ class FileView(NamedTuple):
     """The saved settings file: where it is (`path`, None with no place for
     one), named by `SHEPHERD_SETTINGS_FILE` (`explicit`), whether it is there,
     why it cannot be read (`problem`) and whether that is its content
-    (`repairable`: Settings may rename it away, keeping it)."""
+    (`repairable`: Settings may rename it away, keeping it). `next_step`: for
+    a read the system refused, its class's step for the administrator
+    (`deployment_settings.SavedFile.next_step`; BACKLOG 120), else None."""
 
     path: Optional[str]
     explicit: bool
@@ -172,6 +174,7 @@ class FileView(NamedTuple):
     repairable: bool
     applied_at: Optional[str]
     saved_at: Optional[str]
+    next_step: str | None = None
 
 
 class DeploymentView(NamedTuple):
@@ -307,7 +310,8 @@ def deployment_view(environ: Optional[Mapping[str, str]] = None, *,
             path=str(saved_file.path) if saved_file.path is not None else None,
             explicit=location.explicit, exists=saved_file.exists,
             problem=saved_file.problem, repairable=saved_file.repairable,
-            applied_at=saved_file.applied_at, saved_at=saved_file.saved_at),
+            applied_at=saved_file.applied_at, saved_at=saved_file.saved_at,
+            next_step=saved_file.next_step),
         mode=server_settings.deployment_mode(environ),
         gpu_lock=server_settings.gpu_lock_location(environ),
         pending=pending,
@@ -372,11 +376,16 @@ def file_problem_words(file: FileView, *, paths_shown: bool) -> Optional[str]:
 def _lock_problem_words(lock: Any, *, paths_shown: bool) -> Optional[str]:
     """The GPU lock's problem as a viewer may read it: hidden, a refused or
     unknown workspaces folder in fixed words (its words are the folder's
-    refusal), as the GPU chip says it (`src.webui.components.chips`)."""
+    refusal), as the GPU chip says it (`src.webui.components.chips`); a
+    location not known because the system refused the saved file's read
+    (`refused_by_system`, BACKLOG 120) never as a folder to correct."""
     if paths_shown or lock.problem is None:
         return lock.problem
     if lock.unset:
         return hide_paths(lock.problem)
+    if getattr(lock, "refused_by_system", None):
+        return ("The GPU lock cannot be checked, so every managed GPU job is refused until the "
+                f"settings file can be read: {OPERATOR_SEES_WHY}.")
     return ("The GPU lock cannot be used, so every managed GPU job is refused until the "
             f"workspaces folder is corrected: {OPERATOR_SEES_WHY}.")
 

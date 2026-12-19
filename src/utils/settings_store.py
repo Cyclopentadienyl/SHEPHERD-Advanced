@@ -268,9 +268,12 @@ def save(values: Mapping[str, Any], environ: Optional[Mapping[str, str]] = None
         with _locked(place):
             current = deployment_settings.read_file(place)
             if current.problem is not None:
+                # A read the system refused says its class's next step (BACKLOG 120): no
+                # replacing would correct it.
                 return SaveOutcome(False, (
-                    f"Nothing was saved: {current.problem}. Replace the unreadable file first "
-                    "(a copy is kept)."))
+                    f"Nothing was saved: {current.problem}. "
+                    + (current.next_step or "Replace the unreadable file first (a copy is "
+                                            "kept).")))
             # The folders kept apart, against the file as it is now (under its lock, so a save
             # of the other folder meanwhile cannot slip past this one).
             for key, value in normalised.items():
@@ -490,7 +493,8 @@ def apply_saved(environ: Optional[Mapping[str, str]] = None, *,
         with _locked(place):
             current = deployment_settings.read_file(place)
             if current.problem is not None:
-                return ApplyOutcome(False, False, f"Nothing was applied: {current.problem}.")
+                return ApplyOutcome(False, False, " ".join(filter(None, (
+                    f"Nothing was applied: {current.problem}.", current.next_step))))
             scope = tuple(key for key in current.pending if asked is None or key in asked)
             if not scope:
                 return ApplyOutcome(False, False, "The saved settings are the ones in use.")
@@ -555,8 +559,9 @@ def replace_unreadable(environ: Optional[Mapping[str, str]] = None) -> RepairOut
     """Move a saved settings file whose content cannot be read out of the way,
     keeping it: renamed to ``deployment.json.unreadable-<UTC stamp>`` beside
     it, so nothing is saved until Settings saves again. Refused for a file
-    that can be read, and for one that cannot be opened (a permission or I/O
-    error), which is fixed where it is, never renamed."""
+    that can be read, and for one that cannot be opened (a read the system
+    refused, said by its class's next step, BACKLOG 120; a directory), which
+    is fixed where it is, never renamed."""
     place = _place(environ)
     if not isinstance(place, Path):
         return RepairOutcome(False, f"Nothing was replaced: {place}.")
@@ -568,8 +573,10 @@ def replace_unreadable(environ: Optional[Mapping[str, str]] = None) -> RepairOut
                                             "replaced.")
             if not current.repairable:
                 return RepairOutcome(False, (
-                    f"Nothing was replaced: {current.problem}. A file that cannot be opened is "
-                    "fixed where it is (its permissions, or the disk), never renamed."))
+                    f"Nothing was replaced: {current.problem}. "
+                    + (f"{current.next_step} It is never renamed." if current.next_step else
+                       "A file that cannot be opened is fixed where it is (its permissions, or "
+                       "the disk), never renamed.")))
             kept = _kept_name(place, datetime.now(timezone.utc))
             os.rename(place, kept)
     except FileLockBusy as exc:

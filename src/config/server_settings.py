@@ -49,7 +49,11 @@ functions at each read (`check_operator_directory`, `check_registry_root`,
 `is_directory`), and a value to be saved is checked by them before it is
 (`check_data_location`). A saved settings file that cannot be read is a
 problem for every setting that would come from it, naming the file; it is
-never read as empty.
+never read as empty. *Since BACKLOG 120 (2026-12-19):* a read of it the system
+refused says the class's next step for the administrator (too many open files,
+permission denied, another cause: `deployment_settings.SavedFile.next_step`),
+never Settings, and carries the class (`Setting.refused_by_system`); its next
+read tries again.
 
 **The GPU lock's location is read here too** (`gpu_lock_location`, the one
 rule `src.utils.gpu_lock` applies). **The workspaces root is its one name**:
@@ -425,6 +429,11 @@ class Setting(NamedTuple):
     `problem` is that reader's neutral words (`TRANSFER_DIR_NOT_THERE`), never
     a refusal's (review P2R-1, 2026-12-01). False for every other reader and
     every other refusal, told apart by this flag, never by the words.
+    `refused_by_system` (BACKLOG 120, 2026-12-19): the saved settings file
+    that would hold the value could not be read because the system refused
+    the read, by its class (`src.config.system_refusals`), which a caller
+    reads instead of the words (the GPU lock's check, `gpu_lock.lock_state`);
+    None otherwise.
     """
 
     variable: str
@@ -434,6 +443,7 @@ class Setting(NamedTuple):
     unset: bool = False
     source: Optional[str] = None
     missing: bool = False
+    refused_by_system: str | None = None
 
     @property
     def available(self) -> bool:
@@ -571,11 +581,13 @@ FIELD_NAMES = {field.key: field.name for field in _FIELDS.values()}
 class _Resolved(NamedTuple):
     """What `_resolve` found: the raw value (an environment string, or the
     saved file's string or tuple) and its source; or, with `raw` None, the
-    saved file's problem when it cannot be read, else nothing set."""
+    saved file's problem when it cannot be read (with the class of a read the
+    system refused, `refused_by_system`), else nothing set."""
 
     raw: Any
     source: Optional[str]
     problem: Optional[str] = None
+    refused_by_system: str | None = None
 
 
 def _resolve(environ: Optional[Mapping[str, str]], variable: str) -> _Resolved:
@@ -588,16 +600,22 @@ def _resolve(environ: Optional[Mapping[str, str]], variable: str) -> _Resolved:
 
     A saved file that cannot be read is a problem for this setting, naming the
     file and why, unless the environment sets it; it is never read as empty.
-    Nothing here writes a value into any environment."""
+    Its next step is where it is corrected: its content in Settings, a file
+    named at start where the service is started, and a read the system
+    refused by the administrator, by its class (`SavedFile.next_step`: the
+    open-file limit, the file's permissions, the service log; BACKLOG 120,
+    whose class the answer carries). Nothing here writes a value into any
+    environment."""
     raw = _raw(environ, variable)
     if raw is not None:
         return _Resolved(raw, SOURCE_ENVIRONMENT)
     field = _FIELDS[variable]
     saved = deployment_settings.read_saved(environ)
     if saved.problem is not None:
-        remedy = (f"Fix it in {DATA_LOCATIONS}." if saved.path is not None else
-                  "Correct it where the service is started.")
-        return _Resolved(None, None, f"{saved.problem}: {field.name} is not known. {remedy}")
+        remedy = saved.next_step or (f"Fix it in {DATA_LOCATIONS}." if saved.path is not None
+                                     else "Correct it where the service is started.")
+        return _Resolved(None, None, f"{saved.problem}: {field.name} is not known. {remedy}",
+                         saved.refused_by_system)
     value = saved.applied.get(field.key)
     if value is None:
         return _Resolved(None, None)
@@ -727,7 +745,7 @@ def _directory_setting(
     problem)."""
     found = _resolve(environ, variable)
     if found.problem is not None:
-        return Setting(variable, None, found.problem)
+        return Setting(variable, None, found.problem, refused_by_system=found.refused_by_system)
     if found.raw is None:
         return Setting(variable, None, unset, unset=True)
     try:
@@ -941,7 +959,9 @@ def gpu_lock_location(environ: Optional[Mapping[str, str]] = None) -> Setting:
     `value` is None, `unset` True and `problem` says how to configure it, so
     every managed GPU job is refused rather than run without excluding the
     others. A root that is set but refused, or a saved file that cannot be
-    read, is a problem too, never replaced by a default.
+    read, is a problem too, never replaced by a default; one the system
+    refused to read says the lock cannot be checked until the file can be
+    read, with the read's class (`Setting.refused_by_system`, BACKLOG 120).
 
     **The limit one rule keeps**: each process names the lock from its own
     settings, so a process whose environment names another root takes another
@@ -956,6 +976,11 @@ def gpu_lock_location(environ: Optional[Mapping[str, str]] = None) -> Setting:
     if root.value is None:
         if root.unset:
             return Setting(ENV_WORKSPACES_ROOT, None, GPU_LOCK_NOT_CONFIGURED, unset=True)
+        if root.refused_by_system:
+            return Setting(ENV_WORKSPACES_ROOT, None, (
+                f"{root.problem} The GPU lock under it cannot be checked either, so every "
+                "managed GPU job is refused until the file can be read."),
+                refused_by_system=root.refused_by_system)
         return Setting(ENV_WORKSPACES_ROOT, None, (
             f"{root.problem} The GPU lock under it cannot be used either, so every managed "
             "GPU job is refused until it is corrected."), source=root.source)
@@ -1466,7 +1491,8 @@ def training_evidence_dirs(environ: Optional[Mapping[str, str]] = None) -> Setti
     """
     found = _resolve(environ, ENV_TRAINING_EVIDENCE_DIRS)
     if found.problem is not None:
-        return Setting(ENV_TRAINING_EVIDENCE_DIRS, None, found.problem)
+        return Setting(ENV_TRAINING_EVIDENCE_DIRS, None, found.problem,
+                       refused_by_system=found.refused_by_system)
     if found.raw is None:
         return Setting(ENV_TRAINING_EVIDENCE_DIRS, ())
     entries = found.raw.split(os.pathsep) if isinstance(found.raw, str) else found.raw

@@ -822,6 +822,85 @@ def test_a_child_refused_at_the_gpu_locks_check_by_the_system_says_its_cause_in_
         _wait(lambda: manager.active_job() is None)
 
 
+@pytest.mark.parametrize("errno_name", ["EMFILE", "EIO", "EACCES"])
+def test_the_children_after_one_whose_saved_settings_the_system_refuses_say_its_class(
+        base, tmp_path, monkeypatch, caplog, errno_name):
+    """BACKLOG 120 (the probe of `db264a3a`, N4; Codex's review of 2026-12-19): with the
+    workspaces folder saved in Settings, a middle child's start reads the saved settings
+    file for the GPU lock's location; a read the system refused there made every child after
+    it "Refused" with "The GPU lock cannot be used: The saved settings file <path> cannot be
+    read (OSError: <the system's text>): … Fix it in Settings › Data locations. …" in the
+    status and both Fine-tune cards, read-only and operator, logging nothing, and the next
+    Fine-tune start was refused the same way from the cache. They say the class's words and
+    next step, the system's text is in the service log only, and the next start, the cause
+    gone, starts its first child."""
+    import errno
+    import json
+    import logging
+    import os
+
+    from src.config import deployment_settings as ds
+    from src.webui.components import finetune_page as fp
+    from tests.fixtures.refused_reads import RefusedReads, rewrite
+    from tests.unit.test_training_api import _http_status
+
+    marker = f"S120_SYNTHETIC_CHILD_{errno_name}"
+    code = getattr(errno, errno_name)
+    root = base[0].parent
+    settings = Path(os.environ[ds.ENV_SETTINGS_FILE])
+    settings.parent.mkdir(parents=True, exist_ok=True)
+    settings.write_text(json.dumps({"format": ds.FORMAT, "applied": {"workspaces_root": str(root)},
+                                    "saved": {"workspaces_root": str(root)}}))
+    monkeypatch.delenv("SHEPHERD_WORKSPACES_ROOT", raising=False)
+    said = {
+        "EMFILE": OPEN_FILES,
+        "EIO": ("The server could not check the GPU lock, so training did not start. Ask the "
+                "administrator to check the service log for the cause, then try again."),
+        "EACCES": (f"The GPU lock cannot be used: The saved settings file {settings} cannot be "
+                   "read (permission to read it is denied): the workspaces folder is not known. "
+                   "Ask the administrator to check the file's permissions, then try again. The "
+                   "GPU lock under it cannot be checked either, so every managed GPU job is "
+                   "refused until the file can be read. Nothing was started."),
+    }[errno_name]
+    first, later = FakeProcess(pid=1), FakeProcess(pid=2)
+    calls = Popens(first, later)
+    monkeypatch.setattr("subprocess.Popen", calls)
+    manager = TrainingManager()
+    refused = RefusedReads(monkeypatch, settings, code, marker, armed=False)
+    try:
+        with caplog.at_level(logging.WARNING):
+            reply = manager.start_finetune(_inputs(base, "disease", "gene", "patients_like_me"))
+            assert reply["success"], reply
+            rewrite(settings)                         # Settings' write: a cold cache
+            refused.armed = True
+            first.finish(0)                           # the next child is started, or refused
+            _wait(lambda: manager.get_status()["finetune"]["children"][1]["status"] != "queued")
+        status = manager.get_status()
+        shown = {"status": json.dumps(status, default=str),
+                 "operator's status": json.dumps(_http_status(manager, monkeypatch)),
+                 "read-only status": json.dumps(_http_status(manager, monkeypatch,
+                                                             operator=False)),
+                 **{f"{access} card": fp.job_card_html(status, operator=access == "operator")
+                    for access in ("read-only", "operator")}}
+        assert [place for place, text in shown.items()
+                if marker in text or "Errno" in text or "OSError" in text
+                or os.strerror(code) in text] == []
+        assert _children(manager) == [("disease", "completed"), ("gene", "refused"),
+                                      ("patients_like_me", "refused")]
+        assert [c["error"] for c in status["finetune"]["children"][1:]] == [said, said]
+        assert len(calls.calls) == 1, "no child after it was started"
+        assert marker in caplog.text, "the system's text is in the service log"
+        refused.armed = False
+        again = manager.start_finetune(_inputs(base, "disease", "gene"))
+        assert again["success"], again
+        assert len(calls.calls) == 2, "the next start's first child was started"
+    finally:
+        refused.armed = False
+        first.finish(0)
+        later.finish(0)
+        _wait(lambda: manager.active_job() is None)
+
+
 @pytest.mark.parametrize("change, fragment", [
     (dict(tasks=()), "one to three tasks"),
     (dict(tasks=("disease", "disease")), "more than once"),

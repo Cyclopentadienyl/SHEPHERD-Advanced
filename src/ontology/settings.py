@@ -317,12 +317,15 @@ def _saved_sources() -> Dict[str, Tuple[str, ...]]:
 
     Raises:
         OntologySettingsError: the file, or its place, cannot be read; naming
-            it. A saved value is never ignored because it cannot be read."""
+            it, with where it is corrected: a read the system refused by its
+            class's next step for the administrator (BACKLOG 120), anything
+            else in Settings. A saved value is never ignored because it cannot
+            be read."""
     saved = deployment_settings.read_saved()
     if saved.problem is not None:
+        step = (saved.next_step or "Fix it in Settings › Data locations.").rstrip(".")
         raise OntologySettingsError(
-            f"{saved.problem}, so the source URLs saved in Datasets are not known. Fix it in "
-            "Settings › Data locations")
+            f"{saved.problem}, so the source URLs saved in Datasets are not known. {step}")
     return dict(saved.applied.get(deployment_settings.KEY_SOURCE_URLS) or {})
 
 

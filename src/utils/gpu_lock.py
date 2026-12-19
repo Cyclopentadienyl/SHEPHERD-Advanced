@@ -85,7 +85,6 @@ Module: src/utils/gpu_lock.py
 """
 from __future__ import annotations
 
-import errno
 import json
 import logging
 import os
@@ -100,6 +99,7 @@ from typing import Any
 
 from src.config import server_settings
 from src.config.deployment_settings import KEY_WORKSPACES_ROOT
+from src.config.system_refusals import OPEN_FILES, OTHER_CAUSE, TOO_MANY_OPEN_FILES
 from src.utils.command_text import shell_word
 from src.utils.file_lock import open_lock_file as _open_lock_file
 from src.utils.file_lock import try_lock as _try_lock
@@ -124,16 +124,15 @@ STOP_INFERENCE = "stop inference first with POST /api/v1/pipeline/stop (an opera
 #: The serving holder's command, as its description records it.
 SERVING_COMMAND = f"the SHEPHERD service's CUDA inference: {STOP_INFERENCE}"
 
-#: The system's refusals that say the server has too many files open: the
-#: process's own (EMFILE) or the whole system's (ENFILE). A start that meets one,
-#: at the lock's check (`lock_state`) or at its process
+#: The system's refusals that say the server has too many files open
+#: (`TOO_MANY_OPEN_FILES`: EMFILE, ENFILE) are the one classifier's
+#: (`src.config.system_refusals`, since BACKLOG 120 below this module, so the
+#: saved settings file's read says them too). A start that meets one, at the
+#: lock's check (`lock_state`) or at its process
 #: (`training_manager.start_failure_words`), says so in one set of words.
-TOO_MANY_OPEN_FILES = frozenset({errno.EMFILE, errno.ENFILE})
 #: `lock_state`'s `refused_by_system`: the system refused the lock's check saying
 #: the server has too many open files (`OPEN_FILES`), or for any other cause
 #: (`OTHER_CAUSE`). A caller tells the class by it, never by the words.
-OPEN_FILES = "too_many_open_files"
-OTHER_CAUSE = "other"
 
 #: How long a taker keeps trying before it refuses: long enough to step over
 #: the runner's instant check, a holder that has just let go, or the forked
@@ -164,7 +163,14 @@ class GpuLockBusy(OSError):
 class GpuLockMisconfigured(ValueError):
     """No usable lock file: the workspaces root is set but refused, or not set
     (`GpuLockNotConfigured`). Refused rather than replaced by a default or run
-    unlocked, so no managed job runs without excluding the others."""
+    unlocked, so no managed job runs without excluding the others.
+    `refused_by_system`: the root is not known because the system refused the
+    read of the saved settings file that holds it, by the read's class
+    (`server_settings.Setting.refused_by_system`; BACKLOG 120), else None."""
+
+    def __init__(self, message: str = "", *, refused_by_system: str | None = None) -> None:
+        super().__init__(message)
+        self.refused_by_system = refused_by_system
 
 
 class GpuLockNotConfigured(GpuLockMisconfigured):
@@ -205,7 +211,7 @@ def lock_location(environ: Mapping[str, str] | None = None) -> Path:
     if setting.value is None:
         if setting.unset:
             raise GpuLockNotConfigured(setting.problem)
-        raise GpuLockMisconfigured(setting.problem)
+        raise GpuLockMisconfigured(setting.problem, refused_by_system=setting.refused_by_system)
     return setting.value
 
 
@@ -514,7 +520,13 @@ def lock_state(environ: Mapping[str, str] | None = None) -> dict[str, Any]:
     2026-12-16; `GpuLockKeptApart`), so the runner refuses every GPU start and
     the dashboard's chip says why. `refused_by_system` says the problem is the
     system's refusal of a check (`OPEN_FILES`, `OTHER_CAUSE`; `_refused_check`),
-    None otherwise."""
+    None otherwise. **A location not known because the system refused the read
+    of the saved settings file** (the workspaces folder saved in Settings;
+    BACKLOG 120, the probe of `db264a3a`, N4) is such a check too, logged where
+    that read is caught (`deployment_settings`): too many open files or another
+    cause gives its class here, so a GPU start says the words of a start the
+    server could not make; a permission refusal of that file is its own words,
+    which name the file and who corrects its permissions."""
     state: dict[str, Any] = {"configured": False, "path": None, "held_by": None,
                              "holder": None, "holder_alive": None, "problem": None,
                              "unset": False, "refused_by_system": None}
@@ -523,7 +535,9 @@ def lock_state(environ: Mapping[str, str] | None = None) -> dict[str, Any]:
     except GpuLockNotConfigured as exc:
         return {**state, "problem": str(exc), "unset": True}
     except GpuLockMisconfigured as exc:
-        return {**state, "problem": str(exc)}
+        refused = exc.refused_by_system if exc.refused_by_system in (OPEN_FILES,
+                                                                     OTHER_CAUSE) else None
+        return {**state, "problem": str(exc), "refused_by_system": refused}
     except OSError as exc:  # a check `lock_location` does not wrap: still a refusal
         return {**state, **_refused_check("the GPU lock's location", exc)}
     try:

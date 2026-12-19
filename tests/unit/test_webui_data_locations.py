@@ -488,6 +488,65 @@ def test_an_unreadable_file_has_one_notice_and_replace_keeps_a_copy(dl, monkeypa
     assert dl.NOTHING_SET in panel["notice"]["value"]
 
 
+@pytest.mark.parametrize("errno_name, step", [
+    ("EMFILE", "Ask the administrator to check the open-file limit, then try again."),
+    ("EIO", "Ask the administrator to check the service log for the cause, then try again."),
+    ("EACCES", "Ask the administrator to check the file's permissions, then try again."),
+])
+def test_a_read_the_system_refuses_has_its_class_in_the_notice_and_no_replace(
+        dl, monkeypatch, tmp_path, errno_name, step):
+    """BACKLOG 120 (Codex's review of 2026-12-19, CHECKS §1): the notice said the system's
+    text, "The saved settings file <path> cannot be read (OSError: <strerror>). It cannot be
+    opened: correct its permissions or the disk where it is. …", under "Save is off until
+    the file is replaced", for a shortage of open files too. The notice says the class's
+    words and its next step for the administrator, Save is off until the server can read
+    the file, nothing offers to replace it, a read-only viewer reads no path and no text of
+    the system's, and the next read, the cause gone, is the file's, from the same file."""
+    import errno
+    import html
+
+    from tests.fixtures.refused_reads import RefusedReads, identity
+
+    marker = f"S120_SYNTHETIC_PAGE_{errno_name}"
+    root = tmp_path / "ws-saved"
+    root.mkdir()
+    path = os.environ[ENV_SETTINGS_FILE]
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w", encoding="utf-8") as handle:
+        json.dump({"format": "shepherd-deployment-settings/1",
+                   "applied": {"workspaces_root": str(root)},
+                   "saved": {"workspaces_root": str(root)}}, handle)
+    before = identity(path)
+    refused = RefusedReads(monkeypatch, path, getattr(errno, errno_name), marker)
+    request = operator_request(monkeypatch)
+    rows, panel = _parts(dl, dl._on_locations_open(request))
+    notice = panel["notice"]["value"]
+    assert marker not in json.dumps([rows, panel], default=str), "never the system's text"
+    words = {"EMFILE": "the server has too many open files",
+             "EIO": "the system could not read it",
+             "EACCES": "permission to read it is denied"}[errno_name]
+    assert ("Settings file cannot be read: the folders saved in it are unknown and not used. "
+            "Save is off until the server can read it. Folders set when the service started "
+            "still apply.") in notice
+    assert html.escape(f"The saved settings file {path} cannot be read ({words}). {step}",
+                       quote=True) in notice
+    assert "replaced" not in notice and "permissions or the disk" not in notice
+    assert panel["repair"]["visible"] is False
+    assert all(rows[key]["save"]["interactive"] is False for key in KEYS)
+    monkeypatch.delenv("SHEPHERD_DEPLOYMENT_MODE", raising=False)
+    hidden = _parts(dl, dl._on_locations_open(gradio_request()))
+    said = {"operator": json.dumps([rows, panel], default=str),
+            "read-only": json.dumps(hidden, default=str)}
+    assert [access for access, text in said.items()
+            if marker in text or "Errno" in text or "OSError" in text] == []
+    assert path not in said["read-only"]
+    refused.armed = False
+    rows, panel = _parts(dl, dl._on_locations_open(operator_request(monkeypatch)))
+    assert "cannot be read" not in panel["notice"]["value"]
+    assert str(root.resolve()) in re.sub(r"<[^>]+>", "", rows["workspaces_root"]["state"]["value"])
+    assert identity(path) == before
+
+
 def test_a_read_only_request_sees_no_path_and_every_control_locked(dl, monkeypatch, tmp_path):
     """Read-only: what is set and from where stay; no path, no problem text
     naming one; every box and button off with the lock; D8's reason once,

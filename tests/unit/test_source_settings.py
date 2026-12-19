@@ -385,6 +385,46 @@ class TestTheFourLayers:
         assert str(path) in str(caught.value)
         assert "the source URLs saved in Datasets are not known" in str(caught.value)
 
+    @pytest.mark.parametrize("errno_name, step", [
+        ("EMFILE", "Ask the administrator to check the open-file limit, then try again"),
+        ("EIO", "Ask the administrator to check the service log for the cause, then try again"),
+        ("EACCES", "Ask the administrator to check the file's permissions, then try again"),
+    ])
+    def test_a_read_the_system_refuses_refuses_the_urls_in_its_class_and_the_next_reads_again(
+            self, folders, monkeypatch, errno_name, step):
+        """BACKLOG 120 (Codex's review of 2026-12-19, CHECKS §1): a read of the saved file
+        the system refused said "(OSError: <the system's text>), so the source URLs saved in
+        Datasets are not known. Fix it in Settings › Data locations" in every role of
+        Datasets › Sources and in a Get's refusal, and kept saying it from the cache. Still
+        fail closed (never the YAML's or the built-in URLs), in the class's words with its
+        next step and never the system's text; the next read, the cause gone, is the file's."""
+        import errno
+
+        from src.api.services import data_locations as service
+        from src.api.services import source_acquisition
+        from src.ontology.settings import OntologySettingsError, load_ontology_settings
+        from tests.fixtures.refused_reads import RefusedReads, rewrite
+
+        marker = f"S120_SYNTHETIC_SOURCES_{errno_name}"
+        path = _write({"source_urls": {"hpo": [f"{MIRROR}/hp.obo"]},
+                       "sources_dir": str(folders["sources"])})
+        rewrite(path)
+        refused = RefusedReads(monkeypatch, path, getattr(errno, errno_name), marker)
+        with pytest.raises(OntologySettingsError) as caught:
+            load_ontology_settings()
+        view = service.source_settings_view()
+        get = source_acquisition.start([source_acquisition.RequestItem("hpo", "configured")])
+        assert get["success"] is False and get["error"]
+        said = [str(caught.value), get["error"]] + [row.problem for row in view.values()]
+        assert [text for text in said if marker in text or "Errno" in text
+                or "OSError" in text or "Fix it in" in text] == []
+        assert str(caught.value).endswith(
+            "so the source URLs saved in Datasets are not known. " + step)
+        assert all(row.problem == str(caught.value) and row.urls == () for row in view.values())
+        refused.armed = False
+        assert load_ontology_settings().urls_for("hpo") == (f"{MIRROR}/hp.obo",)
+        assert service.source_settings_view()["hpo"].problem is None
+
     def test_a_refused_settings_file_name_refuses_the_url_read(self, monkeypatch):
         from src.ontology.settings import OntologySettingsError, load_ontology_settings
 

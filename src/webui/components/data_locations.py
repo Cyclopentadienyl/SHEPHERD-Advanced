@@ -140,6 +140,11 @@ ROW_LOCKED = OPERATOR_ONLY
 UNREADABLE = ("Settings file cannot be read: the folders saved in it are unknown and not used. "
               "Save is off until the file is replaced. Folders set when the service started "
               "still apply.")
+#: The same notice for a read the system refused (BACKLOG 120: too many open files, permission
+#: denied, another cause), which no replacing corrects: its class's next step follows it.
+UNREADABLE_REFUSED = ("Settings file cannot be read: the folders saved in it are unknown and not "
+                      "used. Save is off until the server can read it. Folders set when the "
+                      "service started still apply.")
 #: A row whose value would come from an unreadable file (the notice says why).
 UNKNOWN = "Unknown: the settings file cannot be read"
 #: The box's placeholder: a hint, never information the page needs.
@@ -346,11 +351,12 @@ def notice_html(view: DeploymentView, access: Any) -> str:
     if not shown:
         return reason_line(PATHS_OPERATOR_ONLY)
     if view.file.problem:
-        then = (REPAIR_THEN if view.file.repairable else
-                "It cannot be opened: correct its permissions or the disk where it is. It is "
-                "never renamed.")
+        state, then = ((UNREADABLE_REFUSED, view.file.next_step) if view.file.next_step else
+                       (UNREADABLE, REPAIR_THEN if view.file.repairable else
+                        "It cannot be opened: correct its permissions or the disk where it is. "
+                        "It is never renamed."))
         return (f'<div class="shep-dl-notice shep-dl-error">'
-                f'{r.status_mark("error", UNREADABLE)}<p class="shep-sub">'
+                f'{r.status_mark("error", state)}<p class="shep-sub">'
                 f"{r.e(view.file.problem)}. {r.e(then)}</p></div>")
     if view.applicable:
         # A change a start-up setting holds back is said in its own row
