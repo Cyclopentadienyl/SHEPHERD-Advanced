@@ -2708,7 +2708,17 @@ shell 或從服務啟動：這個版本的鎖看不到較早版本所啟動的�
 請從服務的環境與你的 shell 中移除 `SHEPHERD_GPU_LOCK_FILE`。
 
 設定了卻無法使用的根目錄（相對路徑、不存在的目錄、服務帳號無權進入的目錄底下的路徑）會拒絕
-所有工作，而不是在沒有鎖的情況下執行，狀態也會說明原因（`gpu.lock.problem`）。
+所有工作，而不是在沒有鎖的情況下執行，狀態也會說明原因（`gpu.lock.problem`）。*2026-12-19（BACKLOG 120）：*
+根目錄儲存在 Settings › Data locations、而已儲存的設定檔當下讀不出來時也一樣：狀態說明原因（絕不顯示系統
+的原文）以及管理員該做的下一步，"The saved settings file … cannot be read (the server has too many open
+files): the workspaces folder is not known. Ask the administrator to check the open-file limit, then try
+again. The GPU lock under it cannot be checked either, so every managed GPU job is refused until the file
+can be read."（權限不足是 "permission to read it is denied"，下一步是檔案的權限；其他原因是 "the system could
+not read it"，下一步是服務日誌）。因此被拒絕的 training、Fine-tune 或測試執行的啟動會說 "The server has too
+many open files, so training did not start. Ask the administrator …"（其他原因是 "The server could not check
+the GPU lock, …"；權限不足則是狀態的那段文字），系統的原文只寫進服務日誌，而下一次啟動會重新讀取檔案：原因
+消除後就會啟動，不必修改檔案，也不必重新啟動服務。之前顯示 "(OSError: Too many open files) … Fix it in
+Settings › Data locations."，而且因為讀取結果被快取，會一直拒絕，直到檔案變更或服務重新啟動為止。
 
 `train_model.py` 與 `measure_scorer.py` 在讀完命令列後立刻取鎖——在解析裝置或讀取任何輸入
 之前——並持有到結束。鎖被占用時，它們會再嘗試約一秒（讓剛要結束的工作不會擋下下一個），
@@ -3174,7 +3184,14 @@ files folder 只等待資料工作。）*
 **讀不出的儲存檔**（不是 JSON、結構錯誤、其他格式）絕不會被當成空的：所有會來自它的位置都關閉並指出
 這個檔案，面板顯示一個 ✕ 提示與 **Replace the unreadable file (a copy is kept)**，它會把檔案改名為旁邊的
 `deployment.json.unreadable-<UTC 時間>`；在那之前 Save 關閉。無法開啟的檔案（權限、磁碟）要在原處
-修正，絕不改名。
+修正，絕不改名。*2026-12-19（BACKLOG 120）：* 系統拒絕的讀取依原因說明，絕不顯示系統的原文："The saved
+settings file … cannot be read (the server has too many open files)"、"(permission to read it is denied)" 或
+"(the system could not read it)"。✕ 提示顯示 "Settings file cannot be read: the folders saved in it are unknown
+and not used. Save is off until the server can read it. Folders set when the service started still apply."，
+接著是管理員該做的下一步（檢查開啟檔案數上限、檔案的權限或服務日誌，然後再試一次），不提供 Replace；所有
+會來自這個檔案的位置都說同樣的下一步，絕不說 "Fix it in Settings › Data locations"，Save、Apply 與 Replace
+也以它拒絕。下一次讀取會重新嘗試：原因消除後就能讀到檔案，不必修改它，也不必重新啟動服務（在此之前，這樣
+的一次讀取結果會被快取，直到檔案變更或服務重新啟動為止）。檔案的路徑和以前一樣只顯示給 operator。
 
 **對唯讀的瀏覽器**，每個路徑都顯示「Set (path hidden)」，來源照樣顯示，每個路徑框與按鈕都上鎖。
 各列上方的一則通知說明這代表什麼：「🔒 Folder paths are hidden in this read-only view.」（自 2026-11-24
@@ -4195,10 +4212,11 @@ could not be written (an unexpected error, written to the service log)."）；�
 「Not started: 」之後說同樣的話（測試執行則在它啟動的通知中），已結束的子模型之後的子模型則以這段文字
 顯示「✕ Refused」；之前顯示 "The GPU lock cannot be used: the GPU lock … cannot be checked ([Errno 24] …)"。
 *2026-12-18（BACKLOG 117，R2 修正第 3 輪）：* 若原因不是開啟的檔案過多，這項檢查會說 "The server could not
-check the GPU lock, so training did not start. Ask the administrator …"，因為並未嘗試啟動程序。尚未處理：
-工作區資料夾儲存在 Settings › Data locations 時，若在無法開啟任何檔案的當下需要重新讀取已儲存的設定檔，
-最先失敗的是這次讀取，啟動會以 "The saved settings file … cannot be read (OSError: Too many open files)"
-被拒絕，直到檔案變更或服務重新啟動為止（BACKLOG 117 列為未解決）。
+check the GPU lock, so training did not start. Ask the administrator …"，因為並未嘗試啟動程序。在
+2026-12-19 之前，工作區資料夾儲存在 Settings › Data locations 時並非如此：若在無法開啟任何檔案的當下需要
+重新讀取已儲存的設定檔，最先失敗的是這次讀取，啟動會以 "The saved settings file … cannot be read (OSError:
+Too many open files)" 被拒絕，直到檔案變更或服務重新啟動為止。*2026-12-19（BACKLOG 120）：* 現在這樣的
+啟動也說同樣的話，之後的子模型以這段文字顯示「✕ Refused」，而下一次啟動會重新讀取檔案。
 **Data Paths 與它的 Save Path 已移除**：workspace 由 run bar 選擇，儀表板不再
 讀取或寫入伺服器工作目錄中的 `.shepherd_training_config.json`（留在那裡的檔案會被忽略；是否
 提供「Save as the default dataset」是擁有者要決定的問題）。參數放不進視窗時（兩個收合區都收合時，

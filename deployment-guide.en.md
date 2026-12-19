@@ -2606,7 +2606,20 @@ and from your shells.
 
 A root that is set but unusable (a relative path, a directory that does not exist, a path under a
 directory the service account may not search) refuses every job rather than running it unlocked,
-and the status shows why (`gpu.lock.problem`).
+and the status shows why (`gpu.lock.problem`). *2026-12-19 (BACKLOG 120):* so does a root saved
+in Settings › Data locations while the saved settings file cannot be read: the status says the
+cause, never the system's text, and the next step for the administrator, "The saved settings
+file … cannot be read (the server has too many open files): the workspaces folder is not known.
+Ask the administrator to check the open-file limit, then try again. The GPU lock under it cannot
+be checked either, so every managed GPU job is refused until the file can be read." ("permission
+to read it is denied" with the file's permissions as the step, "the system could not read it"
+with the service log). A training, Fine-tune or test start refused for it says "The server has
+too many open files, so training did not start. Ask the administrator …" ("The server could not
+check the GPU lock, …" for another cause; for a permission refusal, the status's words), the
+system's text is in the service log, and the next start reads the file again: once the cause is
+gone it goes ahead, with no change to the file and no restart. It said "(OSError: Too many open
+files) … Fix it in Settings › Data locations." and, read from a cache, kept refusing until the
+file changed or the service restarted.
 
 `train_model.py` and `measure_scorer.py` take the lock right after reading their command line,
 before the device or any input is read, and hold it until they end. When it is busy they keep
@@ -3184,7 +3197,18 @@ Nothing writes an environment value into the file.
 empty: every location that would come from it is off, naming the file, and the panel shows one ✕
 notice with **Replace the unreadable file (a copy is kept)**, which renames it to
 `deployment.json.unreadable-<UTC time>` beside it; Save is off until then. A file that cannot be
-opened (permissions, the disk) is fixed where it is and never renamed.
+opened (permissions, the disk) is fixed where it is and never renamed. *2026-12-19 (BACKLOG 120):*
+a read the system refuses is said by its cause, never the system's text: "The saved settings
+file … cannot be read (the server has too many open files)", "(permission to read it is
+denied)" or "(the system could not read it)". The ✕ notice reads "Settings file cannot be read:
+the folders saved in it are unknown and not used. Save is off until the server can read it.
+Folders set when the service started still apply.", then the next step for the administrator
+(check the open-file limit, the file's permissions or the service log, then try again), with no
+Replace; every location that would come from the file says the same step, never "Fix it in
+Settings › Data locations", and Save, Apply and Replace refuse with it. The next read tries
+again: once the cause is gone the file is read, with no change to it and no restart (until then
+one such read was kept, from a cache, until the file changed or the service restarted). The
+file's path is shown to an operator only, as before.
 
 **For a read-only browser** every path reads "Set (path hidden)", the sources stay, and every box
 and button is locked. One notice above the rows says what that means, "🔒 Folder paths are hidden
@@ -4465,10 +4489,12 @@ run in its start's notice), and the children after one that ended "✕ Refused" 
 said "The GPU lock cannot be used: the GPU lock … cannot be checked ([Errno 24] …)". *2026-12-18
 (BACKLOG 117, R2, fix round 3):* for a cause other than open files that check says "The server
 could not check the GPU lock, so training did not start. Ask the administrator …", since no
-process was tried. Not yet so: with the workspaces folder saved in Settings › Data locations, a
-saved settings file read again while no file can be opened fails first, and the start is refused
-with "The saved settings file … cannot be read (OSError: Too many open files)" until the file
-changes or the service restarts (BACKLOG 117 keeps it open).
+process was tried. Until 2026-12-19 this was not so with the workspaces folder saved in Settings ›
+Data locations: a saved settings file read again while no file could be opened failed first, and
+the start was refused with "The saved settings file … cannot be read (OSError: Too many open
+files)" until the file changed or the service restarted. *2026-12-19 (BACKLOG 120):* such a start
+says the same words now, the children after it "✕ Refused" with them, and the next start reads
+the file again.
 **Data Paths and its Save Path are gone**: the workspace
 is the run bar's choice, and the dashboard no longer reads or writes
 `.shepherd_training_config.json` in the server's working directory (a file left there is
