@@ -4280,7 +4280,12 @@ server's desktop before unplugging it.", then "On the other server: Datasets ›
   refused in the same words; it had said "○ Not all 4 are kept here: HPO.", which sends you to a
   Get that is refused too. A refused check of that file's folder no longer keeps Export… from
   opening (the system's error had come out of the export's plan): an export without the source
-  files goes ahead.
+  files goes ahead. *2026-12-20 (BACKLOG 122, N3 fix round 4):* so does a read of the workspace's
+  dataset record or its split_manifest.json that the system refuses, in that read's words
+  ("✕ <workspaces>/…/kg.provenance.json could not be read (the server has too many open files), so
+  whether it is the record … binds cannot be established (unverifiable). Ask the administrator to
+  check the open-file limit, then try again."), here and in Models' export; it had said "○ It names
+  no source files.", though the record names them.
 - **Models › Export with its workspace…** (the selected model): the model's run with its workspace,
   always, and two boxes:
   - **Include the runs it was trained from**, ticked by default. Unticked, those runs stay here and
@@ -4325,7 +4330,11 @@ server's desktop before unplugging it.", then "On the other server: Datasets ›
   round 3):* a package's source file this server keeps, whose read the system refuses, is not
   counted "to add" in **Source files** (the import cannot add it beside that copy): after the
   counts, "✕ HPO: <sources>/hpo/… cannot be listed (…). Ask the administrator …", in the store's
-  words.
+  words. *2026-12-20 (BACKLOG 122, N3 fix round 4):* the import itself says such a file the same
+  way: it does not try to add it, its end says "✕ HPO: <the store's words>" where it said "▲ 1
+  source file was not kept.", and its job's line is "HPO: not added. …". For a role's folder the
+  server may not search, the import had tried to add the file and said "HPO: not kept. The file
+  could not be kept (Permission denied).".
 - **After an import**, Models › By family draws the whole lineage of the model: runs on this server
   lit and selectable, runs the package did not carry grey, "Not on this server", which no list,
   select or job offers. Every test result the import added reads **"Measured on another server ·

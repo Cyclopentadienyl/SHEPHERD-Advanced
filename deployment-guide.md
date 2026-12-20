@@ -4051,7 +4051,12 @@ the server's desktop before unplugging it.」，然後「On the other server: Da
   it). Ask the administrator to check the service log for the cause, then try again."，資料夾寫成
   "<sources>"），Models 的匯出也一樣；勾選來源檔案的匯出以同樣的說明被拒絕。之前顯示「○ Not all 4 are kept
   here: HPO.」，把人引向同樣會被拒絕的 Get。那個檔案所在資料夾的檢查被拒絕時，Export… 不再無法開啟（之前系統的
-  錯誤直接從匯出的規劃中拋出）：不帶來源檔案的匯出照常進行。
+  錯誤直接從匯出的規劃中拋出）：不帶來源檔案的匯出照常進行。*2026-12-20（BACKLOG 122，N3 修正第 4 輪）：*
+  系統拒絕讀取 workspace 的 dataset record 或它的 split_manifest.json 時也一樣，以那次讀取的說法說明（"✕
+  <workspaces>/…/kg.provenance.json could not be read (the server has too many open files), so whether it is
+  the record … binds cannot be established (unverifiable). Ask the administrator to check the open-file
+  limit, then try again."），Models 的匯出也一樣；之前顯示「○ It names no source files.」，但那份紀錄其實
+  有列出來源檔案。
 - **Models › Export with its workspace…**（所選模型）：模型的 run 一律連同它的 workspace，以及兩個勾選框：
   - **Include the runs it was trained from**，預設勾選。取消勾選時，那些 run 留在這裡，只以 lineage 的形式隨行：
     「Left out: the other server cannot fine-tune, continue or branch from them.」；模型的 best weights 在其中
@@ -4086,7 +4091,11 @@ the server's desktop before unplugging it.」，然後「On the other server: Da
   伺服器無法保留、但完好無損的來源檔案會 ▲ 被略過。同名但不是同一個 run 的 run 會讓匯入停止；不會改名或取代任何
   東西。*2026-12-20（BACKLOG 122，N3 修正第 3 輪）：* 套件中的某個來源檔案這台伺服器保存著、但它的讀取被系統
   拒絕時，**Source files** 不再把它算成「to add」（匯入無法在那份副本旁加入它）：數量之後以保存處的說法說明，
-  例如 "✕ HPO: <sources>/hpo/… cannot be listed (…). Ask the administrator …"。
+  例如 "✕ HPO: <sources>/hpo/… cannot be listed (…). Ask the administrator …"。*2026-12-20（BACKLOG 122，N3
+  修正第 4 輪）：* 匯入本身也以同樣方式說明這樣的檔案：不再嘗試加入它，匯入結束時顯示 "✕ HPO: <保存處的說法>"，
+  而不是「▲ 1 source file was not kept.」，工作的輸出行是 "HPO: not added. …"。之前若伺服器無法搜尋某個角色
+  的資料夾，匯入會嘗試加入那個檔案，並顯示「HPO: not kept. The file could not be kept (Permission
+  denied).」。
 - **匯入之後**，Models › By family 會畫出模型完整的 lineage：在這台伺服器上的 run 亮起且可選；套件沒有帶來的 run
   顯示為灰色「Not on this server」，任何清單、選單或工作都不會提供它們。匯入加入的每個測試結果，在 Models ›
   Results 與 Compare、Test 頁面以及每筆紀錄的區塊中顯示 **「Measured on another server · package <name>」**，並在
