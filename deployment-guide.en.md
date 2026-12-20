@@ -4285,7 +4285,14 @@ server's desktop before unplugging it.", then "On the other server: Datasets ›
   ("✕ <workspaces>/…/kg.provenance.json could not be read (the server has too many open files), so
   whether it is the record … binds cannot be established (unverifiable). Ask the administrator to
   check the open-file limit, then try again."), here and in Models' export; it had said "○ It names
-  no source files.", though the record names them.
+  no source files.", though the record names them. *2026-12-20 (BACKLOG 122, N3 fix round 5):* the export job says a file of this server
+  it cannot copy because the system refuses its open or read (a kept source file, a workspace's file, a
+  run's checkpoint) at the copy, by its class, with the administrator's step alone ("✕ Not exported:
+  sources/hp.obo could not be read on this server (permission to read it is denied). No package was
+  written. Ask the administrator to check the file's permissions, then try again."), here and in
+  Models' export; it had said the system's text ("✕ Not exported: Permission denied.") and logged
+  nothing. A kept source file whose read is refused when the job checks it says that step alone too,
+  no longer followed by "Get that source again in Datasets › Sources, then export again.".
 - **Models › Export with its workspace…** (the selected model): the model's run with its workspace,
   always, and two boxes:
   - **Include the runs it was trained from**, ticked by default. Unticked, those runs stay here and
@@ -4334,7 +4341,14 @@ server's desktop before unplugging it.", then "On the other server: Datasets ›
   way: it does not try to add it, its end says "✕ HPO: <the store's words>" where it said "▲ 1
   source file was not kept.", and its job's line is "HPO: not added. …". For a role's folder the
   server may not search, the import had tried to add the file and said "HPO: not kept. The file
-  could not be kept (Permission denied).".
+  could not be kept (Permission denied).". *2026-12-20 (BACKLOG 122, N3 fix round 5):* a failure of the system that
+  the import's words do not name is said by its class with the administrator's step ("✕ Not imported:
+  a file of this import could not be read or written (the server has too many open files). … Ask the
+  administrator to check the open-file limit, then try again."), never the system's text, which it
+  had printed ("Not imported: <the system's text>."); so are a run it could not place, a results
+  registry whose step the system refuses ("the results registry cannot be used: this job's folder in it
+  could not be made (permission to create it is denied). Ask the administrator …" under the ▲ line's
+  Details) and the package's gene fixture when its read is refused.
 - **After an import**, Models › By family draws the whole lineage of the model: runs on this server
   lit and selectable, runs the package did not carry grey, "Not on this server", which no list,
   select or job offers. Every test result the import added reads **"Measured on another server ·

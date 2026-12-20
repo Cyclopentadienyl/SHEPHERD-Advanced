@@ -4056,7 +4056,13 @@ the server's desktop before unplugging it.」，然後「On the other server: Da
   <workspaces>/…/kg.provenance.json could not be read (the server has too many open files), so whether it is
   the record … binds cannot be established (unverifiable). Ask the administrator to check the open-file
   limit, then try again."），Models 的匯出也一樣；之前顯示「○ It names no source files.」，但那份紀錄其實
-  有列出來源檔案。
+  有列出來源檔案。*2026-12-20（BACKLOG 122，N3 修正第 5 輪）：* 匯出工作複製這台伺服器上的檔案
+  （保存著的來源檔案、workspace 的檔案、run 的 checkpoint）時，若系統拒絕開啟或讀取它，會在複製階段依原因說明，
+  並只給管理員的下一步（"✕ Not exported: sources/hp.obo could not be read on this server (permission to read it
+  is denied). No package was written. Ask the administrator to check the file's permissions, then try
+  again."），Models 的匯出也一樣；之前顯示系統的文字（「✕ Not exported: Permission denied.」），且什麼都沒有記錄。
+  工作檢查時讀取被拒絕的保存來源檔案也只給這個下一步，不再接著顯示「Get that source again in Datasets ›
+  Sources, then export again.」。
 - **Models › Export with its workspace…**（所選模型）：模型的 run 一律連同它的 workspace，以及兩個勾選框：
   - **Include the runs it was trained from**，預設勾選。取消勾選時，那些 run 留在這裡，只以 lineage 的形式隨行：
     「Left out: the other server cannot fine-tune, continue or branch from them.」；模型的 best weights 在其中
@@ -4095,7 +4101,12 @@ the server's desktop before unplugging it.」，然後「On the other server: Da
   修正第 4 輪）：* 匯入本身也以同樣方式說明這樣的檔案：不再嘗試加入它，匯入結束時顯示 "✕ HPO: <保存處的說法>"，
   而不是「▲ 1 source file was not kept.」，工作的輸出行是 "HPO: not added. …"。之前若伺服器無法搜尋某個角色
   的資料夾，匯入會嘗試加入那個檔案，並顯示「HPO: not kept. The file could not be kept (Permission
-  denied).」。
+  denied).」。*2026-12-20（BACKLOG 122，N3 修正第 5 輪）：* 匯入的說明沒有涵蓋的系統失敗，會依原因並附上
+  管理員的下一步說明（"✕ Not imported: a file of this import could not be read or written (the server has too
+  many open files). … Ask the administrator to check the open-file limit, then try again."），不再顯示系統的
+  文字（之前輸出「Not imported: <系統的文字>.」）；無法放入的 run、系統拒絕其步驟的結果 registry（▲ 那一行的
+  「Details ›」之後是 "the results registry cannot be used: this job's folder in it could not be made
+  (permission to create it is denied). Ask the administrator …"），以及讀取被拒絕的套件 gene fixture 也都一樣。
 - **匯入之後**，Models › By family 會畫出模型完整的 lineage：在這台伺服器上的 run 亮起且可選；套件沒有帶來的 run
   顯示為灰色「Not on this server」，任何清單、選單或工作都不會提供它們。匯入加入的每個測試結果，在 Models ›
   Results 與 Compare、Test 頁面以及每筆紀錄的區塊中顯示 **「Measured on another server · package <name>」**，並在
