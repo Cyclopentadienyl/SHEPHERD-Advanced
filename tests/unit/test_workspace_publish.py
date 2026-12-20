@@ -815,6 +815,17 @@ def test_the_pins_and_cases_give_no_counter_or_pair_rule_to_an_item_whose_row_ke
     assert rows["K03"] in cited(words[graph_pin.__name__]) and "first-row rule" in words[graph_pin.__name__]
 
 
+def test_each_dated_line_of_backlog_121_ends_with_a_full_stop():
+    """**The probes of `4cb55cc1` and `a6c2a138` (K-2)** (2026-12-20). BACKLOG 121, the row these regressions
+    belong to, ends each dated line with a full stop before the next one begins. At `a6c2a138` fix round 1's
+    line ended "Tests only" and ran into fix round 2's."""
+    import re
+
+    backlog = (REPO / "docs" / "working" / "BACKLOG.md").read_text(encoding="utf-8")
+    (row,) = re.findall(r"^\| \*\*121\*\* \|.*$", backlog, re.M)
+    ends = re.findall(r"(\S)\s+\*\d{4}-\d\d-\d\d\b", row)
+    assert len(ends) >= 8 and set(ends) == {"."}, ends
+
 
 # ---------------------------------------------------------------------------
 # The deployment probe's phase F
