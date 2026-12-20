@@ -79,7 +79,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Dict, List, Mapping, Optional, Tuple
 
-from src.config import deployment_settings, kg_sources
+from src.config import deployment_settings, kg_sources, system_refusals
 from src.config.plain_data import PLAIN_DEPTH, PLAIN_VALUES, plain_data_problem
 
 logger = logging.getLogger(__name__)
@@ -357,7 +357,9 @@ def load_ontology_settings(config_path: Any = None) -> OntologySettings:
 
     Raises:
         OntologySettingsError: the file is present and a key in it is
-            malformed, or the saved settings file cannot be read.
+            malformed, or the system refused its read (said by the class and
+            the next step, `src.config.system_refusals`; N3, BACKLOG 122), or
+            the saved settings file cannot be read.
     """
     explicit = config_path is not None
     path = Path(config_path) if explicit else DEFAULT_CONFIG_PATH
@@ -377,7 +379,16 @@ def load_ontology_settings(config_path: Any = None) -> OntologySettings:
 
     try:
         document = yaml.safe_load(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError) as exc:
+    except OSError as exc:
+        # A read the system refused (N3, BACKLOG 122; the probe of wt/s120, O1): its class
+        # and the next step for the administrator, never the system's text, which every
+        # role of Datasets › Sources showed to both access levels; the file and the
+        # exception in the service log, once, here. Never the defaults instead.
+        said, step = system_refusals.refused_words(exc, system_refusals.READ)
+        logger.warning("%s is present and could not be read (%s).", path, said, exc_info=exc)
+        raise OntologySettingsError(
+            f"{path} is present and could not be read ({said}). {step.rstrip('.')}") from None
+    except ValueError as exc:
         raise OntologySettingsError(
             f"{path} is present and could not be read ({type(exc).__name__}: {exc})"
         ) from exc
