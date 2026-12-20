@@ -1011,27 +1011,25 @@ def hpo_trio(hpo_declared_version: str | None, hpoa_read: Any) -> dict[str, Any]
     ontology, of phenotype.hpoa (its ``#hpo-version:``) and of the gene file (it
     declares none), each with how it is known, by `kg_sources.RELEASE_RULE` on the
     bytes parsed (`hpo_declared_version`: the ontology's ``data-version``;
-    `hpoa_read`: the parser's `AnnotationRead` of phenotype.hpoa), and the verdict:
+    `hpoa_read`: the parser's `AnnotationRead` of phenotype.hpoa, its ``#hpo-version:``
+    and its ``#version:`` as written, as the acquisition's check reads them: K01 fix
+    round 1, 2026-12-20), and the verdict:
     ``same`` (the ontology and phenotype.hpoa name one release, and the gene file none
     or the same), ``differs`` (two known releases disagree) or ``not_known`` (the
     ontology's or phenotype.hpoa's is not known). Recorded and said, never refused:
     a mixed trio stays buildable (D1.9)."""
     from src.config.kg_sources import RELEASE_RULE, release_of
+    from src.kg.artifacts import hpo_trio_verdict
 
     parts = {
         "ontology": release_of("hpo", hpo_declared_version),
-        "phenotype_hpoa": release_of("phenotype_hpoa", getattr(hpoa_read, "declared_version", None),
+        "phenotype_hpoa": release_of("phenotype_hpoa", getattr(hpoa_read, "version_as_written", None),
                                      hpo_version=getattr(hpoa_read, "hpo_version", None)),
         "genes_to_phenotype": release_of("genes_to_phenotype", None),
     }
-    known = {release for release, _ in parts.values() if release is not None}
-    if parts["ontology"][0] is None or parts["phenotype_hpoa"][0] is None:
-        verdict = "not_known"
-    else:
-        verdict = "same" if len(known) == 1 else "differs"
     return {"release_rule": RELEASE_RULE,
             **{part: {"release": release, "basis": basis} for part, (release, basis) in parts.items()},
-            "verdict": verdict}
+            "verdict": hpo_trio_verdict(*(release for release, _ in parts.values()))}
 
 
 def sources_section(request: WorkspaceBuildRequest,

@@ -268,6 +268,16 @@ _SECTION = {"rule": "build-sources/1", "roles": {
                           "declared_version": "hp/releases/2026-09-01"}]},
     "genes_to_phenotype": {"sha256": "6" * 64, "filename": "genes_to_phenotype.txt",
                            "named_by": "path", "receipts": None}}}
+#: A receipt's release facts as this version writes them, and the trio a build records (K01 commit 3).
+_FACTS = {"release": "2026-09-01", "release_basis": "declared", "release_request": "2026-09-01",
+          "product": "hp.obo", "release_rule": "release-of/1"}
+_TRIO = {"release_rule": "release-of/1", "ontology": {"release": "2026-09-01", "basis": "declared"},
+         "phenotype_hpoa": {"release": "2026-09-01", "basis": "declared"},
+         "genes_to_phenotype": {"release": None, "basis": "none"}, "verdict": "same"}
+
+
+def _receipt(section):
+    return section["roles"]["hpo"]["receipts"][0]
 
 
 class TestTheSourcesSection:
@@ -306,8 +316,47 @@ class TestTheSourcesSection:
         (lambda s: s["roles"]["hpo"].update(filename="bad\ud800name"), "not plain data"),
         (lambda s: s.update(hpo_trio={"verdict": "probably"}), "its hpo_trio is not an object whose verdict"),
         (lambda s: s.update(hpo_trio=None), "its hpo_trio is not an object whose verdict"),
+        # K01 fix round 1 (K01-P1-1, 2026-12-20): the facts the section carries are held to the rules a
+        # receipt's are (I2, §2.2). At f4e50efa each of these was read `recorded` and passed on as written.
+        (lambda s: s.update(hpo_trio={**_TRIO, "release_rule": "release-of/2"}),
+         "its hpo_trio.release_rule is not release-of/1: written by another version, not read"),
+        (lambda s: s.update(hpo_trio={k: v for k, v in _TRIO.items() if k != "release_rule"}),
+         "its hpo_trio.release_rule is not release-of/1: written by another version, not read"),
+        (lambda s: s.update(hpo_trio={**_TRIO, "ontology": {"release": "latest", "basis": "declared"}}),
+         "its hpo_trio.ontology is not a release and how it is known"),
+        (lambda s: s.update(hpo_trio={**_TRIO, "ontology": {"release": "2026-09-01", "basis": "vibes"}}),
+         "its hpo_trio.ontology is not a release and how it is known"),
+        (lambda s: s.update(hpo_trio={**_TRIO, "phenotype_hpoa": {"release": "2026-09-01", "basis": "none"}}),
+         "its hpo_trio.phenotype_hpoa is not a release and how it is known"),
+        (lambda s: s.update(hpo_trio={**_TRIO, "phenotype_hpoa": {"release": "2026-08-01", "basis": "declared"}}),
+         "its hpo_trio.verdict is not the verdict of its releases"),
+        (lambda s: _receipt(s).update(_FACTS, release="latest"),
+         "its roles.hpo.receipts[0].release is not readable here"),
+        (lambda s: _receipt(s).update(_FACTS, release_basis="guessed"),
+         "its roles.hpo.receipts[0].release_basis is not readable here"),
+        (lambda s: _receipt(s).update(_FACTS, release_request="latest"),
+         "its roles.hpo.receipts[0].release_request is not readable here"),
+        (lambda s: _receipt(s).update(_FACTS, product=7),
+         "its roles.hpo.receipts[0].product is not readable here"),
+        (lambda s: _receipt(s).update(_FACTS, release_rule="release-of/9"),
+         "its roles.hpo.receipts[0].release_rule is not release-of/1: written by another version, not read"),
+        (lambda s: _receipt(s).update(_FACTS, unreadable=["locator"]),
+         "its roles.hpo.receipts[0].unreadable is not a list of the release facts it does not hold"),
+        (lambda s: _receipt(s).update(_FACTS, unreadable=["release"]),
+         "its roles.hpo.receipts[0].unreadable is not a list of the release facts it does not hold"),
+        (lambda s: _receipt(s).update(method="teleport"), "its roles.hpo.receipts[0].method is not one of"),
+        (lambda s: _receipt(s).update(acquired_at=None), "its roles.hpo.receipts[0].acquired_at is not text"),
+        (lambda s: _receipt(s).update(declared_version=7),
+         "its roles.hpo.receipts[0].declared_version is not text or null"),
+        (lambda s: _receipt(s).update(name="/srv/sources/hpo/receipt.json"),
+         "its roles.hpo.receipts[0].name is not a file name"),
     ], ids=["another-rule", "roles-not-an-object", "not-a-role", "digest", "a-path", "named-by",
-            "receipt-without-name", "not-text", "trio-verdict", "trio-null"])
+            "receipt-without-name", "not-text", "trio-verdict", "trio-null", "trio-another-rule",
+            "trio-no-rule", "trio-latest", "trio-basis", "trio-basis-without-its-release",
+            "trio-verdict-not-its-releases", "fact-latest", "fact-basis", "fact-request-latest",
+            "fact-not-text", "fact-another-rule", "fact-unreadable-not-a-fact",
+            "fact-unreadable-but-held", "receipt-method", "receipt-acquired-at",
+            "receipt-declared-version", "receipt-name-a-path"])
     def test_a_section_this_version_cannot_read_is_said_and_the_record_stays_recorded(
             self, tmp_path, change, fragment):
         record = json.loads(encode_workspace_build(
@@ -336,6 +385,63 @@ class TestTheSourcesSection:
                             build_sources={"rule": "build-sources/1", "roles": {"hp": {}}})
         assert not (tmp_path / "ws").exists()
 
+    def test_the_section_reads_a_receipts_facts_as_the_receipt_does(self, tmp_path):
+        """K01 fix round 1 (K01-P1-1, 2026-12-20): one reading of a receipt's release facts, `read_receipt`'s.
+        A receipt file whose facts this version cannot read is read with them None and named in
+        ``unreadable``; the section a build writes from it (`sources_section`) holds them so and reads back
+        as written. The same facts as the file holds them are never read from a section (the cases above)."""
+        from src.kg import source_store
+        from src.kg.workspace_build import SourceInput, WorkspaceBuildRequest, sources_section
+
+        held = {"format": "shepherd-source-receipt/1", "role": "hpo", "sha256": "6" * 64, "size_bytes": 1,
+                "filename": "hp.obo", "declared_version": "hp/releases/2026-09-01",
+                "verification": "buildable", "method": "download", "locator": "http://127.0.0.1:1/hp.obo",
+                "resolved": [], "counts": {"terms": 1}, "acquired_at": "2026-12-21T09:00:00Z",
+                "job_id": "sources-1", "release": "latest", "release_basis": "guessed",
+                "release_request": "latest", "product": "hp.obo", "release_rule": "release-of/9"}
+        path = tmp_path / "receipt-20261221T090000Z-sources-1.json"
+        path.write_text(json.dumps(held), encoding="utf-8")
+        receipt = source_store.read_receipt(path)
+        assert (receipt.release, receipt.release_basis, receipt.release_request) == (None, None, None)
+        request = WorkspaceBuildRequest(target=tmp_path / "ws", sources={"hpo": SourceInput(
+            path=tmp_path / "hp.obo", expect_sha256="6" * 64, named_by="store",
+            receipts=({**receipt.as_json(), "name": path.name},))})
+        section = sources_section(request, {"hpo": ("6" * 64, "hp.obo")})
+        assert {key: _receipt(section).get(key) for key in (*_FACTS, "unreadable")} == {
+            "release": None, "release_basis": None, "release_request": None, "product": "hp.obo",
+            "release_rule": "release-of/9", "unreadable": ["release", "release_basis", "release_request"]}
+        (tmp_path / WORKSPACE_BUILD_FILENAME).write_bytes(encode_workspace_build(
+            built_at="2026-10-20T00:00:00Z", code_revision=_REVISION, split_manifest_sha256="c" * 64,
+            sources=section))
+        read = read_workspace_build(tmp_path, "c" * 64)
+        assert (read.state, read.sources, read.sources_problem) == ("recorded", section, None)
+
+    def test_a_stored_files_receipts_keep_their_facts_and_never_a_locator_or_job_id(self, tmp_path):
+        """§3.3, D1.4: each receipt of a stored file is kept as its name and the facts of how, when and as which
+        release the file was got; its locator, the addresses it was redirected through and its job id are
+        left out, since the workspaces list answers anyone. The keys are written out here, never read from
+        `artifacts.BUILD_RECEIPT_FACTS` (K01 fix round 1, K01-P1-4, 2026-12-20: a locator added to that
+        constant failed no test)."""
+        from src.kg.source_store import Receipt
+        from src.kg.workspace_build import SourceInput, WorkspaceBuildRequest, sources_section
+
+        asked = "http://127.0.0.1:8000/obo/hp/releases/2026-09-01/hp.obo"
+        hop = "http://mirror.invalid/asset/hp.obo"
+        receipt = Receipt(role="hpo", sha256="6" * 64, size_bytes=1, filename="hp.obo",
+                          declared_version="hp/releases/2026-09-01", verification="buildable",
+                          method="download", locator=asked, resolved=(hop,), counts={"terms": 1},
+                          acquired_at="2026-12-21T09:00:00Z", job_id="sources-20261221-090000-abcdef",
+                          **_FACTS)
+        request = WorkspaceBuildRequest(target=tmp_path / "ws", sources={"hpo": SourceInput(
+            path=tmp_path / "hp.obo", expect_sha256="6" * 64, named_by="store",
+            receipts=({**receipt.as_json(), "name": receipt.file_name()},))})
+        section = sources_section(request, {"hpo": ("6" * 64, "hp.obo")})
+        assert _receipt(section) == {"name": receipt.file_name(), "method": "download",
+                                     "acquired_at": "2026-12-21T09:00:00Z",
+                                     "declared_version": "hp/releases/2026-09-01", **_FACTS}
+        text = json.dumps(section)
+        assert asked not in text and hop not in text and "127.0.0.1" not in text
+
 
 class TestTheHpoTrio:
     """**The HPO trio as the build parsed it** (KG K01 commit 3, BACKLOG 123, 2026-12-20; the K01-K03 design,
@@ -347,7 +453,8 @@ class TestTheHpoTrio:
     def _read(declared, hpo_version):
         from src.data_sources.hpo_annotations import AnnotationRead
 
-        return AnnotationRead("a" * 64, 1, declared, hpo_version)
+        # As the parser reads a plain ``#version:`` line: the declared version, the same as written.
+        return AnnotationRead("a" * 64, 1, declared, hpo_version, declared)
 
     @pytest.mark.parametrize("ontology,hpoa,verdict", [
         ("hp/releases/2026-09-01", ("2026-09-02", ".../hp/releases/2026-09-01/hp.json"), "same"),

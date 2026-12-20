@@ -715,6 +715,97 @@ BUILD_RECEIPT_FACTS: tuple[str, ...] = ("name", "method", "acquired_at", "declar
 #: K01-K03 design, D1.9): one release for the ontology and phenotype.hpoa (``same``),
 #: two known releases that disagree (``differs``), or one of the two not known.
 HPO_TRIO_VERDICTS: tuple[str, ...] = ("same", "differs", "not_known")
+#: The trio's three parts, and how each part's release can be known: the bases
+#: `kg_sources.release_of` gives (a build reads the trio from the bytes it parsed, so
+#: never ``requested``). K01 fix round 1, 2026-12-20.
+_TRIO_PARTS: tuple[str, ...] = ("ontology", "phenotype_hpoa", "genes_to_phenotype")
+_TRIO_BASES: tuple[str, ...] = ("declared", "unreadable", "none")
+
+
+def hpo_trio_verdict(ontology: str | None, phenotype_hpoa: str | None,
+                     genes_to_phenotype: str | None) -> str:
+    """**The HPO trio's verdict** of its three releases (`HPO_TRIO_VERDICTS`; the
+    K01-K03 design, D1.9): ``not_known`` when the ontology's or phenotype.hpoa's is not
+    known, ``same`` when the known releases are one, ``differs`` otherwise. The one
+    definition the build writes (`workspace_build.hpo_trio`) and the reader checks
+    (K01 fix round 1, K01-P1-1, 2026-12-20)."""
+    if ontology is None or phenotype_hpoa is None:
+        return "not_known"
+    known = {release for release in (ontology, phenotype_hpoa, genes_to_phenotype)
+             if release is not None}
+    return "same" if len(known) == 1 else "differs"
+
+
+def _is_file_name(value: Any) -> bool:
+    """Whether `value` is a file name: text, never a path."""
+    return isinstance(value, str) and bool(value) and "/" not in value and "\\" not in value
+
+
+def _receipt_facts_problem(where: str, receipt: dict[str, Any]) -> str | None:
+    """Why one receipt's facts in a ``sources`` section (`BUILD_RECEIPT_FACTS`) are not
+    what this version reads, naming the field and never its value: its name a file
+    name, its method one of the receipt methods, when it was got as text and what it
+    declares as text or null, as `source_store.read_receipt` reads them; its release
+    facts as `source_store.read_release_facts` reads a receipt's, so a fact a receipt
+    would read as not readable, or a release of another release rule, is never read
+    from a section either; and ``unreadable``, when held, naming only release facts it
+    does not hold. *K01 fix round 1 (K01-P1-1, 2026-12-20): only the name was read, so
+    a section carried a release "latest" and another rule's release as recorded.*"""
+    from src.config.kg_sources import RELEASE_RULE
+    from src.kg.source_store import METHODS, read_release_facts
+
+    if not _is_file_name(receipt.get("name")):
+        return f"its {where}.name is not a file name"
+    if receipt.get("method") not in METHODS:
+        return f"its {where}.method is not one of {', '.join(METHODS)}"
+    for key, optional in (("acquired_at", False), ("declared_version", True)):
+        value = receipt.get(key)
+        if not ((value is None and optional)
+                or (isinstance(value, str) and value and len(value) <= 4096)):
+            return f"its {where}.{key} is not text{' or null' if optional else ''}"
+    rule = receipt.get("release_rule")
+    if (isinstance(rule, str) and rule != RELEASE_RULE
+            and (receipt.get("release") is not None or receipt.get("release_basis") is not None)):
+        return f"its {where}.release_rule is not {RELEASE_RULE}: written by another version, not read"
+    facts = read_release_facts(receipt)
+    del facts["unreadable"]
+    for key, value in facts.items():
+        if value is None and receipt.get(key) is not None:
+            return f"its {where}.{key} is not readable here"
+    if "unreadable" in receipt:
+        named = receipt["unreadable"]
+        if not (isinstance(named, list) and all(
+                isinstance(key, str) and key in facts and receipt.get(key) is None for key in named)):
+            return f"its {where}.unreadable is not a list of the release facts it does not hold"
+    return None
+
+
+def _trio_problem(trio: Any) -> str | None:
+    """Why a section's ``hpo_trio`` is not what this version reads, naming the field
+    and never its value: an object of `kg_sources.RELEASE_RULE`, each of its three
+    parts a release (``YYYY-MM-DD``, ``declared``) or none (``unreadable``, ``none``),
+    and the verdict of those releases (`hpo_trio_verdict`). A trio of another rule is
+    "written by another version: not read" (I2). *K01 fix round 1 (K01-P1-1,
+    2026-12-20): only the verdict's word was read.*"""
+    from src.config.kg_sources import RELEASE_RULE, RELEASE_TEXT
+
+    if not (isinstance(trio, dict) and trio.get("verdict") in HPO_TRIO_VERDICTS):
+        return f"its hpo_trio is not an object whose verdict is one of {', '.join(HPO_TRIO_VERDICTS)}"
+    if trio.get("release_rule") != RELEASE_RULE:
+        return f"its hpo_trio.release_rule is not {RELEASE_RULE}: written by another version, not read"
+    releases = []
+    for part in _TRIO_PARTS:
+        value = trio.get(part)
+        release = value.get("release") if isinstance(value, dict) else None
+        basis = value.get("basis") if isinstance(value, dict) else None
+        if not (basis in _TRIO_BASES and (
+                (basis == "declared" and isinstance(release, str) and RELEASE_TEXT.fullmatch(release))
+                or (basis != "declared" and release is None))):
+            return f"its hpo_trio.{part} is not a release and how it is known"
+        releases.append(release)
+    if trio["verdict"] != hpo_trio_verdict(*releases):
+        return "its hpo_trio.verdict is not the verdict of its releases"
+    return None
 
 
 def build_sources_problem(section: Any) -> str | None:
@@ -722,8 +813,12 @@ def build_sources_problem(section: Any) -> str | None:
     (`BUILD_SOURCES_RULE`), naming the field and never its value; None when it is: an
     object of plain data, of this rule, whose ``roles`` maps source roles to the file's
     `sha256`, its `filename` (a name, never a path), how it was named (`NAMED_BY`) and
-    its `receipts` (a list of objects with a `name`, or null when none was consulted).
-    The writer refuses such a section before it writes; the reader reads it as None."""
+    its `receipts` (a list of objects with a `name`, or null when none was consulted),
+    each receipt's facts read as a receipt's are (`_receipt_facts_problem`), and its
+    ``hpo_trio``, when held, of the release rule this version knows (`_trio_problem`).
+    The writer refuses such a section before it writes; the reader reads it as None.
+    (K01 fix round 1, K01-P1-1, 2026-12-20: the facts and the trio's rule were not
+    read, so a section of another rule's facts was read as recorded.)"""
     from src.config.kg_sources import SOURCE_ROLES
 
     if not isinstance(section, dict):
@@ -743,8 +838,7 @@ def build_sources_problem(section: Any) -> str | None:
             return f"its roles.{role} is not an object"
         if not (isinstance(entry.get("sha256"), str) and _HEX_SHA256.fullmatch(entry["sha256"])):
             return f"its roles.{role}.sha256 is not a SHA-256 hexdigest"
-        name = entry.get("filename")
-        if not (isinstance(name, str) and name and "/" not in name and "\\" not in name):
+        if not _is_file_name(entry.get("filename")):
             return f"its roles.{role}.filename is not a file name"
         if entry.get("named_by") not in NAMED_BY:
             return f"its roles.{role}.named_by is not one of {', '.join(NAMED_BY)}"
@@ -752,10 +846,12 @@ def build_sources_problem(section: Any) -> str | None:
         if receipts is not None and not (isinstance(receipts, list) and all(
                 isinstance(r, dict) and isinstance(r.get("name"), str) for r in receipts)):
             return f"its roles.{role}.receipts is not a list of receipts, each with its name"
-    trio = section.get("hpo_trio")
-    if "hpo_trio" in section and not (isinstance(trio, dict)
-                                      and trio.get("verdict") in HPO_TRIO_VERDICTS):
-        return f"its hpo_trio is not an object whose verdict is one of {', '.join(HPO_TRIO_VERDICTS)}"
+        for index, receipt in enumerate(receipts or ()):
+            problem = _receipt_facts_problem(f"roles.{role}.receipts[{index}]", receipt)
+            if problem is not None:
+                return problem
+    if "hpo_trio" in section:
+        return _trio_problem(section["hpo_trio"])
     return None
 
 
@@ -935,6 +1031,7 @@ __all__ = [
     "NAMED_BY",
     "build_sources_problem",
     "encode_workspace_build",
+    "hpo_trio_verdict",
     "read_workspace_build",
     "DATASET_RECORD_ROLE",
     "DatasetRecord",

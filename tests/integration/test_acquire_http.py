@@ -629,6 +629,32 @@ class TestAReleaseGet:
         assert said in done.stdout and "not kept (format_ok)" in done.stdout
         assert source_store.list_store(root) == [] and not (root / ".incoming" / JOB).exists()
 
+    @pytest.mark.parametrize("variant,said", [
+        ("bom", "it was made with HPO release 2026-08-01, not 2026-09-01, so it is not kept"),
+        ("rc", "it declares 2026-09-01 (rc), which is not read as a release here"),
+    ], ids=["another-release-behind-a-byte-order-mark", "a-version-the-parser-does-not-take"])
+    def test_a_declaration_the_parser_does_not_take_is_never_kept_as_requested(self, http, root, variant, said):
+        """K01 fix round 1 (K01-P1-2, 2026-12-20; D1.5, D1.6, P2-4): ``requested`` only for a file that declares
+        nothing at all. A phenotype.hpoa saved with a UTF-8 byte-order mark whose ``#hpo-version:`` names
+        2026-08-01 is that release, and one whose ``#version:`` is ``2026-09-01 (rc)`` with no
+        ``#hpo-version:`` is ``unreadable``: each refused at ``format_ok``, nothing kept. At f4e50efa both were
+        kept as release 2026-09-01, ``requested``."""
+        text = (FIXTURE / "phenotype.hpoa").read_text(encoding="utf-8")
+        if variant == "bom":
+            data = ("\ufeff" + text.replace("/hp/releases/2026-09-01/hp.json",
+                                            "/hp/releases/2026-08-01/hp.json")).encode("utf-8")
+        else:
+            data = _declaring("phenotype_hpoa", "#hpo-version:", None).replace(
+                b"#version: 2026-09-02", b"#version: 2026-09-01 (rc)")
+        path = "/obo/hp/releases/2026-09-01/phenotype.hpoa"
+        http.routes[path] = ("file", data)
+        done = self._get(http, root, role="phenotype_hpoa", path=path)
+
+        assert done.returncode == 1, done.stdout + done.stderr
+        assert said in done.stdout and "not kept (format_ok)" in done.stdout
+        assert http.requests == [path]
+        assert source_store.list_store(root) == [] and not (root / ".incoming" / JOB).exists()
+
     def test_a_gene_file_declares_nothing_and_is_kept_as_requested(self, http, root):
         path = "/obo/hp/releases/2026-09-01/genes_to_phenotype.txt"
         http.routes[path] = ("file", (FIXTURE / "genes_to_phenotype.txt").read_bytes())

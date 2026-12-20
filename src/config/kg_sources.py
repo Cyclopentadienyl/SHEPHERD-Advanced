@@ -92,6 +92,7 @@ __all__ = [
     "release_of",
     "release_segment",
     "strip_credentials",
+    "version_line",
 ]
 
 #: **The release rule** (KG K01, BACKLOG 123, 2026-12-20; the K01-K03 design, revision
@@ -116,6 +117,9 @@ RELEASE_TEXT = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
 _RELEASE_SEGMENT = re.compile(r"(?:^|/)releases/([0-9]{4}-[0-9]{2}-[0-9]{2})(?=/|$)")
 #: The comment key of phenotype.hpoa's HPO release, compared in lower case.
 _HPO_VERSION_KEY = "#hpo-version:"
+#: The comment keys of phenotype.hpoa's own version, in the order the annotation parser
+#: takes them (``#version:``, else ``#date:``), compared in lower case.
+_VERSION_KEYS = ("#version:", "#date:")
 #: How many head lines `hpo_version_line` reads at most (the annotation parser's own).
 _HEAD_LINES = 64
 
@@ -306,10 +310,30 @@ def hpo_version_line(lines: Iterable[str]) -> str | None:
     return None
 
 
+def version_line(lines: Iterable[str]) -> str | None:
+    """phenotype.hpoa's ``#version:`` value, else its ``#date:`` value, as written,
+    from its comment block at the top (as `hpo_version_line` reads it), or None when
+    the block has neither. A file that has one declares a version, whether or not the
+    annotation parser takes it as its declared version (a plain date or label): with
+    no ``#hpo-version:``, `release_of` reads it as ``unreadable``, never as declaring
+    nothing (P2-4; K01 fix round 1, K01-P1-2, 2026-12-20)."""
+    block = _comment_block(lines)
+    for key in _VERSION_KEYS:
+        for line in block:
+            if line.lower().startswith(key):
+                return line[len(key):].strip()
+    return None
+
+
 def _comment_block(lines: Iterable[str]) -> tuple[str, ...]:
-    """The comment lines at the top of `lines`, at most `_HEAD_LINES`."""
+    """The comment lines at the top of `lines`, at most `_HEAD_LINES`. A UTF-8
+    byte-order mark before the first line is not part of it (K01 fix round 1,
+    K01-P1-2, 2026-12-20: a block behind one was read as no block, so its
+    declarations as none)."""
     block = []
     for number, line in enumerate(lines):
+        if number == 0:
+            line = line.removeprefix("\ufeff")
         if number >= _HEAD_LINES or not line.startswith("#"):
             break
         block.append(line)
@@ -360,8 +384,7 @@ def release_now(role: str, *, declared_version: str | None = None,
         hpo_version = hpo_version_line(block)
         if declared_version is None:
             # A file that declares a version (``#version:``, ``#date:``) but no HPO release.
-            declared_version = next((line for line in block
-                                     if line.lower().startswith(("#version:", "#date:"))), None)
+            declared_version = version_line(block)
         release, basis = release_of(role, declared_version, hpo_version=hpo_version)
     else:
         release, basis = release_of(role, declared_version)

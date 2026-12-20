@@ -268,14 +268,16 @@ def verify_source(role: str, path: Path) -> Verified:
             reached = "received" if exc.level == "format_ok" else "format_ok"
             raise SourceRefused(_received(size, exc.why), level_reached=reached) from None
         read = parser.last_reads[role]
-        release, basis = release_of(role, scan.declared_version, hpo_version=scan.hpo_version)
+        # What the file declares as written, so a version the parser does not take still
+        # declares one (K01 fix round 1, K01-P1-2, 2026-12-20).
+        release, basis = release_of(role, scan.version_as_written, hpo_version=scan.hpo_version)
         return Verified(role=role, form=next(iter(source_store.CANONICAL_NAMES[role])),
                         filename=canonical_name(role), sha256=read.sha256,
                         size_bytes=read.size_bytes, declared_version=scan.declared_version,
                         counts={"rows": scan.rows, "rows_with_hp_id": scan.rows_with_hp_id},
                         release=release, release_basis=basis,
                         release_from=scan.hpo_version if scan.hpo_version is not None
-                        else scan.declared_version)
+                        else scan.version_as_written)
 
     with path.open("rb") as handle:
         head = handle.read(4096)

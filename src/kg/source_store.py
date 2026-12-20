@@ -100,6 +100,7 @@ __all__ = [
     "package_locator",
     "publish",
     "read_receipt",
+    "read_release_facts",
     "resolve",
     "resolve_entry",
     "way_forward",
@@ -341,9 +342,11 @@ class StoredSource:
         return self.receipts[-1].declared_version if self.receipts else None
 
 
-def _release_facts(data: Mapping[str, Any]) -> dict[str, Any]:
+def read_release_facts(data: Mapping[str, Any]) -> dict[str, Any]:
     """**A receipt's release facts as this version reads them** (`_RELEASE_FIELDS`;
-    KG K01, BACKLOG 123, 2026-12-20; the K01-K03 design, D1.5, R6): each read only
+    KG K01, BACKLOG 123, 2026-12-20; the K01-K03 design, D1.5, R6), in a receipt file
+    and in a build record's copy of one (`artifacts.build_sources_problem`; K01 fix
+    round 1, K01-P1-1, 2026-12-20): each read only
     when present, a JSON string or null. One that is not (another type, empty text,
     a release or request that is not ``YYYY-MM-DD``, a basis that is not one of
     `kg_sources.RELEASE_BASES`, a basis that disagrees with its release), and the
@@ -457,7 +460,7 @@ def read_receipt(path: Path) -> Receipt:
             isinstance(k, str) and isinstance(v, int) and not isinstance(v, bool)
             for k, v in counts.items()):
         raise ValueError("counts is not a mapping of counts")
-    return Receipt(**_release_facts(data), role=role, sha256=sha256, size_bytes=size,
+    return Receipt(**read_release_facts(data), role=role, sha256=sha256, size_bytes=size,
                    filename=text("filename"), declared_version=text("declared_version", optional=True),
                    verification=verification, method=method,
                    locator=text("locator", optional=True), resolved=tuple(resolved),

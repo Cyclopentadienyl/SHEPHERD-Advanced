@@ -167,7 +167,8 @@ class TestTheDigestIsOfTheBytesParsed:
         annotations = parser.parse_phenotype_hpoa(path)
 
         assert parser.last_reads["phenotype_hpoa"] == AnnotationRead(
-            hashlib.sha256(HPOA.encode()).hexdigest(), len(HPOA.encode()), "2026-09-02")
+            hashlib.sha256(HPOA.encode()).hexdigest(), len(HPOA.encode()), "2026-09-02",
+            version_as_written="2026-09-02")
         assert {a["phenotype_id"] for a in annotations} == {"HP:0001250", "HP:0001263"}
         assert hashlib.sha256(path.read_bytes()).hexdigest() != \
             parser.last_reads["phenotype_hpoa"].sha256, "the file was not replaced"
@@ -344,6 +345,34 @@ class TestTheReleaseRule:
         body = HPOA.split("\n", 2)[2]
         path = _write(tmp_path / "phenotype.hpoa", "#version: 2026-09-02\n" + body + self.HPO_VERSION)
         assert HPOAnnotationParser().scan("phenotype_hpoa", path).hpo_version is None
+
+    @pytest.mark.parametrize("head,release", [
+        ("\ufeff#description: test\n#version: 2026-12-20\n"
+         "#hpo-version: http://purl.obolibrary.org/obo/hp/releases/2026-08-01/hp.json\n", ("2026-08-01", "declared")),
+        ("#description: test\n#version: 2026-09-01 (rc)\n", (None, "unreadable")),
+    ], ids=["behind-a-byte-order-mark", "a-version-the-parser-does-not-take"])
+    def test_a_declaration_the_parser_does_not_take_as_its_version_is_still_one(self, tmp_path, head, release):
+        """K01 fix round 1 (K01-P1-2, 2026-12-20; P2-4): a comment block behind a UTF-8 byte-order mark, and a
+        ``#version:`` whose value is not a plain date or label, declare all the same. ``release-of/1`` reads
+        the first's ``#hpo-version:`` and the second as ``unreadable``, never as declaring nothing. At f4e50efa
+        both read as declaring nothing (basis ``none``), so a release Get kept them as ``requested`` under the
+        release asked, while `release_now` read the second as ``unreadable``. The acquisition's check
+        (`verify_source`), the build's trio (`hpo_trio`) and the release read now (`release_now`) read one
+        file alike."""
+        from src.config.kg_sources import release_now
+        from src.data_sources.hpo_annotations import _head_lines
+        from src.kg.acquire import verify_source
+        from src.kg.workspace_build import hpo_trio
+
+        path = _write(tmp_path / "phenotype.hpoa", head + HPOA.split("\n", 2)[2])
+        verified = verify_source("phenotype_hpoa", path)
+        assert (verified.release, verified.release_basis) == release
+        parser = HPOAnnotationParser()
+        parser.parse_phenotype_hpoa(path)
+        part = hpo_trio("hp/releases/2026-09-01", parser.last_reads["phenotype_hpoa"])["phenotype_hpoa"]
+        assert (part["release"], part["basis"]) == release
+        now = release_now("phenotype_hpoa", head_lines=_head_lines(path.read_bytes()))
+        assert now == ((release[0], "read_now") if release[0] is not None else release)
 
     @pytest.mark.parametrize("role,declared,hpo_version,expected", [
         ("hpo", "hp/releases/2026-09-01", None, ("2026-09-01", "declared")),

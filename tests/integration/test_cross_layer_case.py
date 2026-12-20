@@ -458,6 +458,11 @@ class TestK01Column:
         assert {role: roles[role]["filename"] for role in ROLES} == k01["filename"]
         assert {role: roles[role]["sha256"] for role in ROLES} == case.digests["base"]
         assert {role: [r["method"] for r in roles[role]["receipts"]] for role in ROLES} == k01["receipt_methods"]
+        # §3.3: each receipt kept as its name and these facts, never its locator or job id (written out by
+        # hand; K01 fix round 1, K01-P1-4, 2026-12-20: a locator added to the writer's list failed no test).
+        assert {key for role in ROLES for r in roles[role]["receipts"] for key in r} == {
+            "name", "method", "acquired_at", "declared_version", "release", "release_basis",
+            "release_request", "product", "release_rule"}
         text = json.dumps(sources)
         assert str(case.top) not in text, "no absolute path: the workspaces list answers anyone"
 

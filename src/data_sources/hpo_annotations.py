@@ -46,7 +46,7 @@ import re
 from pathlib import Path
 from typing import Any, Dict, Iterator, List, NamedTuple, Optional, Set, Tuple
 
-from src.config.kg_sources import ANNOTATION_ROLES, hpo_version_line
+from src.config.kg_sources import ANNOTATION_ROLES, hpo_version_line, version_line
 from src.utils.fingerprint import FileRead, read_once
 
 logger = logging.getLogger(__name__)
@@ -105,12 +105,18 @@ class AnnotationRead(NamedTuple):
     genes_to_phenotype.txt never does), and phenotype.hpoa's ``#hpo-version:``
     as written (`hpo_version`, the HPO release it was made with, read by the
     one head reader; None where the file has no such line. KG K01, BACKLOG
-    123, 2026-12-20: `src.config.kg_sources.release_of` reads its release)."""
+    123, 2026-12-20: `src.config.kg_sources.release_of` reads its release).
+    `version_as_written` is phenotype.hpoa's ``#version:`` (else ``#date:``)
+    value as written (`src.config.kg_sources.version_line`), which the release
+    rule reads: a file that has one declares a version even where
+    `declared_version` is None (not a plain date or label). K01 fix round 1,
+    K01-P1-2, 2026-12-20."""
 
     sha256: str
     size_bytes: int
     declared_version: Optional[str]
     hpo_version: str | None = None
+    version_as_written: str | None = None
 
 
 class AnnotationScan(NamedTuple):
@@ -125,6 +131,8 @@ class AnnotationScan(NamedTuple):
     declared_version: Optional[str]
     #: phenotype.hpoa's ``#hpo-version:`` as written (`AnnotationRead.hpo_version`).
     hpo_version: str | None = None
+    #: phenotype.hpoa's ``#version:`` value as written (`AnnotationRead.version_as_written`).
+    version_as_written: str | None = None
 
 
 def _markup(data: bytes) -> Optional[str]:
@@ -355,6 +363,7 @@ class HPOAnnotationParser:
             sha256=read.sha256, size_bytes=len(read.data),
             declared_version=_declared_version(read.data) if role == PHENOTYPE_HPOA else None,
             hpo_version=hpo_version_line(_head_lines(read.data)) if role == PHENOTYPE_HPOA else None,
+            version_as_written=version_line(_head_lines(read.data)) if role == PHENOTYPE_HPOA else None,
         )
         return read
 
@@ -396,7 +405,8 @@ class HPOAnnotationParser:
                 with_hp_id += 1
         _refuse_no_row(path, role, rows, with_hp_id)
         last = self.last_reads[role]
-        return AnnotationScan(rows, with_hp_id, last.declared_version, last.hpo_version)
+        return AnnotationScan(rows, with_hp_id, last.declared_version, last.hpo_version,
+                              last.version_as_written)
 
     def parse_phenotype_hpoa(
         self, path: Path | str
