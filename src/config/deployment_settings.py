@@ -119,7 +119,7 @@ from typing import Any, Dict, Iterator, Mapping, NamedTuple, Optional, Tuple
 
 from src.config import kg_sources
 from src.config.plain_data import plain_data_problem
-from src.config.system_refusals import OPEN_FILES, OTHER_CAUSE, PERMISSION, cause_class
+from src.config.system_refusals import CLASSES, NEXT_STEP, READ, cause_class, words
 
 logger = logging.getLogger(__name__)
 
@@ -138,20 +138,13 @@ UNREADABLE_SUFFIX = ".unreadable-"
 
 #: **A read the system refused, by its class** (`system_refusals.cause_class`;
 #: BACKLOG 120): why the file cannot be read, in the problem's parentheses, never
-#: the exception's text.
-REFUSED_READ_WORDS: dict[str, str] = {
-    OPEN_FILES: "the server has too many open files",
-    PERMISSION: "permission to read it is denied",
-    OTHER_CAUSE: "the system could not read it",
-}
+#: the exception's text; the one table's words for a read (`system_refusals.words`,
+#: N3, BACKLOG 122).
+REFUSED_READ_WORDS: dict[str, str] = {refused: words(refused, READ) for refused in CLASSES}
 #: Each class's next step, which a reader says after its own words
 #: (`SavedFile.next_step`): for the administrator, never Settings, which cannot
-#: correct it.
-REFUSED_READ_NEXT_STEP: dict[str, str] = {
-    OPEN_FILES: "Ask the administrator to check the open-file limit, then try again.",
-    PERMISSION: "Ask the administrator to check the file's permissions, then try again.",
-    OTHER_CAUSE: "Ask the administrator to check the service log for the cause, then try again.",
-}
+#: correct it (`system_refusals.NEXT_STEP`).
+REFUSED_READ_NEXT_STEP: dict[str, str] = dict(NEXT_STEP)
 
 #: The data locations the file holds, one key each.
 KEY_WORKSPACES_ROOT = "workspaces_root"
