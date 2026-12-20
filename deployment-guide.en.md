@@ -4293,6 +4293,12 @@ server's desktop before unplugging it.", then "On the other server: Datasets ›
   Models' export; it had said the system's text ("✕ Not exported: Permission denied.") and logged
   nothing. A kept source file whose read is refused when the job checks it says that step alone too,
   no longer followed by "Get that source again in Datasets › Sources, then export again.".
+  *2026-12-20 (BACKLOG 122, N3 fix round 6):* so does the job's own check of the workspace when the
+  system refuses a read of its split_manifest.json or its dataset record ("✕ Not exported:
+  split_manifest.json in this workspace could not be read on this server (permission to read it is
+  denied). No package was written. Ask the administrator to check the file's permissions, then try
+  again."); it had said "this workspace does not pass its own checks" with "Rebuild the workspace,
+  then export again.", which mends no refused read.
 - **Models › Export with its workspace…** (the selected model): the model's run with its workspace,
   always, and two boxes:
   - **Include the runs it was trained from**, ticked by default. Unticked, those runs stay here and
@@ -4348,7 +4354,17 @@ server's desktop before unplugging it.", then "On the other server: Datasets ›
   had printed ("Not imported: <the system's text>."); so are a run it could not place, a results
   registry whose step the system refuses ("the results registry cannot be used: this job's folder in it
   could not be made (permission to create it is denied). Ask the administrator …" under the ▲ line's
-  Details) and the package's gene fixture when its read is refused.
+  Details) and the package's gene fixture when its read is refused. *2026-12-20 (BACKLOG 122, N3 fix
+  round 6):* a package whose dataset may be here already is not offered as a new dataset while the
+  server cannot tell: when the system refuses the listing of the workspaces folder, or the read of a
+  workspace's split_manifest.json, the form says so under the list ("Whether this package's dataset
+  is here already cannot be known: <the refused read, its class>. Ask the administrator …"), beside a
+  dimmed Import package "The package cannot be previewed now.", and an import is refused in the same
+  words. It had offered a new workspace ("A workspace named … holds another dataset here. Choose a new
+  name."), and an import under another name made a second copy of the dataset. An import into a
+  workspace here whose split_manifest.json or dataset record the system refuses to read says that read
+  by its class with the administrator's step, where it said "does not pass its own checks" with no
+  step.
 - **After an import**, Models › By family draws the whole lineage of the model: runs on this server
   lit and selectable, runs the package did not carry grey, "Not on this server", which no list,
   select or job offers. Every test result the import added reads **"Measured on another server ·

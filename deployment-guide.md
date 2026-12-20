@@ -4062,7 +4062,12 @@ the server's desktop before unplugging it.」，然後「On the other server: Da
   is denied). No package was written. Ask the administrator to check the file's permissions, then try
   again."），Models 的匯出也一樣；之前顯示系統的文字（「✕ Not exported: Permission denied.」），且什麼都沒有記錄。
   工作檢查時讀取被拒絕的保存來源檔案也只給這個下一步，不再接著顯示「Get that source again in Datasets ›
-  Sources, then export again.」。
+  Sources, then export again.」。*2026-12-20（BACKLOG 122，N3 修正第 6 輪）：* 工作自己檢查 workspace 時，
+  若系統拒絕讀取它的 split_manifest.json 或 dataset record，也一樣依原因說明並只給管理員的下一步（"✕ Not
+  exported: split_manifest.json in this workspace could not be read on this server (permission to read it is
+  denied). No package was written. Ask the administrator to check the file's permissions, then try
+  again."）；之前顯示「this workspace does not pass its own checks」並附上「Rebuild the workspace, then export
+  again.」，但重建無法解決被拒絕的讀取。
 - **Models › Export with its workspace…**（所選模型）：模型的 run 一律連同它的 workspace，以及兩個勾選框：
   - **Include the runs it was trained from**，預設勾選。取消勾選時，那些 run 留在這裡，只以 lineage 的形式隨行：
     「Left out: the other server cannot fine-tune, continue or branch from them.」；模型的 best weights 在其中
@@ -4107,6 +4112,14 @@ the server's desktop before unplugging it.」，然後「On the other server: Da
   文字（之前輸出「Not imported: <系統的文字>.」）；無法放入的 run、系統拒絕其步驟的結果 registry（▲ 那一行的
   「Details ›」之後是 "the results registry cannot be used: this job's folder in it could not be made
   (permission to create it is denied). Ask the administrator …"），以及讀取被拒絕的套件 gene fixture 也都一樣。
+  *2026-12-20（BACKLOG 122，N3 修正第 6 輪）：* 伺服器無法判斷套件的資料集是否已在這裡時，不再把它當成新的資料集
+  提供：系統拒絕列出 workspaces 資料夾，或拒絕讀取某個 workspace 的 split_manifest.json 時，表單在清單下方說明
+  （"Whether this package's dataset is here already cannot be known: <被拒絕的讀取與其原因>. Ask the
+  administrator …"），停用的 Import package 旁顯示「The package cannot be previewed now.」，匯入也以同樣的
+  文字被拒絕。之前會提供新的 workspace（「A workspace named … holds another dataset here. Choose a new
+  name.」），以另一個名稱匯入時就會產生同一個資料集的第二份副本。匯入到這裡的某個 workspace 時，若系統拒絕讀取
+  它的 split_manifest.json 或 dataset record，會依原因並附上管理員的下一步說明那次讀取；之前顯示「does not pass
+  its own checks」且沒有任何下一步。
 - **匯入之後**，Models › By family 會畫出模型完整的 lineage：在這台伺服器上的 run 亮起且可選；套件沒有帶來的 run
   顯示為灰色「Not on this server」，任何清單、選單或工作都不會提供它們。匯入加入的每個測試結果，在 Models ›
   Results 與 Compare、Test 頁面以及每筆紀錄的區塊中顯示 **「Measured on another server · package <name>」**，並在
