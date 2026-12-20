@@ -1844,9 +1844,12 @@ FIELD_HELP = {
     "dx_explanations": (
         "Explanations",
         "Ask for each candidate's evidence and written explanation.\n\n"
-        "Off, the ranking and Matching phenotypes stay the same. Evidence reads Not requested, no "
-        "explanation is written, and Paths lists paths without relations, kinds or a total. A "
-        "match recorded as not observed, or Excluded or 0.5%, is still marked ▲ in Evidence.",
+        "Off, the ranking and the phenotypes each row matches stay the same. Evidence reads Not "
+        "requested, no explanation is written, and Paths lists paths without relations, kinds or "
+        "a total.\n\n"
+        "A match recorded as not observed, or Excluded or 0.5%, is still marked ▲ in Evidence. "
+        "Evidence, Matching phenotypes and Paths then count such matches and say what the graph "
+        "cannot tell, without naming the phenotype.",
     ),
 }
 
@@ -4821,8 +4824,9 @@ PAGE_CSS = f"""
 {_TAB} #shep-dx-details {{ flex: 4 1 0 !important; }}
 /* The three panels' minimum widths (the layout rule's measure, `src/webui/shell.py`): the input
    column's own width at its narrowest; the candidates' table whole from 532 px at 16 px text (its
-   five columns' min-content, 495 px measured with the Phenotypes k/N column and the evidence
-   label wrapping, plus the region's padding and border); the details. In rem (DR-2). */
+   five columns' min-content, 489 px measured with the Phenotypes k/N column, the evidence label
+   wrapping and each header's ⓘ on its word's line, plus the region's padding and border); the
+   details. In rem (DR-2). */
 {_TAB} #shep-dx-input {{ --shep-panel-min: {INPUT_MIN}; }}
 {_TAB} #shep-dx-results {{ --shep-panel-min: {RESULTS_MIN}; }}
 {_TAB} #shep-dx-details {{ --shep-panel-min: {DETAILS_MIN}; }}
@@ -4957,6 +4961,11 @@ PAGE_CSS = f"""
 {_TAB} .shep-dx-why {{ color: var(--shep-text-2); }}
 {_TAB} .shep-dx-tbl-wrap {{ margin: 0; }}
 {_TAB} .shep-dx-tbl td, {_TAB} .shep-dx-tbl th {{ white-space: nowrap; }}
+/* The cells' sides on the spacing scale's 8 px (the research tables' 10 px apart), so the table's
+   narrowest form fits the results' minimum (`RESULTS_MIN`), which cannot grow and keep three
+   panels at 1280 x 720: 489 px, Rank, Disease at its floor and three headers each with its ⓘ on
+   its word's line. At 10 px Evidence's ⓘ (47e9a641) made it 505 px in the 496 px box (F8). */
+{_TAB} .shep-dx-tbl td, {_TAB} .shep-dx-tbl th {{ padding-left: 8px; padding-right: 8px; }}
 /* A disease name breaks anywhere it must (an unbroken token of a long name, 40 characters and
    more, widened the table past its panel at 1440 x 900, Phenotypes and Evidence out of view in
    its sideways scroll: PTR-LAYOUT); its words still break between words first. */

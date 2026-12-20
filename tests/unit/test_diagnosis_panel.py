@@ -5871,6 +5871,168 @@ def test_the_evidence_help_names_every_state_the_column_shows():
     assert h.budget_problems(text, h.TEXT_BUDGET) == ()
 
 
+def _long_named_result(tmp_path):
+    """Diagnosis' largest Top-K (20) over the acceptance walk's graph
+    (`registered_cohort.write_long_named_workspace`) for its terms (HP:0001250
+    and HP:0001263), as the API sends it: four of the demo's diseases, then
+    sixteen long-named ones (the walk's model ranks 16 long names in 20), the
+    rows' evidence built by the pipeline's own code
+    (`tests/unit/test_reasoning.stub_ranked_pipeline`, the ranking fixed)."""
+    from src.api.routes.diagnose import _candidate_body
+    from src.core.types import NodeType, PatientPhenotypes
+    from src.kg.graph import KnowledgeGraph
+    from tests.fixtures.registered_cohort import write_long_named_workspace
+    from tests.unit import test_reasoning as t
+
+    kg = KnowledgeGraph.read_json(write_long_named_workspace(tmp_path / "long") / "kg.json").kg
+    diseases = sorted(kg.iter_nodes(NodeType.DISEASE), key=lambda n: str(n.id))
+    long = [n.id for n in diseases if ", type " in n.name]
+    short = [n.id for n in diseases if ", type " not in n.name]
+    used = ["HP:0001250", "HP:0001263"]
+    run = t.stub_ranked_pipeline(kg, short[:4] + long[:16]).run(
+        PatientPhenotypes(patient_id="pt_walk", phenotypes=used), top_k=20,
+        include_explanations=True)
+    result = _sample_result()
+    result.update(phenotype_input={"received": 2, "unknown": [], "repeats_removed": 0,
+                                   "used": used}, _query_phenotypes=used, warnings=[],
+                  candidates=[_candidate_body(c, True, True) for c in run.candidates])
+    return result
+
+
+def _every_evidence_state(monkeypatch, result):
+    """`result`'s rows (rank, disease and score kept) each given the evidence of
+    one state the Evidence column draws, in turn: the five the pipeline
+    describes (`_described_result`), a direct annotation recorded at 0 and at
+    Excluded (`_recorded_result`), R08's four with explanations on (its unread
+    row "not checked" in Phenotypes) and its row with explanations off
+    (`_r08_result`), and a match recorded at 0 with explanations off."""
+    on, off = _r08_result(monkeypatch)
+    states = [*_described_result()["candidates"],
+              *_recorded_result(_RECORDED, targets=("D1", "D2"))["candidates"],
+              *on["candidates"], *off["candidates"],
+              *_recorded_result(_RECORDED, targets=("D1",), explanations=False)["candidates"]]
+    keep = ("rank", "disease_id", "disease_name", "score")
+    rows = [{**states[i % len(states)], **{k: c[k] for k in keep}}
+            for i, c in enumerate(result["candidates"])]
+    return {**result, "candidates": rows}
+
+
+#: Diagnosis' results table as drawn, by the acceptance walk's measure
+#: (`test_webui_shell._ACCEPTANCE_FACTS_JS`: the table's ``scrollWidth``
+#: against its box's ``clientWidth``), and what its narrowest form needs: the
+#: table at its min-content (a copy at ``width: min-content`` off screen), the
+#: page's sideways scroll, whether each header holds its ⓘ on its word's line,
+#: how many Evidence cells run past their own edge, and the words they draw
+#: (their text: a separator a line break hides, ``.shep-sep[data-shep-end]``,
+#: is no word missing).
+_TABLE_FIT_JS = r"""() => {
+  const table = document.querySelector('#shep-dx-results-body table');
+  const layout = document.documentElement.getAttribute('data-shep-layout');
+  if (!table) { return { layout, rows: 0 }; }
+  const box = table.parentElement;
+  const copy = table.cloneNode(true);
+  copy.setAttribute('style', 'position:absolute !important;visibility:hidden !important;'
+                    + 'width:min-content !important;');
+  box.appendChild(copy);
+  const least = copy.getBoundingClientRect().width;
+  copy.remove();
+  const oneLine = (th) => {
+    const i = th.querySelector('button.shep-i');
+    if (!i) { return true; }
+    const range = document.createRange();
+    range.selectNodeContents(th.firstChild);
+    const word = range.getBoundingClientRect(), mark = i.getBoundingClientRect();
+    const middle = mark.top + mark.height / 2;
+    return middle >= word.top && middle <= word.bottom;
+  };
+  const cells = [...table.querySelectorAll('td.shep-dx-evcell')];
+  return { layout, rows: table.querySelectorAll('tbody tr[data-key]').length,
+           table: [table.scrollWidth, box.clientWidth], least,
+           sideways: document.scrollingElement.scrollWidth - document.scrollingElement.clientWidth,
+           heads: [...table.querySelectorAll('thead th')].map((th) => [th.innerText, oneLine(th)]),
+           cut: cells.filter((td) => td.scrollWidth > td.clientWidth + 1).length,
+           words: [...new Set(cells.map((td) => td.textContent.replace(/\s+/g, ' ').trim()))] };
+}"""
+
+
+def test_twenty_long_named_results_fit_their_box_side_by_side_in_every_evidence_state(
+        monkeypatch, tmp_path):
+    """F8 (the R11 cross-layer step, 2026-12-20): with Diagnosis answered by
+    20 long-named results, side by side the results table was 505 px in a
+    496 px box at 1440 x 900, 1366 x 768 and 1280 x 720, where the results
+    panel is at its minimum (`RESULTS_MIN`), and it scrolled sideways in its
+    box: the acceptance walk's "table wider than its box", for an operator and
+    for a read-only viewer. 47e9a641 (BACKLOG 118, D2a) gave the Evidence
+    column its ⓘ on the header's one line, "Evidence ⓘ", 9.5 px past the
+    column's 6.5em floor its narrowest form had kept (495.3 px at 768e217f).
+    Served as the dashboard serves the tab, in a real browser (Node and
+    Playwright, skipped without), at the owner's window, those three sizes
+    and back: the table is no wider than its box, its narrowest form fits
+    the box too, the page never scrolls sideways, each header keeps its ⓘ on
+    its word's line and no Evidence cell runs past its edge; the same with
+    the rows in every state the Evidence column draws; back at 1850 x 960 as
+    the first time. The table measured 505 px in its 496 px box at 47e9a641,
+    945d0d0a and 10584f33, 496 px at 8cd704b1 and 768e217f."""
+    from src.utils.version_checker import NOTICE
+    from src.webui import app, shell
+    from src.webui.app import mount_options
+    from tests.fixtures.browser import node_with_playwright, walk_ui
+    from tests.fixtures.operator_access import operator_mode
+    from tests.fixtures.served_page import served
+
+    if node_with_playwright() is None:
+        pytest.skip("Node with Playwright is not installed")
+    operator_mode(monkeypatch)
+    monkeypatch.setattr(app, "probe_runtime", lambda: {"status": NOTICE, "issues": []})
+    monkeypatch.setattr(app, "format_runtime_line", lambda report=None: "Python 3.12 · torch 2.10.0")
+    monkeypatch.setattr(dp.card, "read_status_within", lambda *a, **k: (
+        {**_status_serving(_served_identity()),
+         "checkpoint_meta": {"epoch": 0, "completed_epochs": 1}}, None))
+    walk = _long_named_result(tmp_path)
+    answers = {"walk": walk, "states": _every_evidence_state(monkeypatch, walk)}
+    shown = {"answer": "walk"}
+    monkeypatch.setattr(dp, "_call_diagnose", lambda *a, **k: {
+        key: value for key, value in answers[shown["answer"]].items() if not key.startswith("_")})
+    with gr.Blocks(analytics_enabled=False, fill_width=True) as demo:
+        shell.build_shell(demo, {**{page: (lambda ctx: None)
+                                    for page in (*shell.RESEARCH_PAGES, shell.SETTINGS)},
+                                 shell.CLINICAL: dp.create_diagnosis_tab})
+        shell.plain_html(app._runtime_footer(), elem_id="runtime_footer")
+    asked = {"hpo": "HP:0001250\nHP:0001263", "top_k": 20, "rows": 20}
+    sizes = {"walk": ([1850, 960], [1440, 900], [1366, 768], [1280, 720], [1850, 960]),
+             "states": ([1280, 720], [1850, 960])}
+    walks = {}
+    with served(demo, **mount_options()) as base:
+        for answer, at in sizes.items():
+            shown["answer"] = answer
+            stops = [{"size": list(size), "page": "clinical", "check": False, "focus": False}
+                     for size in at]
+            stops[0]["diagnose"] = asked
+            (tmp_path / answer).mkdir()
+            walks[answer] = walk_ui(base[:-len("gradio_api")], tmp_path / answer, stops,
+                                    extra_js=_TABLE_FIT_JS)
+    for answer, seen in walks.items():
+        for stop in seen:
+            where, got = (answer, stop["size"]), stop["extra"]
+            assert got["layout"] == "side" and got["rows"] == 20, (where, got)
+            width, box = got["table"]
+            assert width <= box + 1 and got["least"] <= box + 0.5, (where, got)
+            assert got["sideways"] <= 0, (where, got)
+            assert [one for _words, one in got["heads"]] == [True] * 5, (where, got["heads"])
+            assert got["cut"] == 0, (where, got)
+    narrow = {stop["extra"]["table"][1] for stop in walks["walk"][1:4]}
+    # The three narrow sizes draw the results panel at its minimum: one box width, under the wide one's.
+    assert len(narrow) == 1 and narrow.pop() < walks["walk"][0]["extra"]["table"][1], walks["walk"]
+    assert walks["walk"][0]["extra"] == walks["walk"][-1]["extra"]
+    assert {"○ Direct annotation", "○ Via gene", "○ Extended relation"} <= set(
+        walks["walk"][0]["extra"]["words"])
+    assert {"○ Via hierarchy", "○ Nothing found within the checked scope",
+            "▲ Direct annotation · 1 not observed", "▲ Direct annotation · 1 Excluded or 0.5%",
+            "▲ Could not be fully checked", "▲ Search limited, nothing found yet",
+            "○ Not requested", "▲ Not requested · 1 not observed"} <= set(
+        walks["states"][0]["extra"]["words"])
+
+
 # What an old graph recorded for a direct annotation (BACKLOG 118, K00 items 2
 # and 12; Codex's R9 review, 2026-12-20): a weight of 0.0 (0/n, 0%) or the
 # 0.005 Excluded shares with 0.5% and 1/200 read "○ Direct annotation" in every
@@ -6056,12 +6218,21 @@ def test_explanations_off_paths_never_list_a_match_recorded_at_no_observed_frequ
         rows, [result] * 3 + [mixed, both], strict=True))
 
 
-#: The Explanations help (BACKLOG 118 follow-ups, 2026-12-20).
+#: The Explanations help (BACKLOG 118 follow-ups, 2026-12-20; H1 the same day).
 _EXPLANATIONS_HELP = (
     "Ask for each candidate's evidence and written explanation.\n\n"
-    "Off, the ranking and Matching phenotypes stay the same. Evidence reads Not requested, no "
-    "explanation is written, and Paths lists paths without relations, kinds or a total. A match "
-    "recorded as not observed, or Excluded or 0.5%, is still marked ▲ in Evidence.")
+    "Off, the ranking and the phenotypes each row matches stay the same. Evidence reads Not "
+    "requested, no explanation is written, and Paths lists paths without relations, kinds or a "
+    "total.\n\n"
+    "A match recorded as not observed, or Excluded or 0.5%, is still marked ▲ in Evidence. "
+    "Evidence, Matching phenotypes and Paths then count such matches and say what the graph "
+    "cannot tell, without naming the phenotype.")
+
+
+def _listed_terms(html):
+    """The terms Matching phenotypes lists (its ``shep-dx-list``), in order."""
+    return [re.sub(r"<[^>]+>", "", m) for m in re.findall(
+        r"<li><code>(.*?)</code>", re.search(r'<ul class="shep-dx-list">(.*?)</ul>', html).group(1))]
 
 
 def test_the_explanations_help_says_what_each_view_shows_with_explanations_off():
@@ -6072,29 +6243,72 @@ def test_the_explanations_help_says_what_each_view_shows_with_explanations_off()
     Its "recorded as not observed or Excluded" also named a value the graph
     cannot tell from 0.5% and 1/200. The help now says what each view shows,
     each claim checked here against the view itself, in the row's own words,
-    within the copy review's budget."""
+    within the copy review's budget.
+
+    H1 (probe 1 of the follow-ups, 2026-12-20): it then said "the ranking and
+    Matching phenotypes stay the same" and named Evidence alone for a match
+    recorded at 0.0 or 0.005. On those rows Matching phenotypes drops the
+    match's own "· not observed" for a count and its limit, and Paths says the
+    same; this test had read the API field, not the view, and Paths on the
+    plain row alone. Each sentence is checked against the views of the rows it
+    is about: the row at 0.0, the row at 0.005 and the plain row."""
     from src.webui.components import help as h
     from tests.fixtures.review import copy_review
 
     title, text = dp.FIELD_HELP["dx_explanations"]
-    assert (title, text) == ("Explanations", _EXPLANATIONS_HELP)
     on = _recorded_result(_RECORDED, targets=("D1", "D2", "D3"))
     off = _recorded_result(_RECORDED, targets=("D1", "D2", "D3"), explanations=False)
-    # "the ranking and Matching phenotypes stay the same"
-    assert [(c["rank"], c["score"], c["matching_phenotypes"]) for c in off["candidates"]] == [
-        (c["rank"], c["score"], c["matching_phenotypes"]) for c in on["candidates"]]
-    zero, excluded, positive = off["candidates"]
-    # "Evidence reads Not requested"
-    assert _visible(dp.evidence_html(positive, False)).startswith("○ Not requested ")
-    # "no explanation is written"
-    assert positive["explanation"] is None
-    assert _visible(dp.explanation_html(positive, off, False)) == (
-        "Explanations were off for this run (Options).")
-    # "Paths lists paths without relations, kinds or a total"
-    assert _visible(dp.paths_html(positive, off)) == (
-        f"HP:0000001 → MONDO:0000003 {dp.PATHS_UNEXPLAINED}")
-    assert "Listed without relations, kinds or a total" in dp.PATHS_UNEXPLAINED
-    # "A match recorded as not observed, or Excluded or 0.5%, is still marked ▲ in Evidence"
+    views = {"Evidence": lambda c, r: dp.evidence_html(c, r["_explanations"]),
+             "Explanation": lambda c, r: dp.explanation_html(c, r, r["_explanations"]),
+             "Matching phenotypes": dp.phenotypes_html, "Paths": dp.paths_html}
+
+    def seen(result):
+        return [{name: _visible(view(c, result)) for name, view in views.items()}
+                for c in result["candidates"]]
+
+    was, now = seen(on), seen(off)
+    # A view the help says stays the same reads the same on every row, on and off.
+    for name in views:
+        if re.search(rf"\b{name} stays? the same", text):
+            assert [v[name] for v in now] == [v[name] for v in was], (name, now, was)
+    assert (title, text) == ("Explanations", _EXPLANATIONS_HELP)
+    qualified = (("not observed", _ZERO_SAID), ("Excluded or 0.5%", _EXCLUDED_SAID), None)
+    rows = zip(on["candidates"], off["candidates"], was, now, qualified, strict=True)
+    for i, (c_on, c_off, view_on, view_off, recorded) in enumerate(rows, start=1):
+        # "the ranking and the phenotypes each row matches stay the same"
+        assert (c_off["rank"], c_off["score"]) == (c_on["rank"], c_on["score"])
+        assert [_listed_terms(dp.phenotypes_html(c, r)) for c, r in ((c_on, on), (c_off, off))] == [
+            ["HP:0000001"]] * 2
+        # "Evidence reads Not requested"
+        assert re.match(r"[○▲] Not requested\b", view_off["Evidence"]), view_off
+        # "no explanation is written"
+        assert c_off["explanation"] is None
+        assert view_off["Explanation"] == "Explanations were off for this run (Options)."
+        # "Paths lists paths without relations, kinds or a total"
+        assert view_off["Paths"].startswith(f"HP:0000001 → MONDO:000000{i} "), view_off
+        assert "Listed without relations, kinds or a total" in view_off["Paths"]
+        for told in ("Direct annotation", "phenotype of", "Found:"):
+            assert told in view_on["Paths"] and told not in view_off["Paths"], (told, view_off)
+        if recorded is None:
+            # The plain row: no count, no limit, no ▲ in any view.
+            assert not any(words in view_off[name] for name in views
+                           for words in dp._ev.RECORDED_WORDS.values()), view_off
+            assert view_off["Evidence"].startswith("○ Not requested")
+            assert view_off["Matching phenotypes"] == view_on["Matching phenotypes"]
+            assert view_off["Paths"] == f"HP:0000001 → MONDO:0000003 {dp.PATHS_UNEXPLAINED}"
+            continue
+        words, said = recorded
+        # "A match recorded as not observed, or Excluded or 0.5%, is still marked ▲ in Evidence"
+        assert view_off["Evidence"].startswith(f"▲ Not requested · 1 {words} "), view_off
+        # "Evidence, Matching phenotypes and Paths then count such matches and say what the
+        # graph cannot tell, without naming the phenotype"
+        for name in ("Evidence", "Matching phenotypes", "Paths"):
+            assert f"1 {words}: {said}." in view_off[name], (name, view_off)
+            assert f"· {words}" not in view_off[name], (name, view_off)
+        assert "HP:0000001" not in view_off["Evidence"]
+        for name in ("Matching phenotypes", "Paths"):
+            assert f"· {words}" in view_on[name], (name, view_on)
+            assert "which phenotype is not named" in view_off[name], (name, view_off)
     body = dp.results_body_html(off, 1)
     assert [_visible(c) for c in re.findall(r'<td class="shep-dx-evcell">(.*?)</td>', body)] == [
         "▲ Not requested · 1 not observed", "▲ Not requested · 1 Excluded or 0.5%",
