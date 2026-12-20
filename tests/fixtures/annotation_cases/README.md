@@ -43,11 +43,12 @@ Three control rows (Dravet HP:0001250 `HP:0040281` and HP:0001263 `HP:0040282`; 
 draws it), at all four versions.
 
 **Who reads it.** `tests/unit/test_data_pipeline.py` (`TestTheEvidenceKindsTodaysGraphCannotTellApart`: one pin per
-case at the parser and the build, and the strict xfail for one pair's row order, K03);
-`tests/unit/test_workspace_publish.py` (the pinned graph and relations: invariants K01–K03 keep, but for K03's rule
-for one pair's rows; the pinned dataset fingerprint: a pin that detects change, moved only in a recorded change,
-2026-12-20); `tests/unit/test_training_reads.py` (what every reader sees of its relations). The
-helpers are `tests/fixtures/relations_today.py`. A new case changes the pinned digests: add it with them, in one
+case at the parser and the build, and the strict xfail for one pair's row order, which stays one through K03);
+`tests/unit/test_workspace_publish.py` (the pinned graph and relations: invariants K01–K03 keep, K03 keeping the
+first-row rule, BACKLOG 125; the pinned dataset fingerprint: a pin that detects change, moved only in a recorded
+change, which no K01–K03 step makes on these files, BACKLOG 123, 124 and 125, 2026-12-20);
+`tests/unit/test_training_reads.py` (what every reader sees of its relations). The helpers are
+`tests/fixtures/relations_today.py`. A new case changes the pinned digests: add it with them, in one
 recorded change.
 
 ## The old-reader check (scripted)

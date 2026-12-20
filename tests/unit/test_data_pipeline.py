@@ -537,11 +537,12 @@ class TestTheEvidenceKindsTodaysGraphCannotTellApart:
         then ORPHA:1934 with Very frequent) give one annotation, the first row's (0.0), and one edge of weight
         0.0; the second row is dropped by the parse's first-seen dedup and counted nowhere (17 annotations from
         18 positive rows; the parse without that row counts exactly the same, and the dataset record carries the
-        parse's counters). So a count of that row fails this pin, and a counter of other rows (a K02 count by
-        reason) or of another file leaves it (the test after the gene pin). With the two rows swapped the edge is
-        0.9 and `kg.json` differs: today's graph depends on the source rows' order (Codex R9: 67 pairs of weight 0
-        with other non-NOT records). Desired: the pair's edge the same in either order of its two rows, the strict
-        xfail below (K03)."""
+        parse's counters). So a count of that row fails this pin, and a counter of other rows (a count by reason)
+        or of another file leaves it (the test after the gene pin). With the two rows swapped the edge is 0.9 and
+        `kg.json` differs: today's graph depends on the source rows' order (Codex R9: 67 pairs of weight 0 with
+        other non-NOT records). Desired (Codex R9): the pair's edge the same in either order of its two rows, the
+        strict xfail below, which stays one through K03: it keeps the first-row rule and gives the pair a verdict
+        that does not depend on row order, beside the graph (BACKLOG 125)."""
         world, swapped = cases_world["as written"], cases_world["duplicate swapped"]
         assert _pairs(world["annotations"], "HP:0002311", CDKL5) == [0.0]
         assert _weights(world["graph"], "HP:0002311", CDKL5) == [0.0]
@@ -553,16 +554,18 @@ class TestTheEvidenceKindsTodaysGraphCannotTellApart:
         assert swapped["kg_bytes"] != world["kg_bytes"]
 
     @pytest.mark.xfail(strict=True, reason=(
-        "K03: today the first source row of a pair wins (parse_phenotype_hpoa's first-seen dedup), so the pair's "
-        "edge depends on the order of its rows; Codex R9: duplicates and conflicts handled by their raw rows, the "
-        "same result in either order. If K03 replaces that rule in the default build, the annotation cases' pinned "
-        "kg.json (test_workspace_publish.py) may move, depending on the rule it picks (0.0 for the pair leaves it, "
-        "0.9 moves it, and the fingerprint with it): a new, recorded build rule, K03's design decides"))
+        "Today the first source row of a pair wins (parse_phenotype_hpoa's first-seen dedup), so the pair's edge "
+        "depends on the order of its rows; Codex R9: duplicates and conflicts handled by their raw rows, the same "
+        "result in either order. K03 keeps that rule in the default build and gives each pair a verdict that does "
+        "not depend on row order, beside the graph (BACKLOG 125: the positive graph, its weights and its first-row "
+        "rule stay byte for byte), so this stays an xfail through K03. A rule that gives the pair one edge in "
+        "either order is a new, recorded build rule, which may move the annotation cases' pinned kg.json "
+        "(test_workspace_publish.py): 0.0 for the pair leaves it, 0.9 moves it, and the fingerprint with it"))
     def test_swapping_two_source_rows_of_one_pair_gives_the_same_graph(self, cases_world):
-        """Desired (K03), and only this: the pair's two adjacent rows (CDKL5, HP:0002311) swapped give that pair
-        the same annotations and the same edge. With the two rows adjacent the edge keeps its place, so `kg.json`
-        is the same, byte for byte. Not asked: the same `kg.json` for any order of the rows (rows of different
-        pairs, the pin below)."""
+        """Desired (Codex R9), and only this: the pair's two adjacent rows (CDKL5, HP:0002311) swapped give that
+        pair the same annotations and the same edge. With the two rows adjacent the edge keeps its place, so
+        `kg.json` is the same, byte for byte. Not asked: the same `kg.json` for any order of the rows (rows of
+        different pairs, the pin below)."""
         world, swapped = cases_world["as written"], cases_world["duplicate swapped"]
         assert _pairs(swapped["annotations"], "HP:0002311", CDKL5) == _pairs(
             world["annotations"], "HP:0002311", CDKL5)
@@ -574,9 +577,10 @@ class TestTheEvidenceKindsTodaysGraphCannotTellApart:
         `gene_has_phenotype` edge is dropped by the builder, with no count in the parse or the dataset record
         (K00 §7 item 4). The graph cannot say a gene's rows were lost. The count is looked for in the record's
         `counters` (where K00 §6.2 puts counts by reason): they are exactly what the phenotype.hpoa parse counted
-        before the gene file was read, so a counter K03 adds to that parse leaves this pin, and a count of the
-        gene file's rows fails it. So does any other counter the build itself adds to the record (the coupling
-        left): the failure names it."""
+        before the gene file was read, so a counter added to that parse leaves this pin, and a count of the gene
+        file's rows fails it. So does any other counter the build itself adds to the record (the coupling left):
+        the failure names it. K02 counts the gene file's rows in `derived/mapping/`, not in the record (BACKLOG
+        124), so this pin stays as it is through K02."""
         world = cases_world["as written"]
         assert {"gene_id": "NOMAPGENE", "phenotype_id": "HP:0002360"} in world["gene_pheno"]
         assert not [link for link in world["gene_disease"] if link["gene_id"] == "NOMAPGENE"]
@@ -594,14 +598,17 @@ class TestTheEvidenceKindsTodaysGraphCannotTellApart:
             "duplicate pin, a phenotype.hpoa count", "duplicate pin, another phenotype.hpoa count",
             "duplicate pin, a gene-file count"])
     def test_each_counter_pin_fails_for_a_count_of_its_own_rows_only(self, cases_world, pin, count, holds):
-        """**The probes of `296595f2` (F3) and `d0f01b91` (G2)** (2026-12-20). The gene pin fails when the dataset
-        record gains a count of the gene file's rows (K02), and not when the phenotype.hpoa parse gains one, of
-        the duplicate rows it drops (K03) or of other rows (a K02 count by reason, 0 here: the cases have no
+        """**The probes of `296595f2` (F3), `d0f01b91` (G2) and `a6c2a138` (L-1)** (2026-12-20). The gene pin
+        fails when the dataset record gains a count of the gene file's rows, and not when the phenotype.hpoa parse
+        gains one, of the duplicate rows it drops or of other rows (a count by reason, 0 here: the cases have no
         ambiguous ID). The duplicate pin fails only for a count of the duplicate row: a counter of other
         phenotype.hpoa rows, which the parse without that row has too, and a count of the gene file's rows leave it.
-        The counters' names here are made up: K02 and K03 name them. At `296595f2` both pins compared the whole
-        counter set, so any count failed both; at `d0f01b91` the duplicate pin still compared the parse's whole
-        counter set, so a K02 count of other rows failed it while the duplicate row stayed uncounted."""
+        These counts are changes K00 and Codex R9 name (K00 §6.2 and §7 item 4; triage row 4), made up here with
+        made-up names: K02 and K03 add none to the record (BACKLOG 124 and 125). At `296595f2` both pins compared
+        the whole counter set, so any count failed both; at `d0f01b91` the duplicate pin still compared the
+        parse's whole counter set, so a count of other rows failed it while the duplicate row stayed uncounted; at
+        `a6c2a138` these words gave the counts to K02 and K03, which BACKLOG 124 and 125 keep out of the record
+        (L-1)."""
         world = cases_world["as written"]
         if count == "the duplicate row":
             world = {**world, "counts": {**world["counts"], "rows_skipped_duplicate_pair": 1},
@@ -634,7 +641,7 @@ class TestTheEvidenceKindsTodaysGraphCannotTellApart:
         same annotations, nodes and edges, each with its weight, but their edges in another order, so `kg.json`'s
         bytes differ. The build writes edges in the order their pairs are first read, so the same `kg.json` for any
         order of the rows would need a canonical edge order, which changes every graph's bytes (the invariants in
-        test_workspace_publish.py). The swap K03 is asked to make consistent is one pair's (the strict xfail)."""
+        test_workspace_publish.py). The swap Codex R9 asks to make consistent is one pair's (the strict xfail)."""
         world, swapped = cases_world["as written"], cases_world["different pairs swapped"]
 
         def canonical(graph):

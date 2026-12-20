@@ -601,9 +601,12 @@ def test_the_k00_store_still_builds_the_dataset_record_and_fingerprint_4f634d2_w
     (`fc3af7adba2b…`, its features digest taken as recorded). K00 and Codex R9 name changes that move both:
     phenotype.hpoa's declared version in its source entry (K09: K00 §7 item 3, "K09 decides"; triage row 3 keeps
     the older records' null), which K01 leaves null (BACKLOG 123), and counters by reason, the gene file's and the
-    phenotype.hpoa parse's (a count of the duplicate rows it drops) among them (K02 and K03; K00 §6.2 and §7 item
-    4; triage row 4). Whichever item makes such a change moves this pin only in a recorded change: the commit that
-    makes it updates the pin and says why (Codex R9: "重建位元組或指紋變動必須明示")."""
+    phenotype.hpoa parse's (a count of the duplicate rows it drops) among them (K00 §6.2 and §7 item 4; triage row
+    4). K02 and K03 add no counter: K02 changes no key of the record, and a counter's value only for an input with
+    an ambiguous ID, which neither fixture has; its accounts go to `derived/mapping/` and K03's evidence to
+    `derived/evidence/` (BACKLOG 124 and 125; the K01-K03 design, revision 3, §2.1). So on these fixtures no
+    K01-K03 step moves this pin. Whichever item makes such a change moves it only in a recorded change: the commit
+    that makes it updates the pin and says why (Codex R9: "重建位元組或指紋變動必須明示")."""
     import json
 
     workspace = default_builds["k00"]
@@ -615,15 +618,15 @@ def test_the_k00_store_still_builds_the_dataset_record_and_fingerprint_4f634d2_w
 
 
 def test_the_annotation_cases_build_the_pinned_graph(default_builds):
-    """**An invariant K01-K03 keep, with one exception for K03** (2026-12-20). The annotation cases, every kind of
-    evidence today's graph cannot tell apart (a NOT row, Excluded, 0/n, 0.5 % and 1/200, a low positive, missing,
-    unparsable and a true 100 %, a conflict, one pair from two rows, a gene with no mapped disease), give the
-    pinned `kg.json`, the node features by rule and only today's ten relation keys. K03 keeps their raw rows apart
-    from this graph. The exception: the pair from two source rows gets its weight from the parse's first-seen rule
-    (the strict xfail in test_data_pipeline.py). If K03 replaces that rule in the default build, `kg.json` may
-    move, depending on the rule it picks: a rule that gives the pair 0.0 (its first row's, as today) leaves it, one
-    that gives 0.9 moves it. Either way it is a new, recorded build rule. The dataset fingerprint is the next
-    test's."""
+    """**An invariant K01-K03 keep** (2026-12-20). The annotation cases, every kind of evidence today's graph cannot
+    tell apart (a NOT row, Excluded, 0/n, 0.5 % and 1/200, a low positive, missing, unparsable and a true 100 %, a
+    conflict, one pair from two rows, a gene with no mapped disease), give the pinned `kg.json`, the node features
+    by rule and only today's ten relation keys. K03 keeps their raw rows apart from this graph, and keeps the
+    parse's first-seen rule, by which the pair from two source rows gets its weight (BACKLOG 125: the positive
+    graph, its weights and its first-row rule stay byte for byte; the strict xfail in test_data_pipeline.py). A
+    rule that gives that pair one edge in either order would be a new, recorded build rule, which no K01-K03 step
+    makes: one that gives the pair 0.0 (its first row's, as today) leaves `kg.json`, one that gives 0.9 moves it.
+    The dataset fingerprint is the next test's."""
     from tests.fixtures.relations_today import TODAY_RELATIONS, tensor_relations
 
     workspace = default_builds["cases"]
@@ -634,9 +637,9 @@ def test_the_annotation_cases_build_the_pinned_graph(default_builds):
 
 def test_the_annotation_cases_build_the_pinned_dataset_fingerprint(default_builds):
     """**A pin that detects change, not an invariant** (2026-12-20). The annotation cases' dataset fingerprint
-    binds their dataset record, which the changes the K00 store's pin names move (above), and their
-    `kg.json`, which K03's rule for a pair from two rows may move (above). Each moves it only in a recorded
-    change that updates this pin and says why."""
+    binds their dataset record, which the changes the K00 store's pin names move (above), and their `kg.json`,
+    which a new rule for a pair from two rows may move (above). No K01-K03 step makes either change on these files
+    (above). Each moves it only in a recorded change that updates this pin and says why."""
     workspace = default_builds["cases"]
     assert _fingerprint_as_drawn_on(workspace, CASES_FEATURES_X86_64) == CASES_FINGERPRINT
 
@@ -677,19 +680,23 @@ VERSION_NO_FIXTURE_DECLARES = "2000-01-01"
 @pytest.mark.parametrize("change", ["phenotype.hpoa's declared version", "a count of the gene file's rows",
                                     "a count of the phenotype.hpoa rows its parse drops"])
 def test_a_change_to_the_dataset_record_keeps_the_invariants_and_is_detected(tmp_path, monkeypatch, change):
-    """**The probes of `296595f2` (F1), `d0f01b91` (G1, G3) and `4cb55cc1` (K-1)** (2026-12-20). A change to the
-    dataset record that K00 and Codex R9 name, made by the default build itself (patched in here; the product is
-    untouched): phenotype.hpoa's declared version in its source entry (K09; K00 §7 item 3, triage row 3), a
-    counter of the gene file's rows (K02) or of the phenotype.hpoa rows its parse drops, the duplicate rows among
-    them (K03; both K00 §7 item 4, triage row 4). The counters' names are made up: K02 and K03 name them. Both
-    fixtures built with it keep every invariant K01-K03 keep, and every pin that detects change catches it.
+    """**The probes of `296595f2` (F1), `d0f01b91` (G1, G3), `4cb55cc1` (K-1) and `a6c2a138` (L-1)** (2026-12-20).
+    A change to the dataset record that K00 and Codex R9 name, made by the default build itself (patched in here;
+    the product is untouched): phenotype.hpoa's declared version in its source entry (K09; K00 §7 item 3, triage
+    row 3), a counter of the gene file's rows or of the phenotype.hpoa rows its parse drops, the duplicate rows
+    among them (both K00 §7 item 4, triage row 4). The counters and their names are made up here: K02 and K03 add
+    no counter to the record (BACKLOG 124 and 125: K02's accounts go to `derived/mapping/`, K03's evidence to
+    `derived/evidence/`). Both fixtures built with it keep every invariant K01-K03 keep, and every pin that
+    detects change catches it.
 
     The version written is one neither fixture declares, so it is a change whether the build records none, as
     today and after K01 (BACKLOG 123), or a version a recorded change fills and the pins take up (K09). At
     `d0f01b91` it was written only where the build gave none, so once a build filled it the case no longer changed
     the record and stopped raising (G3); and the case of the parse's counter was missing, while the pins' words
-    left K03 out (G1). At `296595f2` the invariants held the record's bytes and the fingerprint, so such a change
-    failed them (F1). At `4cb55cc1` these words gave the version to K01, which K00 gives to K09 (K-1)."""
+    let only two items move them (G1). At `296595f2` the invariants held the record's bytes and the fingerprint,
+    so such a change failed them (F1). At `4cb55cc1` these words gave the version to K01, which K00 gives to K09
+    (K-1); at `a6c2a138` they gave the counters to K02 and K03, which BACKLOG 124 and 125 keep out of the record
+    (L-1)."""
     import src.kg.provenance as provenance
     import src.kg.workspace_build as workspace_build
     from src.data_sources.hpo_annotations import HPOAnnotationParser
@@ -748,6 +755,65 @@ def test_the_record_pin_and_case_give_the_declared_version_to_the_item_k00_names
         named = [set(re.findall(r"\bK\d\d\b", group)) - {"K00"}
                  for group in re.findall(r"version[^()]*\(([^()]*)\)", words)]
         assert any(named) and all(items <= {decides} for items in named), (named, words)
+
+
+def test_the_pins_and_cases_give_no_counter_or_pair_rule_to_an_item_whose_row_keeps_it_out():
+    """**The probe of `a6c2a138` (L-1)** (2026-12-20). The item of BACKLOG 124 never changes provenance's keys, and
+    the item of BACKLOG 125 keeps the positive graph's first-row rule byte for byte; their accounts and evidence go
+    to `derived/`. So on these fixtures no K01-K03 step moves a pin that detects change or the cases' `kg.json`,
+    and the words that say what would move them (the two pins and the record-change case here; the duplicate and
+    gene pins, their meta test, the strict xfail and its reason, and the different-pairs pin in
+    test_data_pipeline.py; the fixture README's "Who reads it") name either item only in a sentence that cites its
+    row. The record pin and the record-change case cite both rows, and the cases graph pin cites the row that keeps
+    the first-row rule. At `a6c2a138` these words gave counters in the record to both items and a move of the cases'
+    `kg.json` to the second, citing K00 §7 item 4 and triage row 4 instead, and the test above read only the
+    version."""
+    import ast
+    import re
+
+    backlog = (REPO / "docs" / "working" / "BACKLOG.md").read_text(encoding="utf-8")
+    never = {item: (row, words) for row, item, words in re.findall(
+        r"^\| \*\*(\d+)\*\* \| \*\*KG (K\d\d): [^\n]*?\*Never changes:\*([^*]*)", backlog, re.M)}
+    assert "provenance's keys" in never["K02"][1] and "first-row rule" in never["K03"][1], never
+    rows = {item: never[item][0] for item in ("K02", "K03")}
+
+    def texts(path):
+        found = {}
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+            if isinstance(node, ast.FunctionDef):
+                found[node.name] = ast.get_docstring(node) or ""
+                found.update({f"{node.name}.reason": word.value.value for mark in node.decorator_list
+                              for word in getattr(mark, "keywords", ())
+                              if word.arg == "reason" and isinstance(word.value, ast.Constant)})
+        return found
+
+    def cited(text):
+        return {row for ref in re.findall(r"BACKLOG (\d+(?:(?:,? and |, )\d+)*)", text)
+                for row in re.findall(r"\d+", ref)}
+
+    here, pipeline = texts(Path(__file__)), texts(Path(__file__).with_name("test_data_pipeline.py"))
+    record_pin, graph_pin, case = (test_the_k00_store_still_builds_the_dataset_record_and_fingerprint_4f634d2_wrote,
+                                   test_the_annotation_cases_build_the_pinned_graph,
+                                   test_a_change_to_the_dataset_record_keeps_the_invariants_and_is_detected)
+    words = {test.__name__: here[test.__name__] for test in (
+        record_pin, graph_pin, case, test_the_annotation_cases_build_the_pinned_dataset_fingerprint)}
+    words.update((name, pipeline[name]) for name in (
+        "test_one_pair_from_two_source_rows_keeps_the_first_rows_frequency_and_drops_the_other_uncounted",
+        "test_swapping_two_source_rows_of_one_pair_gives_the_same_graph",
+        "test_swapping_two_source_rows_of_one_pair_gives_the_same_graph.reason",
+        "test_a_gene_with_no_mapped_disease_loses_its_phenotype_rows_uncounted",
+        "test_each_counter_pin_fails_for_a_count_of_its_own_rows_only",
+        "test_rows_of_two_different_pairs_swapped_move_kg_json_bytes_but_no_edge"))
+    readme = (REPO / "tests" / "fixtures" / "annotation_cases" / "README.md").read_text(encoding="utf-8")
+    words["README"] = re.search(r"\*\*Who reads it\.\*\*.*?(?=\n\n)", readme, re.S).group(0)
+    for name, text in words.items():
+        words[name] = text = " ".join(text.split())
+        for sentence in re.split(r"(?<=\.)\s+", text):
+            alone = set(re.findall(r"\bK\d\d\b", re.sub(r"\bK\d\d\s*(?:-|–|to)\s*K\d\d\b", " ", sentence)))
+            assert {rows[item] for item in alone & rows.keys()} <= cited(sentence), (name, sentence)
+    assert set(rows.values()) <= cited(words[record_pin.__name__]) & cited(words[case.__name__]), words
+    assert rows["K03"] in cited(words[graph_pin.__name__]) and "first-row rule" in words[graph_pin.__name__]
+
 
 
 # ---------------------------------------------------------------------------
