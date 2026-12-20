@@ -88,7 +88,7 @@ from src.api.services.training_manager import (
     is_unexpected_output_line,
     training_manager,
 )
-from src.config import server_settings
+from src.config import server_settings, system_refusals
 from src.config.kg_sources import SOURCE_ROLES
 from src.webui.components import renderers as r
 from src.webui.components import sources_view as sv
@@ -247,24 +247,30 @@ def read_source_files() -> tuple[list[dict[str, Any]], Any, dict[str, str]]:
     to list or check (`Listing.unread`), or every role while the store cannot be listed (its
     problem). The form's choices, and the details' Sources joined by digest
     (`datasets_page.read_datasets`). A file's problem is not shown on this view (its words
-    are the Sources view's), so none is kept here. **Read again wherever the form is drawn
-    from a fresh read** (`fresh_files`): a file kept while Datasets stays open is offered at
-    once. *N3 fix round 2, N2 (2026-12-20):* the roles not known were dropped, so such a role
-    read "No … file is ready. Get one in Sources." and its kept files "Not kept here"."""
+    are the Sources view's), so none is kept here, but for **a file whose own read the
+    system refused** (`SourceItem.refused`: its receipt's read, its digest folder's
+    listing or check, its file's check): its words as the store says them, without a server
+    path, in its ``unread`` (None otherwise; N3 fix round 3, 2026-12-20: it read as a file
+    not ready, "No … file is ready. Get one in Sources.", and "○ Unknown"). **Read again
+    wherever the form is drawn from a fresh read** (`fresh_files`): a file kept while
+    Datasets stays open is offered at once. *N3 fix round 2, N2 (2026-12-20):* the roles not
+    known were dropped, so such a role read "No … file is ready. Get one in Sources." and
+    its kept files "Not kept here"."""
     from src.api.services.server_lists import list_sources
 
     setting = server_settings.sources_directory()
     if not setting.available:
         return [], setting_notice(setting), {}
     listing = list_sources()
+    # The folder as read here (`form_roots` reads the setting again).
+    roots = sorted([*path_roots(), (str(setting.value), "<sources>")],
+                   key=lambda pair: -len(pair[0]))
     files = []
     for item in listing.items:
         found = asdict(item)
         found["problem"] = bool(found.get("problem"))
+        found["unread"] = server_words(item.problem, roots) if item.refused else None
         files.append(found)
-    # The folder as read here (`form_roots` reads the setting again).
-    roots = sorted([*path_roots(), (str(setting.value), "<sources>")],
-                   key=lambda pair: -len(pair[0]))
     unread = {role: server_words(words, roots) for role, words in listing.unread}
     if listing.problem and not listing.items:
         unread = {role: server_words(listing.problem, roots) for role in SOURCE_ROLES}
@@ -302,6 +308,31 @@ def ready_files(data: Mapping[str, Any], role: str) -> List[Dict[str, Any]]:
         receipts = item.get("receipts") or ()
         return str(receipts[-1].get("acquired_at") or "") if receipts else ""
     return sorted(files, key=newest, reverse=True)
+
+
+def unread_words(data: Mapping[str, Any], role: str) -> str | None:
+    """**Why `role`'s files are not known now**, in the store's words without a server path,
+    or None: its folder the system refused (`read_source_files`' roles; N3 fix round 2,
+    N2), else the files of it whose own read the system refused (their ``unread``; N3 fix
+    round 3, 2026-12-20), each said once, and each class's next step once after them all
+    (`system_refusals.NEXT_STEP`). A role with a ready file is offered as ever: this is
+    said where none is."""
+    folder = (data.get("sources_unread") or {}).get(role)
+    if folder:
+        return str(folder)
+    files = [str(f["unread"]) for f in data.get("source_files") or []
+             if f.get("role") == role and f.get("unread")]
+    if not files:
+        return None
+    if len(files) == 1:
+        return files[0]
+    # Each "<stage> (<class>). <step>" (`server_words`' sentences): the steps once, after all.
+    steps = {f" {step}" for step in system_refusals.NEXT_STEP.values()}
+    said = [next((words[:-len(step)] for step in steps if words.endswith(step)), words)
+            for words in dict.fromkeys(files)]
+    after = [step.strip() for step in dict.fromkeys(
+        step for words in files for step in steps if words.endswith(step))]
+    return " ".join(said + after)
 
 
 def pick_choices(data: Mapping[str, Any], role: str) -> List[Tuple[str, str]]:
@@ -395,7 +426,8 @@ def pick_note_html(role: str, values: Mapping[str, Any], problems: Mapping[str, 
     file is ready. Get one in Sources.", where a Get of it is refused too."""
     name = r.SOURCE_ROLE_NAMES[role]
     ready = ready_files(data, role)
-    unread = (data.get("sources_unread") or {}).get(role)
+    # Its folder, or its files' own reads, the system refused (N2; fix round 3).
+    unread = unread_words(data, role)
     if not ready and unread:
         return r.marked_line("error", unread)
     if not ready:
@@ -428,8 +460,9 @@ def _need(key: str, values: Mapping[str, Any], data: Mapping[str, Any]) -> str:
         name = r.SOURCE_ROLE_NAMES[key]
         if ready_files(data, key):
             return r.need_words(f"choose a {name} file first")
-        # Its files not known (N3 fix round 2, N2): its note says why and who can act.
-        if (data.get("sources_unread") or {}).get(key):
+        # Its files not known (N3 fix round 2, N2; fix round 3, a file's own read): its
+        # note says why and who can act.
+        if unread_words(data, key):
             return r.need_words(f"the {name} files cannot be read now")
         return r.need_words(f"get a {name} file in Sources first")
     if key in LABELS:

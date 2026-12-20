@@ -679,7 +679,9 @@ def sources_group_html(data: Mapping[str, Any], row: Mapping[str, Any]) -> str:
     2026-12-20) reads "✕ Cannot be read" (`renderers.FOLDER_UNREAD`), and after the table
     that folder's stage, class and the administrator's step, as Datasets › Sources says
     them: whether it is kept is not known, so never "Not kept here" and no package import
-    offered for it."""
+    offered for it. **A kept file whose own read the system refused** (its ``unread``,
+    `build_form.read_source_files`; N3 fix round 3, 2026-12-20: it read "○ Unknown") reads
+    the same, with its own words after the table."""
     entries = ((row.get("facts") or {}).get("sources")) or []
     if not entries:
         return ""
@@ -695,9 +697,12 @@ def sources_group_html(data: Mapping[str, Any], row: Mapping[str, Any]) -> str:
     for entry in sorted(entries, key=lambda x: order.get(x.get("role"), len(order))):
         role, digest = entry.get("role"), entry.get("digest")
         receipts = (store.get((role, digest)) or {}).get("receipts") or ()
-        unread = store_read and (role, digest) not in store and bool(unread_roles.get(role))
-        if unread and unread_roles[role] not in why:
-            why.append(unread_roles[role])
+        # Its role's folder, or its own read, the system refused (N2; fix round 3).
+        said = (unread_roles.get(role) if (role, digest) not in store
+                else (store.get((role, digest)) or {}).get("unread"))
+        unread = store_read and bool(said)
+        if unread and said not in why:
+            why.append(said)
         kept = not store_read or (role, digest) in store or unread
         absent += not kept
         if receipts:

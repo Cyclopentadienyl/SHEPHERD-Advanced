@@ -61,7 +61,12 @@ listing reads it again. *Since its fix round 1 (2026-12-20):* a role's folder, o
 digest folder's check, the system refuses is an entry of that role too
 (`list_store`; it had emptied the whole listing), and a Get whose kept copy has
 such a read refused beside it is refused by the read's class with the
-administrator's step (`READ_REFUSED`), never as a receipt to remove.
+administrator's step (`READ_REFUSED`), never as a receipt to remove. *Since its
+fix round 3 (2026-12-20):* `resolve` never raises an `OSError` (a refused check
+of the digest's folder had raised the system's error out of an export's plan
+and a build's check), and its refusal of a read the system refused carries the
+read's class as its cause (`READ_REFUSED`), so its readers tell a file whose read
+was refused from one not kept.
 
 **A file from a package** (the package round, 2026-12-01;
 `docs/working/packages/SPEC.md` A.3, C.3) is acquired as any import-folder
@@ -609,6 +614,14 @@ def resolve_entry(root: Path, role: str, sha256: str) -> StoredSource:
     file was acquired (a package's record, `src.evaluation.package_transfer`).
     Nothing is hashed.
 
+    **Never an `OSError`** (N3 fix round 3, P3-3, 2026-12-20): a check of the
+    digest's folder the system refuses is said at its stage, by its class, with
+    the next step, as `list_store` says it (`_unlisted`), logged once; it had
+    raised the system's error out of every reader (an export's plan, a build's
+    check). **A read the system refused is told from a file not kept** (P3-1,
+    P3-2): its `SourceRefused.cause` is the read's class (`READ_REFUSED`), so a
+    reader says the refusal, never "not kept here"; any other refusal has none.
+
     Raises:
         SourceRefused: no such file, or it is not usable (why).
     """
@@ -617,11 +630,18 @@ def resolve_entry(root: Path, role: str, sha256: str) -> StoredSource:
     if not isinstance(sha256, str) or not _DIGEST.fullmatch(sha256):
         raise SourceRefused(f"{str(sha256)[:80]!r} is not a SHA-256 digest")
     directory = Path(root) / role / sha256
-    if not directory.is_dir():
+    try:
+        kept = directory.is_dir()
+    except OSError as exc:
+        entry = _unlisted(role, sha256, directory, exc, system_refusals.CHECK)
+        raise SourceRefused(str(entry.problem),
+                            cause=READ_REFUSED[system_refusals.cause_class(exc)]) from None
+    if not kept:
         raise SourceRefused(f"no {role} file with the digest {sha256[:12]} is kept in {root}")
     entry = _digest_entry(Path(root), role, directory)
     if entry.problem is not None:
-        raise SourceRefused(entry.problem)
+        raise SourceRefused(entry.problem, cause=READ_REFUSED[entry.refused]
+                            if entry.refused is not None else None)
     if not entry.buildable:
         raise SourceRefused(f"the {role} file {sha256[:12]} has no receipt saying it was "
                             "checked as buildable; Check it first")

@@ -465,19 +465,27 @@ def sources_words(preview: Any) -> str:
     already kept here: …", "All 4 already kept here", "○ Not added: no source files folder is
     set." (or "…cannot be used."), "None in this package". The bytes to add are said here,
     where they go, as the test results' are in the registry: To copy counts the workspaces'
-    disk alone (*2026-12-02, the integration's F5*)."""
+    disk alone (*2026-12-02, the integration's F5*). **A source kept here whose read the
+    system refused** (`ImportPreview.sources_causes`; N3 fix round 3, 2026-12-20: it read "to
+    add") is counted in neither, and said after them by its role in the store's words, the
+    source files folder as "<sources>" (`build_form.form_roots`), as a refusal."""
     states = [state for _role, state in preview.sources]
     if not states:
         return "None in this package"
     if preview.sources_cause:
         return r.status_mark("neutral", f"Not added: {preview.sources_cause}.")
     add, kept = states.count("to_add"), states.count("already_kept")
+    causes = dict(getattr(preview, "sources_causes", None) or {})
+    refused = "".join(r.marked_line("error", server_words(
+        f"{r.SOURCE_ROLE_NAMES.get(role, role)}: {words}", bf.form_roots()))
+        for role, words in causes.items())
     if not add:
-        return r.e(f"All {kept} already kept here")
+        said = f"{kept} already kept here" if causes else f"All {kept} already kept here"
+        return (r.e(said) if kept or not causes else "") + refused
     words = f"{add} to add" + (f", {kept} already kept here" if kept else "")
     if preview.sources_bytes:
         words += f": {size_words(preview.sources_bytes)} in the source files folder"
-    return r.bound_html(words)
+    return r.bound_html(words) + refused
 
 
 def copy_words(preview: Any) -> str:

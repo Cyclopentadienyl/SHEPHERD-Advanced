@@ -79,7 +79,7 @@ from src.api.services.training_manager import (
     start_from_one_reading,
     training_manager,
 )
-from src.config import server_settings
+from src.config import server_settings, system_refusals
 from src.config.deployment_settings import (
     KEY_REGISTRY,
     KEY_SOURCES_DIR,
@@ -457,7 +457,9 @@ class ExportPlan:
     `sources` the digests the dataset record names by role, `sources_bytes`
     their size when all are kept here, `sources_cause` why they cannot go
     (None: they can), whether or not the form sends them (`total_bytes` and
-    `need_bytes` take the form's choice); `default_name` (§B.4) and `taken`,
+    `need_bytes` take the form's choice), and `sources_unread` the roles among
+    them whose kept file's read the system refused, which that cause says in the
+    store's words (N3 fix round 3, 2026-12-20: a refusal, never "not kept here"); `default_name` (§B.4) and `taken`,
     the names in the transfer folder; `folder` its facts, `folder_cause` why
     it cannot be used now; `live_run` whether a run that goes is being
     trained now; `record_cause` why the chosen file cannot go (its record,
@@ -512,6 +514,7 @@ class ExportPlan:
     stage: Optional[str] = None
     results: Optional[Mapping[bool, CarriedResults]] = None
     results_cause: Optional[str] = None
+    sources_unread: tuple[str, ...] = ()
     #: Internal: what a start needs and a form does not show.
     _workspace_dir: Optional[Path] = field(default=None, repr=False, compare=False)
     _fingerprint: Optional[str] = field(default=None, repr=False, compare=False)
@@ -663,31 +666,49 @@ def _named_sources(ws: Path) -> Dict[str, str]:
 
 
 def _sources_part(named: Mapping[str, str], environ: Optional[Mapping[str, str]]
-                  ) -> Tuple[Optional[Path], Optional[int], Optional[str]]:
+                  ) -> Tuple[Optional[Path], Optional[int], Optional[str], tuple[str, ...]]:
     """The source files folder, the bytes of the files `named` when every one
     is kept there (`source_store.resolve_entry`: one regular file with a
-    receipt saying it was checked as buildable), and why they cannot go."""
+    receipt saying it was checked as buildable), why they cannot go, and the
+    roles whose kept file's read the system refused.
+
+    **A kept file whose read the system refused is no missing one** (N3 fix
+    round 3, P3-1, 2026-12-20; the store's refusal carries the read's class,
+    `source_store.READ_REFUSED`): its role is said in the store's words (its
+    stage, the class) after its name, each class's next step once after them
+    all (`system_refusals.said_together`). It had been "Not all 4 are kept
+    here: HPO.", which sends the operator to a Get the store refuses too."""
     from src.kg import source_store
 
     if not named:
-        return None, None, "It names no source files."
+        return None, None, "It names no source files.", ()
     setting = server_settings.sources_directory(environ)
     if not setting.available:
-        return None, None, setting.problem
+        return None, None, setting.problem, ()
     root = Path(setting.value)
     total, missing = 0, []
+    unread: dict[str, str] = {}
+    refused_causes = set(source_store.READ_REFUSED.values())
     for role in SOURCE_ROLES:
         if role not in named:
             continue
         try:
             entry = source_store.resolve_entry(root, role, named[role])
-        except source_store.SourceRefused:
-            missing.append(ROLE_NAMES[role])
+        except source_store.SourceRefused as exc:
+            if exc.cause in refused_causes:
+                unread[role] = str(exc)
+            else:
+                missing.append(ROLE_NAMES[role])
             continue
         total += int(entry.size_bytes or 0)
+    if unread:
+        absent = [f"Not all {len(named)} are kept here: {', '.join(missing)}"] if missing else []
+        return root, None, system_refusals.said_together(
+            absent + [f"{ROLE_NAMES[role]}: {words}" for role, words in unread.items()]
+        ), tuple(unread)
     if missing:
-        return root, None, f"Not all {len(named)} are kept here: {', '.join(missing)}."
-    return root, total, None
+        return root, None, f"Not all {len(named)} are kept here: {', '.join(missing)}.", ()
+    return root, total, None, ()
 
 
 def _run_dirs(ws: Path, runs: Tuple[Tuple[str, str], ...]) -> List[Path]:
@@ -1047,7 +1068,7 @@ def plan_export(form: ExportForm, environ: Optional[Mapping[str, str]] = None) -
             continue
 
     named = _named_sources(ws)
-    sources_dir, sources_bytes, sources_cause = _sources_part(named, environ)
+    sources_dir, sources_bytes, sources_cause, sources_unread = _sources_part(named, environ)
     transfer, facts, folder_cause = _transfer(environ)
     taken = _taken(transfer)
     today = datetime.now(timezone.utc).date()
@@ -1056,6 +1077,7 @@ def plan_export(form: ExportForm, environ: Optional[Mapping[str, str]] = None) -
         runs=runs, run_files=run_files, log_files=log_files, base_elsewhere=elsewhere,
         workspace_bytes=workspace_bytes, run_bytes=run_bytes, fixture=fixture,
         sources=dict(named), sources_bytes=sources_bytes, sources_cause=sources_cause,
+        sources_unread=sources_unread,
         default_name=default_package_name(form.workspace, task if form.model else None, taken,
                                           today),
         taken=taken, folder=facts, folder_cause=folder_cause, live_run=live,
@@ -1342,7 +1364,11 @@ class ImportPreview:
     the fixture here is not the package's); `fixture` ``added`` (it goes),
     ``already_here``, ``differs`` or ``none``; `sources` each as ``(role,
     state)``, ``to_add``, ``already_kept`` or ``not_added`` (why:
-    `sources_cause`); `need_bytes` the workspace and run bytes to copy,
+    `sources_cause`, one cause for all; or, for a source this store keeps
+    whose read the system refused, its words by role in `sources_causes`: the
+    import's acquisition is refused beside that copy, so it adds nothing; N3
+    fix round 3, 2026-12-20, where it read "to add"); `need_bytes` the
+    workspace and run bytes to copy,
     `free_bytes` the free space where the workspaces are (None: unknown);
     `sources_bytes` the bytes of the source files to add, which go to the
     source files folder, not where the workspaces are (*2026-12-02, the
@@ -1392,6 +1418,7 @@ class ImportPreview:
     best_weights_in: Optional[Tuple[str, str]] = None
     best_weights_file: Optional[str] = None
     sources_bytes: int = 0
+    sources_causes: Mapping[str, str] = field(default_factory=dict)
     results: Tuple[Tuple[str, str, str], ...] = ()
     results_versions: Tuple[Tuple[str, str], ...] = ()
     results_cause: Optional[str] = None
@@ -1662,6 +1689,8 @@ def preview_import(package: str, environ: Optional[Mapping[str, str]] = None) ->
 
     sources: List[Tuple[str, str]] = []
     sources_cause, sources_bytes = None, 0
+    sources_causes: dict[str, str] = {}
+    refused_causes = set(source_store.READ_REFUSED.values())
     sources_setting = server_settings.sources_directory(environ)
     sources_dir = Path(sources_setting.value) if sources_setting.available else None
     for source in sorted(manifest.sources, key=lambda entry: SOURCE_ROLES.index(entry.role)):
@@ -1672,7 +1701,12 @@ def preview_import(package: str, environ: Optional[Mapping[str, str]] = None) ->
             continue
         try:
             source_store.resolve(sources_dir, source.role, source.sha256)
-        except source_store.SourceRefused:
+        except source_store.SourceRefused as exc:
+            if exc.cause in refused_causes:
+                # Kept here, its read refused (N3 fix round 3): not added, in the store's words.
+                sources.append((source.role, "not_added"))
+                sources_causes[source.role] = str(exc)
+                continue
             sources.append((source.role, "to_add"))
             sources_bytes += sum(member.size for member in manifest.members
                                  if member.path == f"{SOURCES_TOP}/{source.filename}")
@@ -1692,7 +1726,7 @@ def preview_import(package: str, environ: Optional[Mapping[str, str]] = None) ->
         item=item, same_as=same_as, into=into, suggested=suggested,
         suggested_taken=suggested_taken, runs=tuple(runs), fixture=fixture,
         sources=tuple(sources), sources_cause=sources_cause, need_bytes=need, free_bytes=free,
-        nothing_to_add=nothing, sources_bytes=sources_bytes,
+        nothing_to_add=nothing, sources_bytes=sources_bytes, sources_causes=sources_causes,
         lineage_grey=_lineage_grey(manifest, environ),
         best_weights_in=best[:2] if best else None, best_weights_file=best[2] if best else None,
         **results,

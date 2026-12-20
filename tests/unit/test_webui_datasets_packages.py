@@ -333,6 +333,31 @@ def test_the_same_dataset_says_its_relation_and_never_its_fingerprint(world, mon
     assert out["drawn"]["into"] == "demo"
 
 
+def test_a_source_kept_here_whose_read_is_refused_is_said_never_counted_to_add(world):
+    """**N3 fix round 3** (BACKLOG 122; the probe of wt/n3's head a648cd25): a package's
+    source this store keeps, whose read the system refused, was "to add" in the preview; it
+    is "not_added" now with the store's words (`ImportPreview.sources_causes`). Source
+    files says the others as before, never "All … already kept here" while one is not read,
+    and that one by its role in the store's words, the root as "<sources>", as a refusal."""
+    from types import SimpleNamespace
+
+    folder = f"{world['sources']}/hpo/{'b' * 64}"
+    cause = (f"{folder} cannot be listed (the system could not list it); Ask the administrator "
+             "to check the service log for the cause, then try again.")
+    said = (f"✕ HPO: <sources>/hpo/{'b' * 64} cannot be listed (the system could not list "
+            "it). Ask the administrator to check the service log for the cause, then try again.")
+    preview = SimpleNamespace(
+        sources=(("mondo", "to_add"), ("hpo", "not_added"), ("phenotype_hpoa", "already_kept"),
+                 ("genes_to_phenotype", "to_add")),
+        sources_cause=None, sources_causes={"hpo": cause}, sources_bytes=9 * ps.MB)
+    drawn = dp.sources_words(preview)
+    assert _text(drawn) == f"2 to add, 1 already kept here: 9 MB in the source files folder {said}"
+    assert str(world["sources"]) not in drawn
+    kept = SimpleNamespace(sources=(("hpo", "not_added"), ("mondo", "already_kept")),
+                           sources_cause=None, sources_causes={"hpo": cause}, sources_bytes=0)
+    assert _text(dp.sources_words(kept)) == f"1 already kept here {said}"
+
+
 def test_a_taken_suggestion_is_said_at_once_with_the_field_empty(world, monkeypatch):
     """C.2: the package's workspace name taken here: the field empty and the service's words
     under it at once; Import package dimmed beside "Name the workspace first."."""

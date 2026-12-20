@@ -483,3 +483,139 @@ class TestTheServerListers:
         assert not items[("hpo", bad.sha256)].buildable
         assert "declared_version is not text" in items[("hpo", bad.sha256)].problem
         assert items[("mondo", "x\\xff")].problem
+
+
+# ---------------------------------------------------------------------------
+# N3 fix round 3 (BACKLOG 122): a kept file whose own read the system refuses
+# ---------------------------------------------------------------------------
+#: The stages of one kept file's read the system may refuse, by the call refused and its verb.
+N3_STAGES = {"receipt": "read", "listing": "list", "check": "check", "digest_check": "check"}
+N3_ERRNOS = ("EMFILE", "ENFILE", "EIO", "EACCES", "EPERM")
+
+
+def _n3_refused(monkeypatch, stage, code, marker, *, receipt, directory, kept):
+    """`stage`'s call refused with ``OSError(code, marker, path)`` while ``armed["on"]``: the
+    receipt's read (`Path.open`), the digest folder's listing (`Path.iterdir`), the file's
+    check (`Path.lstat`) or the digest folder's check (`Path.stat`, which `is_dir` makes)."""
+    armed = {"on": True}
+    real_open, real_iterdir, real_lstat, real_stat = Path.open, Path.iterdir, Path.lstat, Path.stat
+
+    def refused(path):
+        raise OSError(code, marker, str(path))
+
+    def opened(path, *args, **kwargs):
+        if armed["on"] and stage == "receipt" and path == receipt:
+            refused(path)
+        return real_open(path, *args, **kwargs)
+
+    def listed(path):
+        if armed["on"] and stage == "listing" and path == directory:
+            refused(path)
+        return real_iterdir(path)
+
+    def checked(path):
+        if armed["on"] and stage == "check" and path == kept:
+            refused(path)
+        return real_lstat(path)
+
+    def stated(path, *args, **kwargs):
+        if armed["on"] and stage == "digest_check" and path == directory:
+            refused(path)
+        return real_stat(path, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "open", opened)
+    monkeypatch.setattr(Path, "iterdir", listed)
+    monkeypatch.setattr(Path, "lstat", checked)
+    monkeypatch.setattr(Path, "stat", stated)
+    return armed
+
+
+class TestAKeptFileWhoseReadIsRefused:
+    """**N3 fix round 3, P3-1 to P3-3** (BACKLOG 122; the probe of wt/n3's head a648cd25,
+    2026-12-20): the store's readers took a kept file whose own read the system refused (its
+    receipt's read, its digest folder's listing, its file's check, its digest folder's check)
+    for one not kept, since nothing in what `resolve` raised or `list_sources` gave told the
+    two apart; and `resolve_entry` checked the digest folder with no catch, so a refused
+    check raised the system's error out of every reader (an export's plan, a build's check).
+    Now `resolve_entry` never raises an `OSError`: each refusal is said at its stage, in the
+    class's words, with the administrator's step, logged once, and carries the class as its
+    cause (`READ_REFUSED`); `list_sources`' items carry the class (`SourceItem.refused`)."""
+
+    @pytest.mark.parametrize("stage", sorted(N3_STAGES))
+    @pytest.mark.parametrize("errno_name", N3_ERRNOS)
+    def test_resolve_says_the_refused_read_by_its_stage_and_class_and_the_list_its_class(
+            self, root, monkeypatch, caplog, stage, errno_name):
+        import errno
+        import logging
+
+        from src.config import system_refusals
+        from tests.fixtures.refused_reads import CLASSES
+
+        data = (FIXTURE / "hp.obo").read_bytes()
+        stored = source_store.publish(root, "hpo", _staged(root / ".incoming" / "j", data),
+                                      _receipt(data, role="hpo"))
+        directory = stored.path.parent
+        [receipt] = directory.glob("receipt-*.json")
+        marker = f"N3_FIX3_STORE_{stage}_{errno_name}"
+        armed = _n3_refused(monkeypatch, stage, getattr(errno, errno_name), marker,
+                            receipt=receipt, directory=directory, kept=stored.path)
+        refused = CLASSES[errno_name]
+        words = system_refusals.words(refused, N3_STAGES[stage])
+        step = system_refusals.next_step(refused)
+        said = {"receipt": f"the receipt {receipt.name} cannot be read ({words}); {step}",
+                "listing": f"{directory} cannot be listed ({words}); {step}",
+                "check": f"{stored.path.name} cannot be checked ({words}); {step}",
+                "digest_check": f"{directory} cannot be checked ({words}); {step}"}[stage]
+        environ = {server_settings.ENV_SOURCES_DIR: str(root)}
+
+        def logged():
+            return [rec for rec in caplog.records
+                    if rec.exc_info and marker in str(rec.exc_info[1])]
+
+        with caplog.at_level(logging.WARNING):
+            with pytest.raises(SourceRefused) as caught:
+                source_store.resolve_entry(root, "hpo", stored.sha256)
+            assert (str(caught.value), caught.value.cause) == (
+                said, source_store.READ_REFUSED[refused])
+            assert len(logged()) == 1, "logged once, where it was caught"
+            with pytest.raises(server_lists.ServerListRefused) as build:
+                server_lists.resolve_source("hpo", stored.sha256, environ=environ)
+            assert str(build.value) == said
+            caplog.clear()
+            listing = server_lists.list_sources(environ=environ)
+            assert len(logged()) == 1
+        [item] = listing.items
+        assert (item.role, item.sha256, item.refused) == ("hpo", stored.sha256, refused)
+        assert item.problem == said and not item.buildable
+        shown = json.dumps(listing.as_dict("sources")) + str(caught.value) + str(build.value)
+        assert [text for text in (marker, "Errno", "OSError") if text in shown] == []
+
+        armed["on"] = False
+        assert source_store.resolve_entry(root, "hpo", stored.sha256).path == stored.path
+        [item] = server_lists.list_sources(environ=environ).items
+        assert item.refused is None and item.problem is None and item.buildable
+
+    def test_with_no_descriptor_free_resolve_says_the_open_file_words(self, root, caplog):
+        """Real exhaustion (`refused_reads.NoFreeDescriptors`): the digest folder's listing
+        is the first read that needs a descriptor; said by its class with the step, its
+        cause the class, never the system's text, and read once a descriptor is free."""
+        import logging
+
+        from src.config import system_refusals
+        from tests.fixtures.refused_reads import NoFreeDescriptors
+
+        data = (FIXTURE / "hp.obo").read_bytes()
+        stored = source_store.publish(root, "hpo", _staged(root / ".incoming" / "j", data),
+                                      _receipt(data, role="hpo"))
+        with caplog.at_level(logging.WARNING):
+            with NoFreeDescriptors():
+                try:
+                    source_store.resolve_entry(root, "hpo", stored.sha256)
+                except SourceRefused as exc:
+                    caught = exc
+        refused = system_refusals.OPEN_FILES
+        assert (str(caught), caught.cause) == (
+            f"{stored.path.parent} cannot be listed (the server has too many open files); "
+            f"{system_refusals.next_step(refused)}", source_store.READ_REFUSED[refused])
+        assert "Errno" not in str(caught) and "Too many open files" in caplog.text
+        assert source_store.resolve_entry(root, "hpo", stored.sha256).path == stored.path

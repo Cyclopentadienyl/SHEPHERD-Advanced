@@ -28,7 +28,8 @@ problem's parentheses for the operation refused (a read, a write, a lock's
 open, a folder made, a listing, a rename, a check, a link resolved): "the
 server has too many open files", "permission to <verb> it is denied" or "the
 system could not <verb> it"; `NEXT_STEP` gives the class's next step for the
-administrator, and `refused_words` both for an exception. The caller says the
+administrator, and `refused_words` both for an exception; `said_together` joins
+several refusals with each next step said once (N3 fix round 3). The caller says the
 stage that failed in its own subject ("The dataset's split_manifest.json
 cannot be read now (…)", "A package export could not be recorded (…)"), so a
 manifest read, a record write, a receipt read, a lock open and a module load
@@ -43,6 +44,7 @@ Module: src/config/system_refusals.py
 from __future__ import annotations
 
 import errno
+from collections.abc import Iterable
 
 #: The system's refusals that say the server has too many files open: the
 #: process's own (EMFILE) or the whole system's (ENFILE).
@@ -101,6 +103,21 @@ def refused_words(exc: OSError, verb: str = READ) -> tuple[str, str]:
     return words(refused, verb), next_step(refused)
 
 
+def said_together(parts: Iterable[str]) -> str:
+    """**Refusals said in one text** (N3 fix round 3, 2026-12-20): each part as its
+    caller says it ("<stage> (<class>); <step>", the source store's words), in order,
+    joined by "; ", and each class's next step (`NEXT_STEP`) once, after them all,
+    never once a part: an export's source files, several roles refused alike."""
+    steps = set(NEXT_STEP.values())
+    said: list[str] = []
+    after: list[str] = []
+    for part in parts:
+        pieces = str(part).split("; ")
+        said += ["; ".join(piece for piece in pieces if piece not in steps)]
+        after += [piece for piece in pieces if piece in steps and piece not in after]
+    return "; ".join([words for words in said if words] + after)
+
+
 __all__ = [
     "CHECK",
     "CLASSES",
@@ -120,5 +137,6 @@ __all__ = [
     "cause_class",
     "next_step",
     "refused_words",
+    "said_together",
     "words",
 ]

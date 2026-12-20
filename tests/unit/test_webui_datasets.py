@@ -2432,6 +2432,122 @@ def test_a_kept_file_whose_role_folder_the_system_refuses_is_said_so_never_absen
     assert not data.get("sources_unread") and logged == 0
 
 
+@pytest.mark.parametrize("stage", ["receipt", "listing", "check", "digest_check"])
+@pytest.mark.parametrize("errno_name", sorted(["EMFILE", "ENFILE", "EIO", "EACCES", "EPERM"]))
+def test_a_kept_file_whose_own_read_the_system_refuses_is_said_so_never_absent(
+        built, monkeypatch, caplog, stage, errno_name):
+    """**N3 fix round 3, P3-1 to P3-3** (BACKLOG 122; the probe of wt/n3's head a648cd25,
+    2026-12-20): N2's shape at a kept file's own reads (its receipt's read, its digest
+    folder's listing, its file's check, its digest folder's check). The store listed the
+    file with its refusal, and its readers took it for one not kept: the build form said "○
+    No HPO file is ready. Get one in Sources." and Build's line "Get a HPO file in Sources
+    first." (with the file chosen too, before the service's own words), the workspace's
+    Sources group "○ Unknown", and Export…'s source files box "○ Not all 4 are kept here:
+    HPO."; a refused check of its digest folder raised the system's error out of the build's
+    check and out of Export…'s plan. Now each says the read at its stage, in the class's
+    words, with the administrator's step, as Datasets › Sources says it (the root as
+    "<sources>"), the box drawn as a refusal (✕, not ticked); never the system's text or the
+    root; the log has the read once a drawing; the next drawing, the fault gone, offers the
+    file and its export."""
+    import errno
+    import logging
+    from html import unescape
+
+    from src.config.system_refusals import NEXT_STEP, words
+    from src.webui.components import datasets_packages as dpk
+    from src.webui.components import package_panel as pp
+    from tests.fixtures.refused_reads import CLASSES
+
+    d, sources = built["digests"], built["sources"]
+    directory = sources / "hpo" / d["hpo"]
+    [receipt] = directory.glob("receipt-*.json")
+    [kept] = [p for p in directory.iterdir() if not p.name.startswith("receipt-")]
+    marker = f"N3_FIX3_DATASETS_{stage}_{errno_name}"
+    code = getattr(errno, errno_name)
+    armed = {"on": True}
+    real_open, real_iterdir, real_lstat, real_stat = Path.open, Path.iterdir, Path.lstat, Path.stat
+
+    def refused(path):
+        raise OSError(code, marker, str(path))
+
+    def opened(path, *args, **kwargs):
+        if armed["on"] and stage == "receipt" and path == receipt:
+            refused(path)
+        return real_open(path, *args, **kwargs)
+
+    def listed(path):
+        if armed["on"] and stage == "listing" and path == directory:
+            refused(path)
+        return real_iterdir(path)
+
+    def checked(path):
+        if armed["on"] and stage == "check" and path == kept:
+            refused(path)
+        return real_lstat(path)
+
+    def stated(path, *args, **kwargs):
+        if armed["on"] and stage == "digest_check" and path == directory:
+            refused(path)
+        return real_stat(path, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "open", opened)
+    monkeypatch.setattr(Path, "iterdir", listed)
+    monkeypatch.setattr(Path, "lstat", checked)
+    monkeypatch.setattr(Path, "stat", stated)
+    verb = {"receipt": "read", "listing": "list", "check": "check", "digest_check": "check"}[stage]
+    step = NEXT_STEP[CLASSES[errno_name]]
+    stage_words = f"({words(CLASSES[errno_name], verb)}). {step}"
+    said = {"receipt": f"The receipt {receipt.name} cannot be read {stage_words}",
+            "listing": f"<sources>/hpo/{d['hpo']} cannot be listed {stage_words}",
+            "check": f"{kept.name} cannot be checked {stage_words}",
+            "digest_check": f"<sources>/hpo/{d['hpo']} cannot be checked {stage_words}"}[stage]
+    # After "HPO: " the store's words go on as written ("the receipt …").
+    named = "HPO: " + (said[0].lower() + said[1:] if stage == "receipt" else said)
+
+    def drawn():
+        caplog.clear()
+        with caplog.at_level(logging.WARNING):
+            data = dsp.read_datasets()
+        logged = [rec for rec in caplog.records if rec.exc_info and marker in str(rec.exc_info[1])]
+        values = {**bf.fresh_values(data), "name": "fresh", "mondo": d["mondo"],
+                  "num_train": 200, "num_val": 50}
+        # Build again's form: the kept file chosen, and touched.
+        chosen = {**values, "hpo": d["hpo"]}
+        problems = bf.problems_of(chosen, bf.form_roots())
+        row = dict(next(x for x in data["rows"] if x["name"] == "fixture-2026-11"))
+        row["imported"] = {"imported_at": "2026-12-19T00:00:00Z"}
+        read = dpk.read_export("fixture-2026-11", {"sources": True})
+        box = pp.sources_box(read["plan"], control=dpk.SOURCES_ID)
+        parts = {"hpo": bf.pick_note_html("hpo", values, {}, [], data),
+                 "chosen": bf.pick_note_html("hpo", chosen, problems, ["hpo"], data),
+                 "build": bf.build_state(values, bf.problems_of(values, bf.form_roots()), None,
+                                         data, OPERATOR_ACCESS)[1],
+                 "group": dsp.sources_group_html(data, row),
+                 "export": box.html}
+        shown = json.dumps({"files": data["source_files"], "problems": problems,
+                            "read": read["problem"]}) + "".join(parts.values())
+        assert [text for text in (marker, "Errno", "OSError", str(sources)) if text in shown] == []
+        return ({key: unescape(_text(html)) for key, html in parts.items()}, data, len(logged),
+                problems, box)
+
+    parts, data, logged, problems, box = drawn()
+    assert parts["hpo"] == f"✕ {said}"
+    assert parts["chosen"] == f"✕ {said}" and problems["hpo"] == named
+    assert parts["build"] == "○ The HPO files cannot be read now."
+    group = parts["group"]
+    assert f"HPO 2026-09-01 {d['hpo'][:12]} ✕ {r.FOLDER_UNREAD}" in group, group
+    assert r.NOT_KEPT_HERE not in group and dsp.SOURCES_NOT_KEPT_NEXT not in group, group
+    assert group.endswith(f"✕ {said}"), group
+    assert not box.interactive and parts["export"] == f"✕ {named}", parts["export"]
+    assert logged == 1
+    armed["on"] = False
+    parts, data, logged, problems, box = drawn()
+    assert parts["hpo"] == "" and parts["build"] == "" and "hpo" not in problems
+    assert f"HPO 2026-09-01 {d['hpo'][:12]} From the import folder" in parts["group"]
+    assert box.interactive and parts["export"].startswith("The 4 files it was built from")
+    assert logged == 0
+
+
 def test_the_build_view_is_wired_in_the_selection_group_and_polls_off_the_queue(monkeypatch):
     """The build's writers of the page run in the Datasets selection group; Build and Cancel
     build in the data acts' one group (a start and a cancel never overlap, Get's included);

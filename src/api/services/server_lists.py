@@ -1868,7 +1868,11 @@ class SourceItem:
     newest receipt; None: none declared, or no receipt), whether a build may
     use it (`buildable`), its receipts as plain data (oldest first; none: of
     unknown origin, for Check to adopt), and why it is not usable
-    (`problem`)."""
+    (`problem`). **A read the system refused** while it was read (its receipt's
+    read, its digest folder's listing or check, its file's check) leaves its class
+    in `refused` (`system_refusals.CLASSES`; `StoredSource.refused`), None when
+    none was, so a reader tells a file it cannot read now from one not kept (N3
+    fix round 3, 2026-12-20). The WebUI's readers only: no route sends this list."""
 
     role: str
     sha256: str
@@ -1878,6 +1882,7 @@ class SourceItem:
     buildable: bool
     receipts: Tuple[Dict[str, Any], ...]
     problem: Optional[str]
+    refused: str | None = None
 
 
 def _sources_directory(environ: Optional[Mapping[str, str]]) -> Path:
@@ -1914,7 +1919,7 @@ def list_sources(environ: Optional[Mapping[str, str]] = None) -> Listing:
                    filename=entry.filename, declared_version=entry.declared_version,
                    buildable=entry.buildable,
                    receipts=tuple(receipt.as_json() for receipt in entry.receipts),
-                   problem=entry.problem)
+                   problem=entry.problem, refused=entry.refused)
         for entry in stored if entry.sha256),
         unread=tuple((entry.role, str(entry.problem)) for entry in stored if not entry.sha256))
 

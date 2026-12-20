@@ -1838,7 +1838,7 @@ def source_row_html(role: Any, digest: Any, version_html: str, acquired: Optiona
     receipt (`acquired_words`), "○ Not kept here" for a file the store does not keep
     (`kept` False, `NOT_KEPT_HERE`: absent, not unknown), "✕ Cannot be read" while the
     system refuses to list its role's folder (`unread`, `FOLDER_UNREAD`; N3 fix round 2,
-    N2: whether it is kept is not known)."""
+    N2: whether it is kept is not known), or to read the kept file itself (N3 fix round 3)."""
     name = SOURCE_ROLE_NAMES.get(str(role), str(role))
     how = (status_mark("error", FOLDER_UNREAD) if unread
            else status_mark("neutral", NOT_KEPT_HERE) if not kept

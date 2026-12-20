@@ -348,6 +348,109 @@ def test_check_export_says_each_problem_in_the_words_the_start_refuses_with(
     assert calls == []
 
 
+#: N3 fix round 3 (BACKLOG 122): the stages of one kept source file's read the system may
+#: refuse (the receipt's read, the digest folder's listing, the file's check, the digest
+#: folder's check), by its verb, and the errnos each is refused with.
+N3_STAGES = {"receipt": "read", "listing": "list", "check": "check", "digest_check": "check"}
+N3_ERRNOS = ("EMFILE", "ENFILE", "EIO", "EACCES", "EPERM")
+
+
+def _n3_refused_hpo(monkeypatch, sources, sha256, stage, errno_name, marker):
+    """The kept HPO file `sha256` in the store `sources`, `stage`'s call on it refused with
+    ``OSError(errno, marker, path)`` while ``armed["on"]``; and the store's words for it
+    (`source_store`: the stage, the class and the administrator's step)."""
+    import errno
+
+    from src.config import system_refusals
+    from tests.fixtures.refused_reads import CLASSES
+
+    directory = sources / "hpo" / sha256
+    [receipt] = directory.glob("receipt-*.json")
+    [kept] = [p for p in directory.iterdir() if not p.name.startswith("receipt-")]
+    code = getattr(errno, errno_name)
+    armed = {"on": True}
+    real_open, real_iterdir, real_lstat, real_stat = Path.open, Path.iterdir, Path.lstat, Path.stat
+
+    def refused(path):
+        raise OSError(code, marker, str(path))
+
+    def opened(path, *args, **kwargs):
+        if armed["on"] and stage == "receipt" and path == receipt:
+            refused(path)
+        return real_open(path, *args, **kwargs)
+
+    def listed(path):
+        if armed["on"] and stage == "listing" and path == directory:
+            refused(path)
+        return real_iterdir(path)
+
+    def checked(path):
+        if armed["on"] and stage == "check" and path == kept:
+            refused(path)
+        return real_lstat(path)
+
+    def stated(path, *args, **kwargs):
+        if armed["on"] and stage == "digest_check" and path == directory:
+            refused(path)
+        return real_stat(path, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "open", opened)
+    monkeypatch.setattr(Path, "iterdir", listed)
+    monkeypatch.setattr(Path, "lstat", checked)
+    monkeypatch.setattr(Path, "stat", stated)
+    words = system_refusals.words(CLASSES[errno_name], N3_STAGES[stage])
+    step = system_refusals.next_step(CLASSES[errno_name])
+    said = {"receipt": f"the receipt {receipt.name} cannot be read ({words}); {step}",
+            "listing": f"{directory} cannot be listed ({words}); {step}",
+            "check": f"{kept.name} cannot be checked ({words}); {step}",
+            "digest_check": f"{directory} cannot be checked ({words}); {step}"}[stage]
+    return armed, said
+
+
+@pytest.mark.parametrize("stage", sorted(N3_STAGES))
+@pytest.mark.parametrize("errno_name", N3_ERRNOS)
+def test_a_kept_source_whose_read_the_system_refuses_is_said_so_never_not_kept(
+        at_a, drive, manager, monkeypatch, caplog, stage, errno_name):
+    """**N3 fix round 3, P3-1 and P3-3** (BACKLOG 122; the probe of wt/n3's head a648cd25,
+    2026-12-20): an export's plan (`_sources_part`) counted every refusal of the store's
+    `resolve_entry` as a file not kept, so a kept HPO file whose receipt's read, digest
+    folder's listing or file's check the system refused was "Not all 4 are kept here: HPO."
+    in Export…'s source files box, `check_export` and `start_export`, which sends the
+    operator to a Get the store refuses too; and a refused check of its digest folder raised
+    the system's error out of `plan_export`, so Export… could not be drawn for the workspace
+    even with the source files not chosen. Now the plan says that role in the store's words
+    (its stage, the class, the administrator's step), names it as not read
+    (`ExportPlan.sources_unread`), a form without the source files has no problem, one with
+    them is refused in the same words at its start, nothing of it shows the system's text,
+    the store's log has the read once a plan, and the next plan, the cause gone, sends them."""
+    import logging
+
+    from src.api.services import packages
+
+    world = at_a
+    marker = f"N3_FIX3_EXPORT_{stage}_{errno_name}"
+    armed, said = _n3_refused_hpo(monkeypatch, world.sources, world.digests["hpo"], stage,
+                                  errno_name, marker)
+    cause = f"{packages.ROLE_NAMES['hpo']}: {said}"
+    form, unticked = _form(world, name="ok"), _form(world, name="ok", sources=False)
+    with caplog.at_level(logging.WARNING):
+        plan = packages.plan_export(unticked)
+    logged = [rec for rec in caplog.records if rec.exc_info and marker in str(rec.exc_info[1])]
+    assert plan.sources_cause == cause and plan.sources_bytes is None
+    assert plan.sources_unread == ("hpo",)
+    assert len(logged) == 1, "the store logs the read once, where it is caught"
+    assert packages.check_export(unticked, plan) == {}
+    problems = {packages.SOURCES: cause}
+    assert packages.check_export(form) == problems
+    _refused_alike(packages.start_export, form, problems)
+    assert [text for text in (marker, "Errno", "OSError", "Not all") if text in cause] == []
+
+    armed["on"] = False
+    plan = packages.plan_export(form)
+    assert (plan.sources_cause, plan.sources_unread) == (None, ())
+    assert packages.check_export(form, plan) == {}
+
+
 def test_the_room_a_package_needs_is_its_bytes_and_its_margin(at_a, manager, monkeypatch):
     """D.3: free ≥ the package (with its sources when they go) and 64 MB on a
     drive, and `MIN_FREE_BYTES` on the server's own disk; the start refuses
@@ -936,6 +1039,42 @@ def test_each_source_is_to_add_already_kept_or_not_added_with_why(world, made, d
     assert gone.sources_cause == SOURCES_FOLDER_UNUSABLE
     form = packages.ImportForm(package.name, gone.item.manifest_sha256, WORKSPACE, None)
     assert packages.check_import(form, gone) == {}
+
+
+@pytest.mark.parametrize("stage", sorted(N3_STAGES))
+@pytest.mark.parametrize("errno_name", N3_ERRNOS)
+def test_a_source_kept_here_whose_read_the_system_refuses_is_never_to_add(
+        world, made, drive, b, manager, monkeypatch, stage, errno_name):
+    """**N3 fix round 3** (BACKLOG 122; the probe of wt/n3's head a648cd25): the import's
+    preview took a source this store keeps, whose read the system refused (the store's
+    `resolve` refusal, by its class: `SourceRefused.cause`), for one not kept: "to add", its
+    bytes counted, though the import's acquisition is refused beside that kept copy (N3 fix
+    round 1, F1), so it adds nothing. It is "not_added" now, with the store's words for it
+    (`ImportPreview.sources_causes`, as `results_causes` says a result not added), not
+    counted to add, never the system's text; the other sources keep their states; the next
+    preview, the cause gone, reads it as already kept here."""
+    from src.api.services import packages
+
+    root, sources = b
+    shutil.rmtree(sources)
+    shutil.copytree(world.sources, sources)
+    package = _on(drive, made["model"])
+    marker = f"N3_FIX3_IMPORT_{stage}_{errno_name}"
+    armed, said = _n3_refused_hpo(monkeypatch, sources, world.digests["hpo"], stage,
+                                  errno_name, marker)
+
+    preview = packages.preview_import(package.name)
+    assert dict(preview.sources)["hpo"] == "not_added"
+    assert dict(preview.sources) == {"mondo": "already_kept", "hpo": "not_added",
+                                     "phenotype_hpoa": "already_kept",
+                                     "genes_to_phenotype": "already_kept"}
+    assert (preview.sources_cause, dict(preview.sources_causes), preview.sources_bytes) == (
+        None, {"hpo": said}, 0)
+    assert [text for text in (marker, "Errno", "OSError") if text in said] == []
+    armed["on"] = False
+    again = packages.preview_import(package.name)
+    assert {state for _role, state in again.sources} == {"already_kept"}
+    assert dict(again.sources_causes) == {}
 
 
 def test_everything_here_already_is_said_and_refuses_the_start(world, made, drive, b,
