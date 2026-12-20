@@ -1844,8 +1844,9 @@ FIELD_HELP = {
     "dx_explanations": (
         "Explanations",
         "Ask for each candidate's evidence and written explanation.\n\n"
-        "Off, the ranking is the same, and Evidence, Explanation and Paths stay empty. A match "
-        "recorded as not observed or Excluded is still marked ▲ in Evidence.",
+        "Off, the ranking and Matching phenotypes stay the same. Evidence reads Not requested, no "
+        "explanation is written, and Paths lists paths without relations, kinds or a total. A "
+        "match recorded as not observed, or Excluded or 0.5%, is still marked ▲ in Evidence.",
     ),
 }
 

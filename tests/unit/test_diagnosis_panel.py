@@ -6056,6 +6056,56 @@ def test_explanations_off_paths_never_list_a_match_recorded_at_no_observed_frequ
         rows, [result] * 3 + [mixed, both], strict=True))
 
 
+#: The Explanations help (BACKLOG 118 follow-ups, 2026-12-20).
+_EXPLANATIONS_HELP = (
+    "Ask for each candidate's evidence and written explanation.\n\n"
+    "Off, the ranking and Matching phenotypes stay the same. Evidence reads Not requested, no "
+    "explanation is written, and Paths lists paths without relations, kinds or a total. A match "
+    "recorded as not observed, or Excluded or 0.5%, is still marked ▲ in Evidence.")
+
+
+def test_the_explanations_help_says_what_each_view_shows_with_explanations_off():
+    """N2 (probe-3 of BACKLOG 118): the Explanations help said "Evidence,
+    Explanation and Paths stay empty" with explanations off. Evidence reads
+    Not requested, and Paths lists the response's paths, saying what they
+    leave out (fix round 1) and what a listed match recorded (fix round 2).
+    Its "recorded as not observed or Excluded" also named a value the graph
+    cannot tell from 0.5% and 1/200. The help now says what each view shows,
+    each claim checked here against the view itself, in the row's own words,
+    within the copy review's budget."""
+    from src.webui.components import help as h
+    from tests.fixtures.review import copy_review
+
+    title, text = dp.FIELD_HELP["dx_explanations"]
+    assert (title, text) == ("Explanations", _EXPLANATIONS_HELP)
+    on = _recorded_result(_RECORDED, targets=("D1", "D2", "D3"))
+    off = _recorded_result(_RECORDED, targets=("D1", "D2", "D3"), explanations=False)
+    # "the ranking and Matching phenotypes stay the same"
+    assert [(c["rank"], c["score"], c["matching_phenotypes"]) for c in off["candidates"]] == [
+        (c["rank"], c["score"], c["matching_phenotypes"]) for c in on["candidates"]]
+    zero, excluded, positive = off["candidates"]
+    # "Evidence reads Not requested"
+    assert _visible(dp.evidence_html(positive, False)).startswith("○ Not requested ")
+    # "no explanation is written"
+    assert positive["explanation"] is None
+    assert _visible(dp.explanation_html(positive, off, False)) == (
+        "Explanations were off for this run (Options).")
+    # "Paths lists paths without relations, kinds or a total"
+    assert _visible(dp.paths_html(positive, off)) == (
+        f"HP:0000001 → MONDO:0000003 {dp.PATHS_UNEXPLAINED}")
+    assert "Listed without relations, kinds or a total" in dp.PATHS_UNEXPLAINED
+    # "A match recorded as not observed, or Excluded or 0.5%, is still marked ▲ in Evidence"
+    body = dp.results_body_html(off, 1)
+    assert [_visible(c) for c in re.findall(r'<td class="shep-dx-evcell">(.*?)</td>', body)] == [
+        "▲ Not requested · 1 not observed", "▲ Not requested · 1 Excluded or 0.5%",
+        "○ Not requested"]
+    for words in dp._ev.RECORDED_WORDS.values():
+        assert words in text
+    assert "stay empty" not in text and ";" not in text
+    copy_review("help-budget", "help text dx_explanations",
+                h.budget_problems(text, h.TEXT_BUDGET))
+
+
 # R08 (Codex's R8 review, CHECKS 2): a row whose direct annotations could not
 # be read, and the states it must be told apart from, in every view.
 def _r08_result(monkeypatch):
