@@ -1060,14 +1060,17 @@ def sources_box(plan: Any, *, control: str) -> Box:
     read the system refused** (`ExportPlan.sources_unread`; N3 fix round 3, 2026-12-20) is a
     refusal (✕), in the store's words without a server path (`workspaces.server_words`, the
     source files folder as "<sources>", as Datasets › Sources and the build form say them),
-    never an unticked absence: it had read "○ Not all 4 are kept here: HPO."."""
+    never an unticked absence: it had read "○ Not all 4 are kept here: HPO.". So is **a read
+    of the dataset record or the manifest the system refused** (`ExportPlan.sources_refused`;
+    N3 fix round 4, P4-1, 2026-12-20), in that read's words (R2's for the record): it had
+    read "○ It names no source files."."""
     cause = getattr(plan, "sources_cause", None)
     if cause is None:
         count = len(plan.sources)
         return Box(True, True, _wrap(_sub(
             f"The {_plural(count, 'file')} it was built from, as kept here: "
             f"{size_words(plan.sources_bytes or 0)}.")))
-    if getattr(plan, "sources_unread", ()):
+    if getattr(plan, "sources_unread", ()) or getattr(plan, "sources_refused", False):
         return Box(True, False, _wrap(r.marked_line("error", server_words(cause, bf.form_roots()))))
     notice = setting_notice(server_settings.sources_directory()) if plan.sources else None
     line = (r.phrase_line(notice, control=control) if notice

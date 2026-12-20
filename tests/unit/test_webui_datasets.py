@@ -2548,6 +2548,55 @@ def test_a_kept_file_whose_own_read_the_system_refuses_is_said_so_never_absent(
     assert logged == 0
 
 
+@pytest.mark.parametrize("read", ["record", "manifest"])
+@pytest.mark.parametrize("errno_name", sorted(["EMFILE", "ENFILE", "EIO", "EACCES", "EPERM"]))
+def test_export_s_source_files_box_says_a_refused_record_read_never_names_none(
+        built, monkeypatch, read, errno_name):
+    """**N3 fix round 4, P4-1** (BACKLOG 122; the probe of wt/n3's head 893de11f,
+    2026-12-20): Export…'s Include the source files box said "○ It names no source files.",
+    dimmed and unticked, for a workspace whose dataset record (R2) or manifest the system
+    refused to read, while the same form's workspace line said R2's words. Now the box is a
+    refusal (✕, not ticked) in the read's words without a server path, never that the
+    workspace names no source files; the next drawing, the fault gone, offers the 4 files."""
+    import errno
+    from html import unescape
+
+    from src.config.system_refusals import NEXT_STEP, words
+    from src.webui.components import datasets_packages as dpk
+    from src.webui.components import package_panel as pp
+    from tests.fixtures.refused_reads import CLASSES
+
+    ws = (built["root"] / "fixture-2026-11").resolve()
+    target = ws / ("kg.provenance.json" if read == "record" else "split_manifest.json")
+    marker = f"N3_FIX4_BOX_{read}_{errno_name}"
+    code = getattr(errno, errno_name)
+    armed = {"on": True}
+    real_open = Path.open
+
+    def opened(path, *args, **kwargs):
+        if armed["on"] and os.path.realpath(path) == str(target):
+            raise OSError(code, marker, str(path))
+        return real_open(path, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "open", opened)
+    said, step = words(CLASSES[errno_name], "read"), NEXT_STEP[CLASSES[errno_name]]
+    place = "<workspaces>/fixture-2026-11"
+    expected = (f"✕ {place}/kg.provenance.json could not be read ({said}), so whether it is "
+                f"the record {place}/split_manifest.json binds cannot be established "
+                f"(unverifiable). {step}" if read == "record"
+                else f"✕ {place}/split_manifest.json could not be read ({said}). {step}")
+    box = pp.sources_box(dpk.read_export("fixture-2026-11", {"sources": True})["plan"],
+                         control=dpk.SOURCES_ID)
+    text = unescape(_text(box.html))
+    assert text == expected, text
+    assert not box.interactive
+    assert [part for part in (marker, "Errno", "OSError", str(ws)) if part in box.html] == []
+    armed["on"] = False
+    box = pp.sources_box(dpk.read_export("fixture-2026-11", {"sources": True})["plan"],
+                         control=dpk.SOURCES_ID)
+    assert box.interactive and unescape(_text(box.html)).startswith("The 4 files it was built from")
+
+
 def test_the_build_view_is_wired_in_the_selection_group_and_polls_off_the_queue(monkeypatch):
     """The build's writers of the page run in the Datasets selection group; Build and Cancel
     build in the data acts' one group (a start and a cancel never overlap, Get's included);

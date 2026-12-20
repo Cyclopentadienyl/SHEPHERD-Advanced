@@ -451,6 +451,77 @@ def test_a_kept_source_whose_read_the_system_refuses_is_said_so_never_not_kept(
     assert packages.check_export(form, plan) == {}
 
 
+@pytest.mark.parametrize("read", ["record", "manifest"])
+@pytest.mark.parametrize("errno_name", N3_ERRNOS)
+def test_a_dataset_record_whose_read_the_system_refuses_never_names_no_source_files(
+        at_a, drive, manager, monkeypatch, caplog, read, errno_name):
+    """**N3 fix round 4, P4-1** (BACKLOG 122; the probe of wt/n3's head 893de11f,
+    2026-12-20): the plan read the source files the workspace's dataset record names
+    (`_named_sources`) and took any refused read for a record that names none, so a record
+    (R2) or a manifest whose read the system refused was "It names no source files." in
+    Export…'s source files box, `check_export` and `start_export`, while the same answer's
+    workspace line said R2's words. Now the plan says that read in its words (R2's for the
+    record; for the manifest, the file, the class and the administrator's step), marks it a
+    refusal (`ExportPlan.sources_refused`), a form without the source files has no sources
+    problem, one with them is refused in the same words at its start, nothing of it shows the
+    system's text, each refused read is logged once, and the next plan, the cause gone, sends
+    the 4 files."""
+    import errno
+    import logging
+
+    from src.api.services import packages
+    from src.config import system_refusals
+    from src.kg.provenance import PROVENANCE_FILENAME
+    from tests.fixtures.refused_reads import CLASSES
+
+    world = at_a
+    ws = (world.root / WORKSPACE).resolve()
+    record, manifest = ws / PROVENANCE_FILENAME, ws / "split_manifest.json"
+    target = record if read == "record" else manifest
+    marker = f"N3_FIX4_EXPORT_{read}_{errno_name}"
+    code = getattr(errno, errno_name)
+    armed, refused = {"on": True}, []
+    real_open = Path.open
+
+    def opened(path, *args, **kwargs):
+        if armed["on"] and os.path.realpath(path) == str(target):
+            refused.append(path)
+            raise OSError(code, marker, str(path))
+        return real_open(path, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "open", opened)
+    words = system_refusals.words(CLASSES[errno_name], system_refusals.READ)
+    step = system_refusals.next_step(CLASSES[errno_name])
+    cause = (f"{record} could not be read ({words}), so whether it is the record {manifest} "
+             f"binds cannot be established (unverifiable). {step}" if read == "record"
+             else f"{manifest} could not be read ({words}). {step}")
+    form, unticked = _form(world, name="ok"), _form(world, name="ok", sources=False)
+    with caplog.at_level(logging.WARNING):
+        plan = packages.plan_export(unticked)
+    assert plan.sources_cause == cause, plan.sources_cause
+    assert plan.sources_refused and plan.sources_bytes is None
+    logged = [rec for rec in caplog.records if rec.exc_info and marker in str(rec.exc_info[1])]
+    if read == "record":
+        # Each read of the record logged once, where R2's reader catches it (the workspace
+        # list's and the plan's).
+        assert refused and len(logged) == len(refused), "each refused read is logged once"
+    else:
+        # The plan's own read logged once; the workspace list's reads of the manifest are row
+        # 122's open item (a workspace's manifest read in the workspace list).
+        assert len(logged) == 1 and str(manifest) in logged[0].getMessage()
+    assert packages.SOURCES not in packages.check_export(unticked, plan)
+    assert packages.check_export(form)[packages.SOURCES] == cause
+    started = packages.start_export(form)
+    assert started["success"] is False and started["job_id"] is None
+    assert started["problems"][packages.SOURCES] == cause
+    assert [text for text in (marker, "Errno", "OSError", "names no source") if text in cause] == []
+
+    armed["on"] = False
+    plan = packages.plan_export(form)
+    assert (plan.sources_cause, plan.sources_refused, len(plan.sources)) == (None, False, 4)
+    assert packages.check_export(form, plan) == {}
+
+
 def test_the_room_a_package_needs_is_its_bytes_and_its_margin(at_a, manager, monkeypatch):
     """D.3: free ≥ the package (with its sources when they go) and 64 MB on a
     drive, and `MIN_FREE_BYTES` on the server's own disk; the start refuses

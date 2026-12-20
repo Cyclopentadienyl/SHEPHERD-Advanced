@@ -510,9 +510,13 @@ class DatasetRecordRefused(ArtifactRefused):
     `binding` is the binding state established: `mismatch`, `unrecorded` or
     `unverifiable`, or `verified` for a bound `files` record that leaves a
     required input unidentified. `origin` is the record's, when it was read.
+    `refused` is the class of a read of the record the system refused
+    (`system_refusals.CLASSES`), so a reader tells it from a record refused for
+    what it holds (N3 fix round 4, P4-1, 2026-12-20); None otherwise.
     """
 
-    def __init__(self, message: str, binding: str, origin: Optional[str] = None) -> None:
+    def __init__(self, message: str, binding: str, origin: Optional[str] = None, *,
+                 refused: str | None = None) -> None:
         from src.kg.provenance import BINDING_STATES
 
         if binding not in BINDING_STATES:
@@ -520,6 +524,7 @@ class DatasetRecordRefused(ArtifactRefused):
         super().__init__(message)
         self.binding = binding
         self.origin = origin
+        self.refused = refused
 
 
 def verify_dataset_record(manifest: ManifestRead, kg_digest: str) -> DatasetRecord:
@@ -596,7 +601,7 @@ def verify_dataset_record(manifest: ManifestRead, kg_digest: str) -> DatasetReco
         raise DatasetRecordRefused(
             f"{path} could not be read ({said}), so whether it is the record {manifest_path} "
             f"binds cannot be established (unverifiable). {step}",
-            "unverifiable",
+            "unverifiable", refused=system_refusals.cause_class(exc),
         ) from exc
     identity = read.identity
     if identity.sha256 != bound:

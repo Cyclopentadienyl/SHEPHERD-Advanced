@@ -76,6 +76,7 @@ from src.api.services import server_lists
 from src.api.services.server_lists import ServerListRefused
 from src.api.services.training_manager import (
     INPUTS_WORKSPACES_ROOT,
+    refusal_logged,
     start_from_one_reading,
     training_manager,
 )
@@ -459,7 +460,10 @@ class ExportPlan:
     (None: they can), whether or not the form sends them (`total_bytes` and
     `need_bytes` take the form's choice), and `sources_unread` the roles among
     them whose kept file's read the system refused, which that cause says in the
-    store's words (N3 fix round 3, 2026-12-20: a refusal, never "not kept here"); `default_name` (§B.4) and `taken`,
+    store's words (N3 fix round 3, 2026-12-20: a refusal, never "not kept here"), and
+    `sources_refused` whether that cause is a read the system refused: such a file's, or,
+    before any file, the dataset record's or the manifest's (N3 fix round 4, P4-1:
+    never "It names no source files."); `default_name` (§B.4) and `taken`,
     the names in the transfer folder; `folder` its facts, `folder_cause` why
     it cannot be used now; `live_run` whether a run that goes is being
     trained now; `record_cause` why the chosen file cannot go (its record,
@@ -515,6 +519,7 @@ class ExportPlan:
     results: Optional[Mapping[bool, CarriedResults]] = None
     results_cause: Optional[str] = None
     sources_unread: tuple[str, ...] = ()
+    sources_refused: bool = False
     #: Internal: what a start needs and a form does not show.
     _workspace_dir: Optional[Path] = field(default=None, repr=False, compare=False)
     _fingerprint: Optional[str] = field(default=None, repr=False, compare=False)
@@ -644,25 +649,46 @@ def _workspace_part(ws: Path, fingerprint: Optional[str]) -> Tuple[int, int, boo
     return total, len(paths), fixture
 
 
-def _named_sources(ws: Path) -> Dict[str, str]:
+def _named_sources(ws: Path) -> tuple[dict[str, str], str | None]:
     """The source digests the workspace's dataset record names by role (none
-    for a synthetic workspace or one whose record cannot be read): the one
-    record read through its reader, against the graph digest the manifest
-    binds; no graph file is hashed."""
-    from src.kg.artifacts import manifest_section, read_split_manifest, verify_dataset_record
+    for a synthetic workspace or one whose record is refused for what it holds):
+    the one record read through its reader, against the graph digest the manifest
+    binds; no graph file is hashed. And, when a read the system refused stops it,
+    that read in its words (None otherwise).
+
+    **A read the system refused is no record that names none** (N3 fix round 4,
+    P4-1, 2026-12-20): the dataset record's (R2, `DatasetRecordRefused.refused`) in
+    its reader's words, logged there; the manifest's at its stage, by its class
+    with the administrator's step (`system_refusals`), logged here once. Each had
+    been "It names no source files.", the same form's workspace line saying the
+    record's refusal."""
+    from src.kg.artifacts import (
+        MANIFEST_FILENAME,
+        DatasetRecordRefused,
+        manifest_section,
+        read_split_manifest,
+        verify_dataset_record,
+    )
 
     try:
         manifest = read_split_manifest(ws)
         artifacts = manifest_section(manifest.manifest, manifest.identity.path, "artifacts")
         record = verify_dataset_record(manifest, artifacts.get("kg"))
-    except (ValueError, OSError):
-        return {}
+    except DatasetRecordRefused as exc:
+        return {}, (str(exc) if exc.refused is not None else None)
+    except OSError as exc:
+        path = ws / MANIFEST_FILENAME
+        said, step = refusal_logged(exc, system_refusals.READ,
+                                    f"The workspace's manifest {path} could not be read")
+        return {}, f"{path} could not be read ({said}). {step}"
+    except ValueError:
+        return {}, None
     named = {}
     for entry in record.record.get("sources") or []:
         if isinstance(entry, Mapping) and entry.get("role") in SOURCE_ROLES \
                 and isinstance(entry.get("digest"), str):
             named[entry["role"]] = entry["digest"]
-    return named
+    return named, None
 
 
 def _sources_part(named: Mapping[str, str], environ: Optional[Mapping[str, str]]
@@ -1067,8 +1093,10 @@ def plan_export(form: ExportForm, environ: Optional[Mapping[str, str]] = None) -
         except (OSError, RuntimeError):
             continue
 
-    named = _named_sources(ws)
+    named, record_unread = _named_sources(ws)
     sources_dir, sources_bytes, sources_cause, sources_unread = _sources_part(named, environ)
+    if record_unread is not None:
+        sources_cause = record_unread
     transfer, facts, folder_cause = _transfer(environ)
     taken = _taken(transfer)
     today = datetime.now(timezone.utc).date()
@@ -1078,6 +1106,7 @@ def plan_export(form: ExportForm, environ: Optional[Mapping[str, str]] = None) -
         workspace_bytes=workspace_bytes, run_bytes=run_bytes, fixture=fixture,
         sources=dict(named), sources_bytes=sources_bytes, sources_cause=sources_cause,
         sources_unread=sources_unread,
+        sources_refused=bool(sources_unread) or record_unread is not None,
         default_name=default_package_name(form.workspace, task if form.model else None, taken,
                                           today),
         taken=taken, folder=facts, folder_cause=folder_cause, live_run=live,
