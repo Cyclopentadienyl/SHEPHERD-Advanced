@@ -298,7 +298,10 @@ _MATCHING_PHENOTYPES_DESCRIPTION = (
     "Filled whether or not explanations are requested. An annotation whose "
     "recorded frequency is 0 (0/n, 0%) or the 0.005 Excluded shares with 0.5% "
     "and 1/200 is a match too; the evidence package names it "
-    "(qualified_matches)."
+    "(qualified_matches). In a row whose evidence package says its direct "
+    "annotations could not be read (coverage.failed exact_unread) it is empty "
+    "and unknown, not 'none matched'; with explanations off, a result with "
+    "such a row is refused (EVIDENCE_UNREAD) rather than answered."
 )
 
 
@@ -348,13 +351,16 @@ class _ServedCandidate(_Candidate):
         "qualified_matches, the direct matches whose edge records no observed frequency "
         "(phenotype, weight, recorded: not_observed for 0, from 0/n or 0%; excluded_or_rare "
         "for 0.005, which Excluded, 0.5% and 1/200 share), each still counted and listed, "
-        "its exact path carrying the same recorded")
+        "its exact path carrying the same recorded. Where the row's direct annotations could "
+        "not be read, status is incomplete, coverage.failed exact_unread, complete_depth 0, "
+        "exact_matches null and nothing is listed")
     evidence_label: Optional[str] = Field(
         None, description="Describes the evidence, never a strength or a confidence in the "
         "diagnosis: 'Direct annotation x/y', 'Via gene, direct 0/y', 'Extended relation, "
         "shortest n steps', 'Search limited, nothing found yet', 'Nothing found within the "
-        "checked scope' or 'Could not be fully checked, direct x/y'; null when explanations "
-        "were not requested. Direct matches whose edge records no observed frequency are "
+        "checked scope', 'Could not be fully checked, direct x/y' (the two-step relations "
+        "could not be read) or 'Could not be fully checked, direct not read' (the direct "
+        "annotations could not be read); null when explanations were not requested. Direct matches whose edge records no observed frequency are "
         "named after a ' · ': 'Direct annotation 2/3 · 1 not observed', '… · 1 Excluded or "
         "0.5%'. A record of the earlier rule reads 'Strong path support', 'Weak "
         "path support' or 'Insufficient evidence': a grouping by the shortest path's length")

@@ -54,6 +54,7 @@ from src.core.evidence_words import (
     QUALIFIER_SEP,
     RECORDED_KINDS,
     RECORDED_WORDS,
+    UNREAD_SAID,
     recorded_line,
 )
 from src.reasoning.path_reasoning import ReasoningPath, path_kind
@@ -172,6 +173,8 @@ class ExplanationGenerator:
         found_by_kind: Mapping[str, Mapping[str, Any]] | None = None,
         every_path: Sequence[ReasoningPath] | None = None,
         recorded: Mapping[str, str] | None = None,
+        matching: Sequence[str] | None = None,
+        direct_unread: bool = False,
     ) -> str:
         """
         Generate a human-readable explanation for a diagnosis candidate.
@@ -196,6 +199,12 @@ class ExplanationGenerator:
                 (`evidence_words.NOT_OBSERVED`, `EXCLUDED_OR_RARE`): each is
                 listed with those words, and what the graph recorded and
                 cannot tell is said once under the list (K00 items 2 and 12)
+            matching: The direct matches as the one assembly found them
+                (`CandidateEvidence.matching`): listed as they are, the graph
+                not read again; without it, read (`find_matching_phenotypes`)
+            direct_unread: The direct annotations could not be read (R08):
+                the section says the row was not checked, never a match or
+                its absence
 
         Returns:
             Human-readable explanation string
@@ -215,10 +224,12 @@ class ExplanationGenerator:
             + (f"\nRanking: {score_label}\n" if score_label else "")
         )
 
-        # Matching phenotypes
-        matching = self._find_matching_phenotypes(
-            candidate.disease_id, phenotypes, kg
-        )
+        # Matching phenotypes: as the one assembly found them, never read again
+        # (R08: a read that failed there would fail here, out of the request).
+        if direct_unread:
+            sections += ["### Matching Phenotypes", f"- Not checked: {UNREAD_SAID}.", ""]
+        matching = [] if direct_unread else self._find_matching_phenotypes(
+            candidate.disease_id, phenotypes, kg, matching)
         recorded = recorded or {}
         if matching:
             sections.append("### Matching Phenotypes")
@@ -301,16 +312,20 @@ class ExplanationGenerator:
         disease_id: NodeID,
         phenotypes: PatientPhenotypes,
         kg: "KnowledgeGraph",
+        found: Sequence[str] | None = None,
     ) -> List[Tuple[str, str]]:
         """
         Find patient phenotypes that match the disease, as
-        `find_matching_phenotypes` defines a match, with their names.
+        `find_matching_phenotypes` defines a match, with their names: the
+        matches `found` by the one assembly when given, else read.
 
         Returns:
             List of (phenotype_id, phenotype_name)
         """
         matching = []
-        for hpo_id in find_matching_phenotypes(disease_id, phenotypes.phenotypes, kg):
+        if found is None:
+            found = find_matching_phenotypes(disease_id, phenotypes.phenotypes, kg)
+        for hpo_id in found:
             pheno_node = kg.get_node(NodeID(source=DataSource.HPO, local_id=hpo_id))
             pheno_name = pheno_node.name if pheno_node else hpo_id
             matching.append((hpo_id, pheno_name))

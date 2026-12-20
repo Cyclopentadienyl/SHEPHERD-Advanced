@@ -40,7 +40,8 @@ EVIDENCE_RULE = "evidence-description/v1"
 # The states, in the order they are decided (the package's `status`).
 #: Explanations were not asked for: no package, the matches still carried.
 NOT_REQUESTED = "not_requested"
-#: A committed check (the two-step relations) could not be read.
+#: A committed check (the two-step relations, or the direct annotations
+#: themselves: the package's `coverage.failed`) could not be read.
 INCOMPLETE = "incomplete"
 #: At least one phenotype used is annotated directly to the disease.
 DIRECT = "direct"
@@ -99,6 +100,13 @@ RECORDED_SAID = {
 #: Between a row's words and what qualifies them (plain text: the API's, the
 #: CSV's and the report's; the page draws its own separator).
 QUALIFIER_SEP = " · "
+
+#: A package's `coverage.failed` when the row's direct annotations could not be
+#: read (R08, Codex's R8 review, CHECKS 2): nothing of the row was checked, its
+#: `exact_matches` is None (unknown, never 0) and nothing is listed for it.
+EXACT_UNREAD = "exact_unread"
+#: What was not read, in the words every view says it with.
+UNREAD_SAID = "the graph's direct annotations of this disease could not be read"
 
 #: The labels of the earlier rule, a shortest-distance grouping.
 LEGACY_LABELS = ("Strong path support", "Weak path support", "Insufficient evidence")
@@ -184,16 +192,20 @@ def _qualified(words: str, recorded: Mapping[str, int] | None) -> str:
     return f"{words}{QUALIFIER_SEP}{said}" if said else words
 
 
-def evidence_label(status: str, *, matched: int, used: int, kinds: Sequence[str] = (),
+def evidence_label(status: str, *, matched: int | None, used: int, kinds: Sequence[str] = (),
                    shortest: int | None = None,
                    recorded: Mapping[str, int] | None = None) -> str:
     """A row's evidence in a few words, its counts with it: "Direct annotation
     2/3", "Via gene, direct 0/2", "Extended relation, shortest 3 steps".
     `recorded` (`recorded_counts`) qualifies the direct annotations counted:
-    "Direct annotation 2/3 · 1 not observed"."""
+    "Direct annotation 2/3 · 1 not observed". `matched` None is a row whose
+    direct annotations could not be read (R08): "Could not be fully checked,
+    direct not read", never a count."""
     if status == NOT_REQUESTED:
         return "Not requested"
     if status == INCOMPLETE:
+        if matched is None:
+            return "Could not be fully checked, direct not read"
         return _qualified(f"Could not be fully checked, direct {matched}/{used}", recorded)
     if status == DIRECT:
         return _qualified(f"Direct annotation {matched}/{used}", recorded)
@@ -213,6 +225,13 @@ def is_described(package: Any) -> bool:
     earlier one, or no package)."""
     return isinstance(package, Mapping) and package.get("evidence_rule") == EVIDENCE_RULE \
         and package.get("status") in EVIDENCE_STATUSES
+
+
+def direct_unread(package: Any) -> bool:
+    """Whether a described package's row could not be checked at all: its
+    direct annotations could not be read (`EXACT_UNREAD`)."""
+    return is_described(package) and (package.get("coverage") or {}).get(
+        "failed") == EXACT_UNREAD
 
 
 def short_label(package: Mapping[str, Any]) -> str:
@@ -249,17 +268,21 @@ def limit_words(coverage: Mapping[str, Any]) -> str:
 
 
 def checked_sentence(coverage: Mapping[str, Any]) -> str:
-    """What was checked completely."""
-    if (coverage.get("complete_depth") or 0) >= 2:
+    """What was checked completely ("" when nothing was: the direct
+    annotations could not be read, which the summary's lead says)."""
+    depth = coverage.get("complete_depth") or 0
+    if depth >= 2:
         return f"Checked completely: {CHECKED_SCOPE}."
-    return "Checked: direct annotations only; the two-step relations could not be read."
+    if depth == 1:
+        return "Checked: direct annotations only; the two-step relations could not be read."
+    return ""
 
 
 def longer_sentence(coverage: Mapping[str, Any]) -> str:
     """How far the longer search looked and whether it was cut short ("" when
     it looked no further than the complete checks)."""
     depth = coverage.get("search_depth") or 0
-    if depth <= 2:
+    if depth <= 2 or not coverage.get("complete_depth"):
         return ""
     limits = limit_words(coverage)
     if limits:

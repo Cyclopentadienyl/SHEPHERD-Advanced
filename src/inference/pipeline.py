@@ -91,6 +91,7 @@ from src.reasoning import (
     PathReasoningConfig,
     ReasoningPath,
     DirectPathFinder,
+    EXACT_UNREAD,
     CandidateEvidence,
     EvidenceFinder,
     ExplanationGenerator,
@@ -289,6 +290,16 @@ class ServingDeviceUnavailable(PipelineBuildError):
 #: `src.api.routes.pipeline`). Anything else a build raises, a plain `ValueError`
 #: included, is unexpected: its text goes to the service log, not to an answer.
 BUILD_REFUSALS: Tuple[type, ...] = (PipelineBuildError, ArtifactRefused, UnparseableFile)
+
+#: Why a disease result is refused with explanations off when a returned row's
+#: direct annotations could not be read (`ResultRefused` "EVIDENCE_UNREAD", R08):
+#: what is not known, why the row cannot say so, and what the reader can do. It
+#: names no exception, which the service log has.
+EVIDENCE_UNREAD_REFUSAL = (
+    "the direct annotations of a returned disease could not be read from the graph, so its "
+    "matching phenotypes are not known, and with explanations off its row cannot say so. The "
+    "cause is in the service log; with explanations on, that row is marked as not checked and "
+    "the others are shown.")
 
 
 def require_model_source(checkpoint_path: Optional[Union[str, Path]],
@@ -1357,6 +1368,15 @@ class DiagnosisPipeline:
         evidence: Dict[str, CandidateEvidence] = (
             self.evidence_finder.gather([c.disease_id for c in candidates],
                                         patient_input.phenotypes) if candidates else {})
+        # R08 (Codex's R8 review, CHECKS 2): a row whose direct annotations
+        # could not be read says so in its evidence package. With
+        # explanations off there is none, and its empty `matching_phenotypes`
+        # would read as none matched (0/N), so the result is refused, in
+        # words naming no exception (the read's failure is logged where it
+        # was caught, `EvidenceFinder.gather`).
+        if not include_explanations and any(
+                found.failed == EXACT_UNREAD for found in evidence.values()):
+            raise ResultRefused("EVIDENCE_UNREAD", EVIDENCE_UNREAD_REFUSAL)
         candidates = [
             replace(candidate,
                     matching_phenotypes=list(found.matching),
@@ -1625,6 +1645,8 @@ class DiagnosisPipeline:
                     found_by_kind=package.paths_by_kind,
                     every_path=found.paths,
                     recorded={term: kind for term, kind, _ in found.recorded},
+                    matching=found.matching,
+                    direct_unread=found.failed == EXACT_UNREAD,
                     score_label=label,
                 ),
                 "evidence_package": package.to_dict(),

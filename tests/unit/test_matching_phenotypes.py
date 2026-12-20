@@ -389,3 +389,55 @@ def test_the_api_names_a_direct_annotation_recorded_at_zero_or_as_excluded(
     exact = [p for p in rows[RETT]["evidence_package"]["paths"] if p["kind"] == "exact"]
     assert [p.get("recorded") for p in exact] == ["excluded_or_rare"]
     assert all(c["evidence_label"] is None for c in off["candidates"])
+
+
+# ------------------------------------------------------------------ R08
+def _dravet_unread(monkeypatch, pipeline):
+    """The served graph's read of Dravet's incoming `phenotype_of_disease`
+    edges failing (Codex's fault, on the trained child)."""
+    import errno
+
+    kg = pipeline.kg
+    real = kg.get_neighbors
+    dravet = NodeID(source=DataSource.MONDO, local_id=DRAVET.split(":", 1)[1])
+
+    def failing(node_id, edge_types=None, direction="both"):
+        if (direction == "in" and edge_types == [EdgeType.PHENOTYPE_OF_DISEASE]
+                and node_id == dravet):
+            raise OSError(errno.EIO, "/srv/secret/kg.json: R8_EXACT_MARKER")
+        return real(node_id, edge_types, direction)
+
+    monkeypatch.setattr(kg, "get_neighbors", failing)
+
+
+def test_the_api_answers_a_failed_direct_read_with_that_row_not_checked(
+        client, pipeline, monkeypatch, caplog):
+    """R08 (Codex's R8 review, CHECKS 2) through the API on the trained demo
+    child: Dravet's direct annotations cannot be read. With explanations on,
+    every row comes back in its rank with its unrounded score; Dravet's says
+    it was not checked (no matches, `exact_matches` null), the others keep
+    their matches. With explanations off, the result is refused with the
+    pipeline's reason (`EVIDENCE_UNREAD`), never an empty list read as 0/N.
+    No answer carries the exception's text; the log has it once a request."""
+    before = _post(client, phenotypes=[SEIZURE, DELAY])
+    _dravet_unread(monkeypatch, pipeline)
+    body = _post(client, phenotypes=[SEIZURE, DELAY])
+    assert [(c["rank"], c["disease_id"], c["score"]) for c in body["candidates"]] == [
+        (c["rank"], c["disease_id"], c["score"]) for c in before["candidates"]]
+    rows = {c["disease_id"]: c for c in body["candidates"]}
+    unread = rows.pop(DRAVET)
+    assert unread["evidence_label"] == "Could not be fully checked, direct not read"
+    assert unread["matching_phenotypes"] == []
+    assert unread["evidence_package"]["exact_matches"] is None
+    assert unread["evidence_package"]["coverage"]["failed"] == "exact_unread"
+    assert {d: c["matching_phenotypes"] for d, c in rows.items()} == {
+        d: m for d, m in _EXPECTED.items() if d != DRAVET}
+    refused = client.post("/api/v1/diagnose", json={"phenotypes": [SEIZURE, DELAY],
+                                                    "include_explanations": False})
+    assert refused.status_code == 500
+    assert refused.json()["error"].startswith("EVIDENCE_UNREAD: ")
+    for text in (str(body), refused.text):
+        assert "R8_EXACT_MARKER" not in text and "/srv/secret" not in text
+    logged = [r for r in caplog.records
+              if r.exc_info and "R8_EXACT_MARKER" in str(r.exc_info[1])]
+    assert len(logged) == 2  # once for each of the two requests, where it was caught

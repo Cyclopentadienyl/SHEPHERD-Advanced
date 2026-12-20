@@ -1871,3 +1871,28 @@ def test_the_diagnosis_csv_names_a_direct_annotation_recorded_at_zero_or_as_excl
     assert f"1 of them has {t._ZERO_SAID}." in rows[0]["evidence_summary"]
     assert f"1 of them has {t._EXCLUDED_SAID}." in rows[1]["evidence_summary"]
     assert "recorded" not in rows[2]["evidence_summary"]
+
+
+def test_the_diagnosis_csv_tells_the_r08_states_apart(monkeypatch):
+    """R08 (Codex's R8 review, CHECKS 2): the direct annotations unread, the
+    two-step relations unread, a search cut short, nothing found in the
+    checked scope and explanations off each have their own `evidence_label`;
+    the unread row's matches are empty (no value) beside words that say they
+    were not read, never "0" or "nothing found"."""
+    pytest.importorskip("gradio")
+    from src.webui.components import diagnosis_panel as dp
+    from tests.unit import test_diagnosis_panel as t
+
+    on, off = t._r08_result(monkeypatch)
+    rows = [*csv.DictReader(io.StringIO(dp._build_results_csv(on))),
+            *csv.DictReader(io.StringIO(dp._build_results_csv(off)))]
+    assert [r["evidence_label"] for r in rows] == [
+        "Could not be fully checked, direct not read", "Could not be fully checked, direct 1/1",
+        "Search limited, nothing found yet", "Nothing found within the checked scope",
+        "Not requested"]
+    unread = rows[0]
+    assert (unread["matching_phenotypes"], unread["num_direct_paths"], unread["evidence_mode"],
+            unread["min_path_length"]) == ("", "0", "insufficient", "")
+    assert unread["evidence_summary"].startswith(
+        "The graph's direct annotations of this disease could not be read, so this row was "
+        "not checked")

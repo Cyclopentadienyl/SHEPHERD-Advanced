@@ -438,10 +438,12 @@ class ResultRefused(RuntimeError):
 
     These are states of the served model and graph, not of the request: a model
     term that cannot be computed for a node, a row outside its table, a score
-    that is not finite. `code` names the class (`MODEL_TERM_UNAVAILABLE`,
-    `NON_FINITE_SCORE`); the message names the node or the value. A request the
-    validation refuses is not one of these: it is answered with no candidates
-    and its reasons in `warnings`, as before.
+    that is not finite, or (explanations off) a returned row whose direct
+    annotations could not be read. `code` names the class (`MODEL_TERM_UNAVAILABLE`,
+    `NON_FINITE_SCORE`, `EVIDENCE_UNREAD`); the message names the node or the
+    value, or what is not known. A request the validation refuses is not one
+    of these: it is answered with no candidates and its reasons in `warnings`,
+    as before.
     """
 
     def __init__(self, code: str, message: str) -> None:

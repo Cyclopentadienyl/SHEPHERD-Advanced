@@ -52,6 +52,12 @@
 # at the 0.005 Excluded shares with 0.5% and 1/200 stays a match, counted and
 # listed (no edge is dropped by its weight), and is named in `recorded`, so
 # every output says what was recorded beside it (`evidence_words`).
+#
+# **A read that fails is the row's, never the request's** (R08, 2026-12-20):
+# a failed read of the two-step relations leaves the row checked to depth 1;
+# a failed read of its direct annotations leaves it checked to depth 0, its
+# matches unknown and nothing listed (`EXACT_UNREAD`). Either is logged once,
+# here, and the other rows and the ranking are kept.
 # ==============================================================================
 """
 from __future__ import annotations
@@ -88,6 +94,9 @@ logger = logging.getLogger(__name__)
 CHECKED_DEPTH = 2
 #: `CandidateEvidence.failed`: the two-step relations could not be read.
 TWO_STEP_UNREAD = "two_step_unread"
+#: `CandidateEvidence.failed`: the direct annotations could not be read (R08),
+#: so nothing of the row was checked (`complete_depth` 0).
+EXACT_UNREAD = words.EXACT_UNREAD
 #: A limit of the longer search: it stopped on an error (logged, never shown).
 SEARCH_FAILED = "search_failed"
 
@@ -95,7 +104,7 @@ _POD = EdgeType.PHENOTYPE_OF_DISEASE
 _GHP = EdgeType.GENE_HAS_PHENOTYPE
 _GENE_TO_DISEASE = (EdgeType.GENE_ASSOCIATED_WITH_DISEASE, EdgeType.GENE_CAUSES_DISEASE)
 __all__ = ["EXACT", "VIA_GENE", "VIA_HIERARCHY", "EXTENDED", "PATH_KINDS", "CandidateEvidence",
-           "EvidenceFinder", "path_kind", "path_key", "path_record"]
+           "EXACT_UNREAD", "EvidenceFinder", "path_kind", "path_key", "path_record"]
 
 
 def path_key(path: ReasoningPath) -> tuple[tuple[str, ...], tuple[str, ...], tuple[str, ...]]:
@@ -120,8 +129,9 @@ class CandidateEvidence:
     `inputs` are the phenotypes used, each once, in the request's order;
     `matching` those annotated directly to the disease (the candidate's
     `matching_phenotypes`); `paths` every path found, in the stable order.
-    `complete_depth` is how deep every allowed relation was checked (2, or 1
-    when the two-step relations could not be read: `failed`); `search_depth`
+    `complete_depth` is how deep every allowed relation was checked (2; 1
+    when the two-step relations could not be read, 0 when the direct
+    annotations could not be read and nothing is known: `failed`); `search_depth`
     how long a path the bounded search looked for, and `limits` the budgets
     it reached. The search keeps one path per node and length, so the paths
     found are all of them only when the disease has none (`paths_complete`).
@@ -163,7 +173,7 @@ class CandidateEvidence:
         relations once they were read (`complete_depth`), longer paths only
         when none was found at all (`paths_complete`)."""
         if kind == EXACT:
-            return True
+            return self.complete_depth >= 1
         if kind in (VIA_GENE, VIA_HIERARCHY):
             return self.complete_depth >= CHECKED_DEPTH
         return self.paths_complete
@@ -245,8 +255,21 @@ class EvidenceFinder:
             key = str(target)
             if key in evidence:
                 continue
-            matching = tuple(find_matching_phenotypes(target, inputs, kg))
-            recorded = _recorded(kg, target, matching)
+            try:
+                matching = tuple(find_matching_phenotypes(target, inputs, kg))
+                recorded = _recorded(kg, target, matching)
+            except Exception:  # noqa: BLE001 - logged; the row says it was not checked
+                # R08 (Codex's R8 review, CHECKS 2): one row's read failing is
+                # that row's state, never the request's failure, and never an
+                # absence. Its matches are unknown, so nothing is listed for
+                # it: not the two-step relations (they read the same
+                # annotations), not a path of the longer search (it could be
+                # a direct one, which the row cannot count).
+                logger.exception("The direct annotations of %s could not be read", key)
+                evidence[key] = CandidateEvidence(
+                    target=target, inputs=inputs, matching=(), paths=(), complete_depth=0,
+                    search_depth=depth, limits=limits, failed=EXACT_UNREAD)
+                continue
             paths = [ReasoningPath(nodes=[NodeID(source=DataSource.HPO, local_id=t), target],
                                    edges=[_POD], directions=[FORWARD]) for t in matching]
             complete_depth, failed = CHECKED_DEPTH, None

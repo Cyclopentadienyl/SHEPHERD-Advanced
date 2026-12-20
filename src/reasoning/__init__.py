@@ -53,6 +53,7 @@ from src.reasoning.explanation_generator import (
     find_matching_phenotypes,
 )
 from src.reasoning.candidate_evidence import (
+    EXACT_UNREAD,
     CandidateEvidence,
     EvidenceFinder,
     path_kind,
@@ -79,6 +80,7 @@ __all__ = [
     "find_matching_phenotypes",
     # The returned rows' evidence, found once (BACKLOG 118)
     "CandidateEvidence",
+    "EXACT_UNREAD",
     "EvidenceFinder",
     "path_kind",
     # Evidence panel (Step C)

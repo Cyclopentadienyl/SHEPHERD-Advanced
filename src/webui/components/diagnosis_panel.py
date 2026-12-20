@@ -505,7 +505,11 @@ def _status_words(code: int) -> str:
 
 #: The codes the pipeline refuses a result with (`src.core.types.ResultRefused`)
 #: rather than write a number it does not have.
-_RESULT_REFUSAL_CODES = ("MODEL_TERM_UNAVAILABLE", "NON_FINITE_SCORE")
+_RESULT_REFUSAL_CODES = ("MODEL_TERM_UNAVAILABLE", "NON_FINITE_SCORE", "EVIDENCE_UNREAD")
+#: What a refusal leaves on the page, by its code: a refused ranking ranked
+#: nothing; a result refused for a row it could not check (R08, explanations
+#: off) was ranked, and no row of it is shown.
+_RESULT_REFUSAL_LEFT = {"EVIDENCE_UNREAD": "No row is shown."}
 
 
 def _describe_refused_result(response: Any) -> Optional[str]:
@@ -518,8 +522,9 @@ def _describe_refused_result(response: Any) -> Optional[str]:
     detail = body.get("error") if isinstance(body, dict) else None
     if not isinstance(detail, str) or detail.split(":", 1)[0] not in _RESULT_REFUSAL_CODES:
         return None
+    left = _RESULT_REFUSAL_LEFT.get(detail.split(":", 1)[0], "Nothing was ranked.")
     return (f"The service refused to produce a result, rather than show a number it does "
-            f"not have — {detail}. Nothing was ranked.")
+            f"not have — {detail.rstrip('.')}. {left}")
 
 
 #: Shown when a 422 arrives without a reason this panel can read.
@@ -685,6 +690,7 @@ def _format_results_table(candidates: List[Dict], kind: Optional[str] = None,
     for c in candidates:
         match = phenotype_match(result, c) if isinstance(result, Mapping) else None
         cells = [str(c.get("rank")), f"**{c.get('disease_name')}**", _num(_score(c, kind)),
+                 "not checked" if _ev.direct_unread(c.get("evidence_package")) else
                  f"{match[0]} / {match[1]}" if match else "not reported"]
         cells.append(_evidence_md(c))
         rows.append("| " + " | ".join(cells) + " |")
@@ -762,7 +768,9 @@ def _evidence_facts(pkg: Mapping[str, Any]) -> list[tuple[str, str]]:
     def count(kind: str) -> str:
         return _ev.paths_count(*counts[kind])
 
+    unread = _ev.direct_unread(pkg)
     facts = [("Direct annotation",
+              f"not read, of {pkg.get('inputs_used', 0)} phenotypes used" if unread else
               f"{pkg.get('exact_matches', 0)} of {pkg.get('inputs_used', 0)} phenotypes used")]
     # What a direct match recorded at no observed frequency stands for, and
     # what the graph cannot tell (K00 items 2 and 12), right under the count.
@@ -787,11 +795,13 @@ def _evidence_facts(pkg: Mapping[str, Any]) -> list[tuple[str, str]]:
         facts.append(("Paths", _ev.paths_count(found, bool(pkg.get("paths_found_complete")))
                       + " found" + (f", {more} more not shown" if more > 0 else "")))
     coverage = pkg.get("coverage") or {}
+    checked = coverage.get("complete_depth") or 0
     facts.append(("Checked", "direct annotations and two-step relations, completely"
-                  if (coverage.get("complete_depth") or 0) >= 2 else
-                  "direct annotations only: the two-step relations could not be read"))
+                  if checked >= 2 else
+                  "direct annotations only: the two-step relations could not be read"
+                  if checked == 1 else "nothing: the direct annotations could not be read"))
     depth = coverage.get("search_depth") or 0
-    if depth > 2:
+    if depth > 2 and checked:
         limits = _ev.limit_words(coverage)
         facts.append(("Longer paths", f"search limited, up to {depth} steps: {limits}" if limits
                       else f"up to {depth} steps, no limit reached"))
@@ -1650,7 +1660,11 @@ def _build_results_report_md(result: Dict[str, Any]) -> str:
             "",
         ]
         match = phenotype_match(result, c)
-        if match:
+        if _ev.direct_unread(c.get("evidence_package")):
+            # R08: unknown, never "0 of N" or "none".
+            lines += [f"**Phenotypes annotated to this disease**: not checked "
+                      f"({_ev.UNREAD_SAID})", ""]
+        elif match:
             recorded = _recorded_of(c)
             found = [_md_term(t, names) + _qualifier(recorded.get(str(t)))
                      for t in c.get("matching_phenotypes") or []]
@@ -2228,7 +2242,10 @@ def candidates_table_html(candidates: List[Mapping[str, Any]], selected: Any,
         on = rank == selected
         name = _e(c.get("disease_name"))
         match = phenotype_match(result, c) if isinstance(result, Mapping) else None
-        matched = (f'<td class="shep-num" title="{_e(_match_words(match))}">'
+        unread = _ev.UNREAD_SAID[0].upper() + _ev.UNREAD_SAID[1:] + "."
+        matched = (f'<td class="shep-num" title="{_e(unread)}"><span class="shep-muted">'
+                   'not checked</span></td>' if _ev.direct_unread(c.get("evidence_package"))
+                   else f'<td class="shep-num" title="{_e(_match_words(match))}">'
                    f'{match[0]}\u2009/\u2009{match[1]}</td>' if match else
                    '<td class="shep-num"><span class="shep-muted">not reported</span></td>')
         cells = (f'<td class="shep-num">{_e(rank)}</td><td class="shep-dx-dis">'
@@ -2408,6 +2425,8 @@ def segment_choices(candidate: Optional[Mapping[str, Any]]) -> List[Tuple[str, s
         return list(SEGMENTS)
     counts = {"phenotypes": len(candidate.get("matching_phenotypes") or []),
               "paths": len(_paths(candidate))}
+    if _ev.direct_unread(candidate.get("evidence_package")):
+        del counts["phenotypes"]  # R08: unknown, never 0
     return [(f"{label} {counts[value]}" if value in counts else label, value)
             for label, value in SEGMENTS]
 
@@ -2558,6 +2577,10 @@ def phenotypes_html(candidate: Mapping[str, Any],
     id muted (R-3): "Annotated to this disease (k)", "Not annotated (n)"
     (`used_terms`; with no account of the query, the matches alone). Then the
     API's definition of a match."""
+    if _ev.direct_unread(candidate.get("evidence_package")):
+        # R08: no phenotype is said to match or not (never "Not annotated").
+        return (f'<p class="shep-muted">Not checked: {_e(_ev.UNREAD_SAID)}.</p>'
+                f'<p class="shep-note">{_e(MATCHING_NOTE)}</p>')
     names = _names(result)
     found = [str(p) for p in candidate.get("matching_phenotypes") or []]
     used = used_terms(result) if isinstance(result, Mapping) else None
@@ -2655,6 +2678,8 @@ def paths_html(candidate: Mapping[str, Any],
     unexplained = not candidate.get("evidence_package") and not bool(
         (result or {}).get("_explanations", True))
     if not items:
+        if _ev.direct_unread(candidate.get("evidence_package")):
+            return f'<p class="shep-muted">No path is listed: {_e(_ev.UNREAD_SAID)}.</p>'
         return (f'<p class="shep-muted">{_e(NO_PATH_UNEXPLAINED)}</p>' if unexplained
                 else '<p class="shep-muted">No path is listed for this candidate.</p>')
     html_ = f'<ol class="shep-dx-paths">{"".join(items[:PATHS_SHOWN])}</ol>'

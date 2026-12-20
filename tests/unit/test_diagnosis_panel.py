@@ -5969,3 +5969,98 @@ def test_explanations_off_keep_the_count_and_say_no_evidence_words():
     assert [_visible(c) for c in re.findall(r'<td class="shep-dx-evcell">(.*?)</td>', body)] == [
         "○ Not requested"]
     assert result["candidates"][0]["matching_phenotypes"] == ["HP:0000001"]
+
+
+# R08 (Codex's R8 review, CHECKS 2): a row whose direct annotations could not
+# be read, and the states it must be told apart from, in every view.
+def _r08_result(monkeypatch):
+    """The four states with explanations on (`test_reasoning._r08_states`),
+    ranked 1 to 4 in one result over P1, as the API sends them: the direct
+    annotations unread, the two-step relations unread, a search cut short,
+    nothing found in the checked scope; and the explanations-off row alone."""
+    from dataclasses import replace
+
+    from src.api.routes.diagnose import _candidate_body
+    from tests.unit import test_reasoning as t
+
+    states = t._r08_states(monkeypatch)
+    terms = [t._P1]
+
+    def result(rows, explanations):
+        out = _sample_result()
+        out.update(phenotype_input={"received": 1, "unknown": [], "repeats_removed": 0,
+                                    "used": terms}, _query_phenotypes=terms,
+                   _explanations=explanations,
+                   candidates=[_candidate_body(replace(c, rank=i), explanations, True)
+                               for i, c in enumerate(rows, start=1)])
+        return out
+
+    on = result([states[k] for k in ("exact_unread", "two_step_unread", "limited",
+                                     "none_in_scope")], True)
+    return on, result([states["off"]], False)
+
+
+#: Unread in the page's and the report's words.
+_UNREAD_SAID = "the graph's direct annotations of this disease could not be read"
+
+
+def test_the_table_tells_the_five_r08_states_apart_and_never_reads_0_of_n(monkeypatch):
+    on, off = _r08_result(monkeypatch)
+    rows = []
+    for result in (on, off):
+        body = dp.results_body_html(result, 1)
+        counts = [_visible(c) for c in re.findall(
+            r'<td class="shep-num"(?: title="[^"]*")?>(.*?)</td>', body)][2::3]
+        cells = [_visible(c) for c in re.findall(r'<td class="shep-dx-evcell">(.*?)</td>', body)]
+        rows += list(zip(counts, cells, strict=True))
+    assert rows == [("not checked", "▲ Could not be fully checked"),
+                    ("1 / 1", "▲ Could not be fully checked"),
+                    ("0 / 1", "▲ Search limited, nothing found yet"),
+                    ("0 / 1", "○ Nothing found within the checked scope"),
+                    ("1 / 1", "○ Not requested")]
+    assert f'title="{dp._e(_UNREAD_SAID[0].upper() + _UNREAD_SAID[1:])}."' in \
+        dp.results_body_html(on, 1)
+
+
+def test_an_unread_row_says_so_in_each_view_and_lists_nothing_as_found(monkeypatch):
+    on, _ = _r08_result(monkeypatch)
+    unread = on["candidates"][0]
+    assert _visible(dp.evidence_html(unread)).startswith(
+        "▲ Could not be fully checked, direct not read Direct annotation not read, of 1 "
+        "phenotypes used Checked nothing: the direct annotations could not be read")
+    assert "Longer paths" not in _visible(dp.evidence_html(unread))
+    phenotypes = _visible(dp.phenotypes_html(unread, on))
+    assert phenotypes.startswith(f"Not checked: {_UNREAD_SAID}.")
+    assert "Not annotated" not in phenotypes and "None of the query" not in phenotypes
+    assert dp.segment_choices(unread)[2] == ("Matching phenotypes", "phenotypes")
+    assert _visible(dp.paths_html(unread, on)) == f"No path is listed: {_UNREAD_SAID}."
+    two_step = on["candidates"][1]
+    assert _visible(dp.evidence_html(two_step)).startswith(
+        "▲ Could not be fully checked, direct 1/1 Direct annotation 1 of 1 phenotypes used")
+
+
+def test_the_report_says_an_unread_row_was_not_checked(monkeypatch):
+    on, _ = _r08_result(monkeypatch)
+    md = dp._build_results_report_md(on)
+    table = md.split("## Ranked candidates")[1]
+    assert "| 1 | **D1** | -0.100 | not checked | ▲ Could not be fully checked |" in table
+    assert "| 2 | **D1** | -0.100 | 1 / 1 | ▲ Could not be fully checked |" in table
+    assert f"**Phenotypes annotated to this disease**: not checked ({_UNREAD_SAID})" in md
+    detail = dp._format_evidence_detail(on["candidates"][0], {})
+    assert detail.startswith("### ▲ Could not be fully checked, direct not read\n")
+    assert "- **Direct annotation**: not read, of 1 phenotypes used" in detail
+    assert "0 of 1" not in detail.split("**Supporting genes**")[0]
+
+
+def test_a_refused_result_with_explanations_off_says_why_and_that_no_row_is_shown():
+    """With explanations off, a row whose direct annotations could not be
+    read is refused as a whole result (`EVIDENCE_UNREAD`, the pipeline's own
+    words): the page says the service refused it and that no row is shown,
+    never that nothing was ranked."""
+    from types import SimpleNamespace
+
+    detail = ("EVIDENCE_UNREAD: the direct annotations of a returned disease could not be "
+              "read from the graph")
+    said = dp._describe_refused_result(SimpleNamespace(json=lambda: {"error": detail}))
+    assert said == (f"The service refused to produce a result, rather than show a number it "
+                    f"does not have — {detail}. No row is shown.")

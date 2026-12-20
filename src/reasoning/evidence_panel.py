@@ -57,6 +57,7 @@ from src.core.types import (
     PatientPhenotypes,
 )
 from src.reasoning.candidate_evidence import (
+    EXACT_UNREAD,
     CandidateEvidence,
     EvidenceFinder,
     path_record,
@@ -93,9 +94,10 @@ class EvidencePackage:
 
     `status` is the row's state (`evidence_words.EVIDENCE_STATUSES`) and
     `evidence_label` its words, with the exact matches `exact_matches` of
-    `inputs_used` phenotypes used; `support` the kinds of path found, `notes`
-    what the reader is told beside the state (`SEARCH_LIMITED`,
-    `MORE_NOT_SHOWN`). `direct_paths` are five of the candidate's paths in
+    `inputs_used` phenotypes used (None, unknown, where the direct
+    annotations could not be read: `coverage.failed`, R08); `support` the
+    kinds of path found, `notes` what the reader is told beside the state
+    (`SEARCH_LIMITED`, `MORE_NOT_SHOWN`). `direct_paths` are five of the candidate's paths in
     the stable order (the shape every reader of version 3 knows: node lists,
     each node sequence once: `CandidateEvidence.listed_by_nodes`), `paths`
     the paths it lists with each step's relation and direction and the
@@ -113,7 +115,7 @@ class EvidencePackage:
     status: str
     evidence_label: str
     summary: str
-    exact_matches: int = 0
+    exact_matches: int | None = 0
     inputs_used: int = 0
     support: List[str] = field(default_factory=list)
     notes: List[str] = field(default_factory=list)
@@ -214,6 +216,9 @@ def _recorded_sentences(evidence: CandidateEvidence) -> str:
 def _lead(status: str, evidence: CandidateEvidence) -> str:
     """The summary's first sentence: what was found."""
     x, y = len(evidence.matching), len(evidence.inputs)
+    if evidence.failed == EXACT_UNREAD:
+        return (f"{words.UNREAD_SAID[0].upper()}{words.UNREAD_SAID[1:]}, so this row was not "
+                "checked: no phenotype is said to match or not, and no path is listed.")
     if status == words.INCOMPLETE:
         return (f"The graph's two-step relations could not be read, so this row was not "
                 f"fully checked; {x} of the {y} phenotypes used {_are(x)} annotated directly "
@@ -296,11 +301,14 @@ class EvidencePanel:
         }
         status = _status(evidence)
         notes = []
-        if evidence.limits and status != words.LIMITED:
+        # A row not checked at all lists nothing of the search (R08).
+        if evidence.limits and status != words.LIMITED and evidence.complete_depth:
             notes.append(words.SEARCH_LIMITED)
         if len(evidence.paths) > len(listed):
             notes.append(words.MORE_NOT_SHOWN)
         found = words.paths_count(len(evidence.paths), evidence.paths_complete)
+        # Unknown, never 0, where the direct annotations could not be read (R08).
+        exact_matches = None if evidence.failed == EXACT_UNREAD else len(evidence.matching)
         summary = " ".join(part for part in (
             _lead(status, evidence),
             words.checked_sentence(coverage),
@@ -311,11 +319,11 @@ class EvidencePanel:
             mode=EvidenceMode.DIRECT_PATH if evidence.paths else EvidenceMode.INSUFFICIENT,
             status=status,
             evidence_label=words.evidence_label(
-                status, matched=len(evidence.matching), used=len(evidence.inputs),
+                status, matched=exact_matches, used=len(evidence.inputs),
                 kinds=evidence.kinds, shortest=evidence.shortest,
                 recorded=_recorded_counts(evidence)),
             summary=summary,
-            exact_matches=len(evidence.matching),
+            exact_matches=exact_matches,
             inputs_used=len(evidence.inputs),
             support=evidence.kinds,
             notes=notes,

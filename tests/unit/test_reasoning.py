@@ -1189,3 +1189,149 @@ def test_the_recorded_values_change_no_rank_or_score_with_explanations_on_or_off
                                                  explanations=explanations)]
     assert rows[True] == rows[False]
     assert [score for *_, score, _ in rows[True]] == [-0.1, -0.2, -0.30000000000000004]
+
+
+# =============================================================================
+# R08: a read of the exact check that fails (Codex's R8 review, CHECKS 2)
+# =============================================================================
+# The exact check (the candidate's incoming `phenotype_of_disease`) sat outside
+# the two-step check's error handling, so a read failure there raised out of
+# `DiagnosisPipeline.run` and no row came back (Codex's faults.json:
+# `exact_read`, OSError, row_returned false). A read failure, an unknown state,
+# kept apart from the recorded values above (Codex: never one test for both).
+_MARKER = "R8_EXACT_MARKER"
+
+
+def _exact_read_fails(monkeypatch, kg, target="D1"):
+    """`kg` with the read of `target`'s incoming `phenotype_of_disease` edges
+    failing, as Codex's probe injected it (`fault_probes.py`)."""
+    import errno
+
+    real = kg.get_neighbors
+
+    def failing(node_id, edge_types=None, direction="both"):
+        if (direction == "in" and edge_types == [EdgeType.PHENOTYPE_OF_DISEASE]
+                and node_id == _token_id(target)):
+            raise OSError(errno.EIO, f"/srv/secret/kg.json: {_MARKER}")
+        return real(node_id, edge_types, direction)
+
+    monkeypatch.setattr(kg, "get_neighbors", failing)
+    return kg
+
+
+def _logged_once(caplog):
+    return [r for r in caplog.records if r.exc_info and _MARKER in str(r.exc_info[1])]
+
+
+def test_a_failed_read_of_the_direct_annotations_leaves_that_row_not_checked(
+        monkeypatch, caplog):
+    """R08: D1's direct annotations cannot be read. The request is answered:
+    D1 and D2 keep their ranks and scores; D1 says it could not be checked
+    and what was not read, lists no match, path or gene (no 0/N, no "nothing
+    found", no "checked"), and its written explanation says the same; D2
+    reads as it would. The exception goes to the log once, where caught, and
+    into no word a reader sees."""
+    edges = [("P1", POD, "D1"), ("P1", POD, "D2"), ("G1", GHP, "P1"), ("G1", GAWD, "D1")]
+    kg = _exact_read_fails(monkeypatch, _token_graph(edges))
+    result = stub_ranked_pipeline(kg, [_token_id("D1"), _token_id("D2")]).run(
+        PatientPhenotypes(patient_id="r08", phenotypes=[_P1]), top_k=2)
+    unread, other = result.candidates
+    assert [(c.rank, str(c.disease_id), c.score) for c in result.candidates] == [
+        (1, str(_token_id("D1")), -0.1), (2, str(_token_id("D2")), -0.2)]
+    package = unread.evidence_package
+    assert (package["status"], package["exact_matches"], package["inputs_used"]) == (
+        "incomplete", None, 1)
+    assert (package["coverage"]["failed"], package["coverage"]["complete_depth"]) == (
+        "exact_unread", 0)
+    assert unread.evidence_label == "Could not be fully checked, direct not read"
+    assert (unread.matching_phenotypes, unread.reasoning_paths, unread.supporting_genes) == (
+        [], [], [])
+    assert (package["paths"], package["paths_found"], package["paths_by_kind"]) == ([], 0, {})
+    assert package["paths_found_complete"] is False
+    assert package["summary"] == (
+        "The graph's direct annotations of this disease could not be read, so this row was "
+        "not checked: no phenotype is said to match or not, and no path is listed.")
+    assert ("### Matching Phenotypes\n- Not checked: the graph's direct annotations of this "
+            "disease could not be read.\n") in unread.explanation
+    for text in (unread.evidence_label, package["summary"], unread.explanation):
+        assert not re.search(r"\b0/1\b|[Nn]othing found|[Cc]hecked completely", text), text
+    for text in (repr(package), unread.explanation):
+        assert _MARKER not in text and "/srv/secret" not in text
+    assert len(_logged_once(caplog)) == 1
+    assert other.evidence_label == "Direct annotation 1/1"
+    assert other.matching_phenotypes == [_P1]
+
+
+def test_with_explanations_off_a_failed_direct_read_refuses_the_result(monkeypatch, caplog):
+    """R08 with explanations off: no package or label is returned, so a row
+    whose direct annotations could not be read could not say so, and its
+    empty `matching_phenotypes` would read 0/N. Consistent output cannot be
+    guaranteed, so the result is refused, with a reason that names no
+    exception text; the exception is logged once."""
+    from src.core.types import ResultRefused
+
+    kg = _exact_read_fails(monkeypatch, _token_graph([("P1", POD, "D1"), ("P1", POD, "D2")]))
+    with pytest.raises(ResultRefused) as refused:
+        stub_ranked_pipeline(kg, [_token_id("D1"), _token_id("D2")]).run(
+            PatientPhenotypes(patient_id="r08", phenotypes=[_P1]), top_k=2,
+            include_explanations=False)
+    assert refused.value.code == "EVIDENCE_UNREAD"
+    assert str(refused.value) == (
+        "EVIDENCE_UNREAD: the direct annotations of a returned disease could not be read "
+        "from the graph, so its matching phenotypes are not known, and with explanations off "
+        "its row cannot say so. The cause is in the service log; with explanations on, that "
+        "row is marked as not checked and the others are shown.")
+    assert _MARKER not in str(refused.value)
+    assert len(_logged_once(caplog)) == 1
+
+
+def _r08_states(monkeypatch):
+    """The five states R08 keeps apart, each a returned row over P1: the
+    direct annotations unread, the two-step relations unread (one direct
+    match), nothing found in a search cut short, nothing found in a search
+    run whole, and explanations off (one direct match)."""
+    used = (_P1,)
+    exact = _exact_read_fails(monkeypatch, _token_graph([("P1", POD, "D1")]))
+    two_step = _token_graph([("G1", GHP, "P1"), ("G1", GAWD, "D1"), ("P1", POD, "D1")])
+    real = two_step.get_neighbors
+
+    def gene_read_fails(node_id, edge_types=None, direction="both"):
+        if edge_types and EdgeType.GENE_HAS_PHENOTYPE in edge_types:
+            raise OSError("/srv/secret/kg.json: read failed")
+        return real(node_id, edge_types, direction)
+
+    monkeypatch.setattr(two_step, "get_neighbors", gene_read_fails)
+
+    def run(kg, explanations=True, **search):
+        return stub_ranked_pipeline(kg, [_token_id("D1")], search=search).run(
+            PatientPhenotypes(patient_id="r08", phenotypes=list(used)), top_k=1,
+            include_explanations=explanations).candidates[0]
+
+    return {"exact_unread": run(exact), "two_step_unread": run(two_step),
+            "limited": run(_token_graph(SPEC_GRAPHS["C2"][1]), max_paths_per_source=1),
+            "none_in_scope": run(_token_graph(EVIDENCE_GRAPHS["C1"][1])),
+            "off": run(_token_graph(SPEC_GRAPHS["C6"][1]), explanations=False)}
+
+
+def test_the_five_states_r08_keeps_apart_each_read_their_own(monkeypatch):
+    """Codex's R8 review, CHECKS 2: the direct annotations unread, the
+    two-step relations unread, a search cut short, nothing found in the
+    checked scope and explanations off are told apart by the package's
+    state, its words, what failed and the exact matches (unknown is None,
+    never 0)."""
+    def said(c):
+        pkg = c.evidence_package
+        if pkg is None:
+            return (None, c.evidence_label, None, len(c.matching_phenotypes))
+        return (pkg["status"], c.evidence_label, pkg["coverage"]["failed"], pkg["exact_matches"])
+
+    states = {name: said(c) for name, c in _r08_states(monkeypatch).items()}
+    assert states == {
+        "exact_unread": ("incomplete", "Could not be fully checked, direct not read",
+                         "exact_unread", None),
+        "two_step_unread": ("incomplete", "Could not be fully checked, direct 1/1",
+                            "two_step_unread", 1),
+        "limited": ("limited", "Search limited, nothing found yet", None, 0),
+        "none_in_scope": ("none_in_scope", "Nothing found within the checked scope", None, 0),
+        "off": (None, None, None, 1),
+    }
