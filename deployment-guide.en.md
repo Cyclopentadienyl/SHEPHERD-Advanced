@@ -1116,6 +1116,12 @@ K8-4: such a file is refused at load (below, "No model, no answer").
   read still reads "Could not be fully checked, direct x/y" (`two_step_unread`). With
   explanations off no row can say so, so such a result is refused: HTTP 500,
   `EVIDENCE_UNREAD: …`, in words that name no exception.
+- *2026-12-20 (BACKLOG 118, fix round 1):* with explanations off no evidence package is built,
+  but `matching_phenotypes` still lists a match recorded at 0 or 0.005, so such a row's
+  `evidence_label` says so: "Not requested · 1 not observed" or "Not requested · 1 Excluded or
+  0.5%" (null, as before, for any other row). It says how many of each kind, not which:
+  explanations on name each. The response's shape is unchanged (`result_schema_version` 3). A
+  row whose direct annotations could not be read has `paths_found` null (unknown), never 0.
 - **Refusals.** A model term the service cannot compute (a phenotype the graph
   knows with no row in its node mapping) or a score that is not finite refuses
   the result: HTTP 500,
@@ -1360,7 +1366,11 @@ and 1/200 stays in `matching_phenotypes`; `evidence_label` names it ("Direct ann
 not observed") and `evidence_summary` says what was recorded and what the graph cannot tell.
 *2026-12-20 (BACKLOG 118, R08):* a row whose direct annotations could not be read has
 `evidence_label` "Could not be fully checked, direct not read", an empty (unknown)
-`matching_phenotypes` and an `evidence_summary` saying it was not checked. `score` and
+`matching_phenotypes` and an `evidence_summary` saying it was not checked.
+*2026-12-20 (BACKLOG 118, fix round 1):* with explanations off, a row listing such a match has
+`evidence_label` "Not requested · 1 not observed" (or "… · 1 Excluded or 0.5%") instead of "Not
+requested"; a row whose direct annotations could not be read has an empty `num_direct_paths`,
+never 0. `score` and
 `similarity` are candidate columns, not part of the identity block below. A gene result's SP
 bounds and a patients-like-me result's reference cohort version are the same on
 every row.
@@ -3881,6 +3891,12 @@ two-step relations could not be read keeps its k/N); Evidence answers "Could not
 checked, direct not read" with Checked "nothing"; Matching phenotypes and Paths say it was not
 checked, never "Not annotated" or no path; the report the same. With explanations off such a
 result is refused, and the page says the service refused it and that no row is shown.
+*2026-12-20 (BACKLOG 118, fix round 1):* with explanations off, a row listing a match recorded at
+0 or 0.005 reads "▲ Not requested · 1 not observed" (or "… · 1 Excluded or 0.5%") under
+Evidence, never "○ Not requested" beside its k/N; Evidence and Matching phenotypes say what was
+recorded and what the graph cannot tell, and that explanations on name the phenotype; the report
+the same. A row whose direct annotations could not be read shows no count on its "Paths" button
+either.
 
 **The identity drawer** opens over the details panel, with two views. "Model in use" is the
 served model's facts, every section open (since T06: Warnings first when there are any, then
