@@ -151,6 +151,7 @@ __all__ = [
     "resolve_package",
     "resolve_report",
     "resolve_source",
+    "resolve_source_entry",
     "resolve_workspace",
     "resolve_workspaces",
     "stored_report_state",
@@ -1889,21 +1890,39 @@ def list_sources(environ: Optional[Mapping[str, str]] = None) -> Listing:
         for entry in stored))
 
 
-def resolve_source(role: Any, sha256: Any, environ: Optional[Mapping[str, str]] = None) -> Path:
+def resolve_source(role: Any, sha256: Any, environ: Optional[Mapping[str, str]] = None, *,
+                   root: Path | None = None) -> Path:
     """The path of the stored `role` file with digest `sha256` in the source
-    files folder, for a build (`source_store.resolve`: one regular file in its
-    digest directory, with a receipt saying it was checked as buildable).
-    Hashes nothing: the build compares the bytes it parses with `sha256`.
+    files folder, for a build (`resolve_source_entry`'s file). Hashes nothing:
+    the build compares the bytes it parses with `sha256`.
 
     Raises:
         ServerListRefused: no folder set, or no usable file of that role and
             digest (why).
     """
+    return resolve_source_entry(role, sha256, root=root, environ=environ).path
+
+
+def resolve_source_entry(role: Any, sha256: Any, *, root: Path | None = None,
+                         environ: Mapping[str, str] | None = None) -> Any:
+    """**The one resolution of a stored file** (KG K01, BACKLOG 123, 2026-12-20;
+    the K01-K03 design, D1.2): the stored `role` file with digest `sha256`, as
+    the store read it (`source_store.resolve_entry`: one regular file in its
+    digest directory, with a receipt saying it was checked as buildable; its
+    receipts with it), in `root` when given (the folder a caller resolved once:
+    the service's one reading, a command's ``--sources-dir``), which reads no
+    setting, else in the source files folder in effect. The Datasets build, the
+    build command and the deployment probe resolve through it. Hashes nothing.
+
+    Raises:
+        ServerListRefused: no folder given or set, or no usable file of that
+            role and digest (why).
+    """
     from src.kg import source_store
 
-    root = _sources_directory(environ)
+    folder = Path(root) if root is not None else _sources_directory(environ)
     try:
-        return source_store.resolve(root, role, sha256)
+        return source_store.resolve_entry(folder, role, sha256)
     except source_store.SourceRefused as exc:
         raise ServerListRefused(str(exc)) from None
 

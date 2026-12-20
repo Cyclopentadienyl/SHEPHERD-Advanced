@@ -9303,17 +9303,17 @@ DATA_FLOW_FILES: Dict[str, str] = {
     "genes_to_phenotype": "genes_to_phenotype.txt",
 }
 #: The build the fixture's README states its budget for: 27 nodes, 69 edges,
-#: 4 training diseases and 1 validation disease.
-DATA_FLOW_BUILD: Tuple[str, ...] = (
-    "--feature-dim", "64", "--generate-samples", "--num-train", "200", "--num-val", "50",
-    "--val-disease-fraction", "0.2", "--sample-seed", "42",
-)
+#: 4 training diseases and 1 validation disease. The numbers of a build form
+#: (`workspace_builds.BuildForm`), which the build job's one argument list
+#: names (`workspace_builds.build_job_args`; KG K01, 2026-12-20: until then
+#: the probe kept its own copy of the job's flags).
+DATA_FLOW_BUILD: dict[str, Any] = {
+    "feature_dim": 64, "num_train": 200, "num_val": 50, "val_disease_fraction": 0.2,
+    "sample_seed": 42,
+}
 #: K4's third build: the same numbers but a train budget of 3, below the 4
 #: diseases the set allocates to training (`workspace.require_budget_coverage`).
-DATA_FLOW_SHORT_BUILD: Tuple[str, ...] = (
-    "--feature-dim", "64", "--generate-samples", "--num-train", "3", "--num-val", "50",
-    "--val-disease-fraction", "0.2", "--sample-seed", "42",
-)
+DATA_FLOW_SHORT_BUILD: dict[str, Any] = {**DATA_FLOW_BUILD, "num_train": 3}
 DATA_FLOW_WORKSPACE = "probe-sources-build"
 DATA_FLOW_OTHER_WORKSPACE = "probe-sources-not-chosen"
 #: Each command's job id, in the runner's form for its kind: it names the
@@ -9343,10 +9343,6 @@ DATA_FLOW_REFUSALS: Dict[str, Tuple[str, Tuple[str, ...]]] = {
 _DATA_FLOW_SECONDS = 600.0
 _DATA_FLOW_SCRIPTS: Dict[str, str] = {
     "acquire": "scripts/acquire_sources.py", "build": "scripts/build_knowledge_graph.py",
-}
-_BUILD_FLAGS: Dict[str, str] = {
-    "mondo": "--mondo-path", "hpo": "--hpo-path", "phenotype_hpoa": "--phenotype-hpoa-path",
-    "genes_to_phenotype": "--genes-to-phenotype-path",
 }
 _FILESYSTEM_TYPE = re.compile(r"[A-Za-z0-9_.+-]{1,32}")
 
@@ -9720,16 +9716,35 @@ def phase_data_flow(report: Report, work: Path) -> None:
                "Datasets: the same bytes from an import folder are the same stored files, "
                "each with a second receipt", _same_bytes_again)
 
-    def _build_argv(name: str, job: str, expected: Mapping[str, str],
-                    numbers: Sequence[str] = DATA_FLOW_BUILD) -> List[str]:
-        """The arguments the build job gives (`workspace_builds.start_build`):
-        each file by its stored path and the digest it was chosen by, the
-        numbers, then the runner's (`_as_job`)."""
-        argv = ["--workspace", str(workspaces / name)]
-        for role in SOURCE_ROLES:
-            path = source_store.resolve(store, role, state["digests"][role])
-            argv += [_BUILD_FLAGS[role], str(path), "--expect-sha256", f"{role}={expected[role]}"]
-        return [*argv, *numbers, *_as_job(job, root)]
+    def _build_argv(name: str, job: str, chosen: Mapping[str, str],
+                    numbers: Mapping[str, Any] = DATA_FLOW_BUILD) -> list[str]:
+        """The arguments the build job gives: the service's own list
+        (`workspace_builds.build_job_args`: the store by ``--sources-dir``, each
+        file by the digest it was chosen by, ``--source``, the numbers), then
+        the runner's (`_as_job`). *KG K01 (2026-12-20): one list for the service
+        and this phase; until then this was a copy of the job's path flags.*"""
+        from src.api.services.workspace_builds import BuildForm, build_job_args
+
+        form = BuildForm(name, dict(chosen), **numbers)
+        return [*build_job_args(workspaces / name, store, chosen, form), *_as_job(job, root)]
+
+    @contextlib.contextmanager
+    def _changed_after_it_was_chosen(role: str):
+        """The stored `role` file rewritten in place, its size kept and one byte
+        changed, while the block runs, then put back: a file that changed after
+        it was chosen, which the store's own checks (no hash) still resolve and
+        only the build's comparison of the bytes it parses can catch."""
+        path = source_store.resolve(store, role, state["digests"][role])
+        mode, data = path.stat().st_mode, path.read_bytes()
+        changed = bytearray(data)
+        changed[-2] = ord("#") if changed[-2] != ord("#") else ord("%")
+        path.chmod(0o644)
+        path.write_bytes(bytes(changed))
+        try:
+            yield
+        finally:
+            path.write_bytes(data)
+            path.chmod(mode & 0o7777)
 
     def _built() -> Tuple[str, Dict[str, Any]]:
         if "digests" not in state:
@@ -9785,18 +9800,21 @@ def phase_data_flow(report: Report, work: Path) -> None:
         if "workspace" not in state:
             raise SkipProbe("K3 did not publish a workspace")
         digests = state["digests"]
-        # The HPO file's digest chosen for MONDO: the file named is not the
-        # one chosen, as after a change of the file between choice and build.
-        not_chosen = {**digests, "mondo": digests["hpo"]}
         held = snapshot(workspaces, include_dirs=True)
         facts: Dict[str, Any] = {}
-        for case, name, expected, numbers in (
-                ("taken", DATA_FLOW_WORKSPACE, digests, DATA_FLOW_BUILD),
-                ("not_chosen", DATA_FLOW_OTHER_WORKSPACE, not_chosen, DATA_FLOW_BUILD),
-                ("budget", DATA_FLOW_OTHER_WORKSPACE, digests, DATA_FLOW_SHORT_BUILD)):
+        for case, name, numbers in (
+                ("taken", DATA_FLOW_WORKSPACE, DATA_FLOW_BUILD),
+                ("not_chosen", DATA_FLOW_OTHER_WORKSPACE, DATA_FLOW_BUILD),
+                ("budget", DATA_FLOW_OTHER_WORKSPACE, DATA_FLOW_SHORT_BUILD)):
             job, what = DATA_FLOW_JOBS[case], f"the build of {case.replace('_', ' ')}"
             phrase, fields = DATA_FLOW_REFUSALS[case]
-            done = _data_flow_cli("build", _build_argv(name, job, expected, numbers))
+            # The stored MONDO file changed after it was chosen (KG K01, 2026-12-20:
+            # the job names it by its digest, so a file not chosen is one whose
+            # bytes changed in its digest folder; until then the HPO file's digest
+            # was expected for the MONDO file's path).
+            with (_changed_after_it_was_chosen("mondo") if case == "not_chosen"
+                  else contextlib.nullcontext()):
+                done = _data_flow_cli("build", _build_argv(name, job, digests, numbers))
             if done.returncode != 1:
                 raise _command_failed(done, what,
                                       "accepted" if done.returncode == 0 else "failed_otherwise")

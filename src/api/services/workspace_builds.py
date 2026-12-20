@@ -28,10 +28,12 @@ published; the form keeps its values, and after a refresh is refilled from the
 job's record (`BuildForm.from_inputs`), so the user can build again.
 
 **The snapshot is taken once, here** (INTERFACE_SPEC §2.1): both folders and
-each file's path are resolved when the job is started and passed in its
-command line, with each file's digest (``--expect-sha256``), so the child
-reads no settings and parses only the bytes that were chosen: a file rewritten
-in place after it was chosen is refused. **They come from one reading of the
+each file are resolved when the job is started, and the command line names the
+source files folder and each file by its digest (``--sources-dir``,
+``--source``: `build_job_args`, KG K01, 2026-12-20; until then each file's path
+and ``--expect-sha256``), so the child reads no settings, resolves each file in
+that folder by the one resolution and parses only the bytes that were chosen: a
+file rewritten in place after it was chosen is refused. **They come from one reading of the
 saved settings** (`training_manager.start_from_one_reading`; the review of
 `88bbccd`, DS-R2, 2026-12-01): an Apply that lands while they are resolved
 makes the runner refuse the start under its lock, and the build is resolved
@@ -61,8 +63,8 @@ from src.config import server_settings
 from src.config.deployment_settings import KEY_WORKSPACES_ROOT
 from src.config.kg_sources import ROLE_NAMES, SOURCE_ROLES
 
-__all__ = ["BuildForm", "JOB_KIND", "check_build_form", "name_problem", "new_workspace_target",
-           "start_build"]
+__all__ = ["BuildForm", "JOB_KIND", "build_job_args", "check_build_form", "name_problem",
+           "new_workspace_target", "start_build"]
 
 #: The runner's job type for a build (its `JOB_TYPES` row).
 JOB_KIND = "build"
@@ -170,7 +172,9 @@ def _resolved(form: BuildForm, environ: Optional[Mapping[str, str]],
         if sources_root is None:
             continue
         try:
-            path = server_lists.resolve_source(role, digest, environ=environ)
+            # In the one folder this reading resolved (K01's one resolution, D1.2):
+            # the folder read above, never a second reading of the settings.
+            path = server_lists.resolve_source(role, digest, environ=environ, root=sources_root)
         except server_lists.ServerListRefused as exc:
             problems[role] = f"{ROLE_NAMES[role]}: {exc}."
             continue
@@ -238,23 +242,38 @@ def start_build(form: BuildForm, *, names: Optional[Mapping[str, str]] = None
     return start_from_one_reading(lambda: _start_build(form, names))
 
 
+def build_job_args(target: Path, sources_root: Path, digests: Mapping[str, str],
+                   form: BuildForm) -> list[str]:
+    """**The build job's arguments, one list for the service and the probe** (KG
+    K01, BACKLOG 123, 2026-12-20; the K01-K03 design, D1.2): ``--workspace``
+    `target`, ``--sources-dir`` `sources_root` (the folder this reading
+    resolved), ``--source ROLE=SHA256`` for each role's chosen digest
+    (`digests`), and the form's numbers. The child resolves each file in that
+    folder through the one resolution (`server_lists.resolve_source_entry`) and
+    compares the bytes it parses with the digest, so a file changed after it was
+    chosen is refused; the build record says each was named ``store``, with its
+    receipts. The runner appends the job's id and progress file. The deployment
+    probe's phase K builds with the same list (`scripts/probe_deployment.py`).
+    *Until then the job named each file by its path and ``--expect-sha256``, and
+    the probe kept a copy of that list.*"""
+    args = ["--workspace", str(target), "--sources-dir", str(sources_root)]
+    for role in SOURCE_ROLES:
+        args += ["--source", f"{role}={digests[role]}"]
+    return [*args, "--feature-dim", str(form.feature_dim), "--generate-samples",
+            "--num-train", str(form.num_train), "--num-val", str(form.num_val),
+            "--val-disease-fraction", repr(float(form.val_disease_fraction)),
+            "--sample-seed", str(form.sample_seed)]
+
+
 def _start_build(form: BuildForm, names: Optional[Mapping[str, str]]) -> Dict[str, Any]:
     """`start_build` from the one reading it holds."""
     problems, root, sources_root, request = _resolved(form, None, names)
     if problems:
         return _refused(" ".join(problems.values()) + " Nothing was started.", problems)
     job_id = training_manager.new_job_id(JOB_KIND)
-    args = ["--workspace", str(request.target)]
-    for role in SOURCE_ROLES:
-        given = request.sources[role]
-        flag = {"mondo": "--mondo-path", "hpo": "--hpo-path",
-                "phenotype_hpoa": "--phenotype-hpoa-path",
-                "genes_to_phenotype": "--genes-to-phenotype-path"}[role]
-        args += [flag, str(given.path), "--expect-sha256", f"{role}={given.expect_sha256}"]
-    args += ["--feature-dim", str(form.feature_dim), "--generate-samples",
-             "--num-train", str(form.num_train), "--num-val", str(form.num_val),
-             "--val-disease-fraction", repr(float(form.val_disease_fraction)),
-             "--sample-seed", str(form.sample_seed)]
+    args = build_job_args(request.target, sources_root,
+                          {role: request.sources[role].expect_sha256 for role in SOURCE_ROLES},
+                          form)
     inputs = {INPUTS_WORKSPACES_ROOT: str(root), "sources_dir": str(sources_root),
               "form": _form_inputs(form),
               "files": {role: str(request.sources[role].path) for role in SOURCE_ROLES}}

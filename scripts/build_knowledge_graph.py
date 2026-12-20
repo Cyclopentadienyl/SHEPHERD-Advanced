@@ -12,7 +12,9 @@ workspace into a hidden staging directory beside the target, checks it whole
 (`src.evaluation.workspace_check.verify_workspace`) and only then publishes it
 under its name in one step that never replaces anything. Datasets ›
 Workspaces runs this command as the job runner's ``build`` job, with every
-file named by path and digest (`src.api.services.workspace_builds`).
+file named by ``--sources-dir`` and ``--source`` (`workspace_builds.build_job_args`,
+which the deployment probe runs too; KG K01, 2026-12-20: until then by path and
+``--expect-sha256``).
 
 **An existing --workspace is refused before anything is read** (a behaviour
 change: rebuilding into a directory in place is gone). A workspace is
@@ -46,7 +48,13 @@ folder, named explicitly). Without any of them the ontologies are chosen
 among the configured roots and the ontology cache, or downloaded into that
 cache (the automation path; it writes no receipt), and an annotation file is
 refused: no folder is assumed. *Until then ``--external-dir`` defaulted to the
-repository's data/external/.*
+repository's data/external/.* **``--sources-dir DIR``** (KG K01, 2026-12-20)
+names the source files folder ``--source`` finds its files in, instead of the
+one in effect, checked as `scripts/acquire_sources.py` checks its own; the
+service's build job always gives it. **How each file was named is recorded** in
+the build record's ``sources`` section (``store``, ``path``, ``external_dir`` or
+``found``), and a build with a file not named by ``--source`` says so after its
+summary; the other ways keep working.
 
 Usage:
     # Build a workspace with training samples from four stored files, each by
@@ -142,6 +150,8 @@ def build_knowledge_graph(
     expect_sha256: Optional[Mapping[str, str]] = None,
     staging_name: Optional[str] = None,
     progress: Any = None,
+    named_by: Mapping[str, str] | None = None,
+    receipts: Mapping[str, Any] | None = None,
 ) -> None:
     """Build a workspace from its four source files and publish it at
     `workspace`, which must not exist (`src.kg.workspace_build`).
@@ -185,6 +195,15 @@ def build_knowledge_graph(
     published. *Review of wt/build (BUILD-R1, 2026-11-29): an expectation for
     an ontology with no path was dropped.*
 
+    **How each file was named is recorded** (KG K01, BACKLOG 123, 2026-12-20):
+    `named_by` maps a role to ``store`` (``--source``) for a stored file, whose
+    `receipts` (plain data, each with its file's ``name``) the build record's
+    ``sources`` section keeps the facts of; a role it leaves out is ``path``
+    when its file is named here, ``external_dir`` for an annotation file taken
+    from `external_dir`, and ``found`` for an ontology the build chooses. After
+    the summary, a build with any file not named by ``--source`` says so
+    (`NAMED_BY_PATH`); the exit status is unchanged.
+
     Order matters, and is the build's: MONDO (disease nodes), HPO (phenotype
     nodes), phenotype.hpoa (phenotype-disease edges), genes_to_phenotype.txt
     (gene nodes, gene-phenotype and gene-disease edges).
@@ -207,10 +226,18 @@ def build_knowledge_graph(
     # By hand, the flags; a Datasets build's child, the request's own names.
     names = FLAGS if getattr(progress, "path", None) is None else {}
     annotations = {role: named[role] for role in ANNOTATION_NAMES}
+    how = {role: "path" for role, path in (("mondo", mondo_path), ("hpo", hpo_path),
+                                            ("phenotype_hpoa", phenotype_hpoa_path),
+                                            ("genes_to_phenotype", genes_to_phenotype_path))
+           if path is not None}
+    how.update({role: "external_dir" for role in ANNOTATION_NAMES
+                if role not in how and named[role] is not None})
+    how.update(named_by or {})
     request = WorkspaceBuildRequest(
         target=Path(workspace),
         sources={role: SourceInput(Path(path) if path is not None else None,
-                                   expected.get(role))
+                                   expected.get(role), named_by=how.get(role),
+                                   receipts=tuple((receipts or {}).get(role) or ()))
                  for role, path in named.items()
                  if path is not None or expected.get(role) is not None},
         feature_dim=feature_dim,
@@ -232,6 +259,18 @@ def build_knowledge_graph(
         raise SystemExit(str(exc)) from exc
     _print_summary(result, workspace=Path(workspace), annotations=annotations,
                    generate_samples=generate_samples)
+    by_path = [role for role, entry in ((result.build_sources or {}).get("roles") or {}).items()
+               if entry.get("named_by") != "store"]
+    if by_path:
+        print(NAMED_BY_PATH.format(roles=", ".join(by_path)))
+
+
+#: **What a build says after its summary when a file was not named by ``--source``**
+#: (KG K01, BACKLOG 123, 2026-12-20; the K01-K03 design, D1.3): the path flags,
+#: ``--external-dir``, the roots, the cache and the loader's download keep working,
+#: labelled here and in the build record (``named_by``); their retirement is K11's.
+NAMED_BY_PATH = ("Built from files named by path ({roles}): no receipt says where they came "
+                 "from. Name stored files with --source ROLE=SHA256.")
 
 
 def _print_summary(result: Any, *, workspace: Path, annotations: Mapping[str, Path],
@@ -326,16 +365,19 @@ PATH_ARGS = {"mondo": "mondo_path", "hpo": "hpo_path", "phenotype_hpoa": "phenot
              "genes_to_phenotype": "genes_to_phenotype_path"}
 
 
-def _named_files(args: argparse.Namespace) -> tuple:
-    """**Each role's file as this command names it**, and the digests it must
-    have (DLU, 2026-12-09): a role's path flag as given; ``--source ROLE=HEX``
-    found in the source files folder in effect by the lookup the Datasets
-    build uses (`server_lists.resolve_source`: one kept file of that role and
-    digest, with a receipt saying it was checked as buildable), its digest
-    then expected; an annotation file neither names is taken from an explicit
-    ``--external-dir`` or refused. Nothing is guessed: not a first, latest or
-    default file, and no folder. Refusals are SystemExits, before anything is
-    read or written."""
+def _named_files(args: argparse.Namespace, root: Path | None = None) -> tuple:
+    """**Each role's file as this command names it**, the digests it must have,
+    how each was named and a stored file's receipts (DLU, 2026-12-09; KG K01,
+    2026-12-20): a role's path flag as given; ``--source ROLE=HEX`` found by the
+    one resolution the Datasets build and the probe use
+    (`server_lists.resolve_source_entry`: one kept file of that role and digest,
+    with a receipt saying it was checked as buildable), in `root`
+    (``--sources-dir``) when given, else in the source files folder in effect,
+    its digest then expected, named ``store``, with its receipts (each with its
+    file's ``name``); an annotation file neither names is taken from an
+    explicit ``--external-dir`` or refused. Nothing is guessed: not a first,
+    latest or default file, and no folder. Refusals are SystemExits, before
+    anything is read or written."""
     expected = _expected_digests(args.expect_sha256)
     stored = _expected_digests(args.source, "--source")
     paths = {role: getattr(args, attr) for role, attr in PATH_ARGS.items()}
@@ -347,16 +389,22 @@ def _named_files(args: argparse.Namespace) -> tuple:
         if expected.get(role, digest) != digest:
             raise SystemExit(f"--source {role} and --expect-sha256 {role} name two digests. "
                              "Nothing was read or written.")
+    named_by: dict[str, str] = {}
+    receipts: dict[str, tuple] = {}
     if stored:
-        from src.api.services.server_lists import ServerListRefused, resolve_source
+        from src.api.services.server_lists import ServerListRefused, resolve_source_entry
 
         for role, digest in stored.items():
             try:
-                paths[role] = str(resolve_source(role, digest))
+                entry = resolve_source_entry(role, digest, root=root)
             except ServerListRefused as exc:
                 raise SystemExit(f"--source {role}: {exc}. Nothing was read or written.") \
                     from None
+            paths[role] = str(entry.path)
             expected[role] = digest
+            named_by[role] = "store"
+            receipts[role] = tuple({**receipt.as_json(), "name": receipt.file_name()}
+                                   for receipt in entry.receipts)
     if args.external_dir is None:
         missing = [role for role in ANNOTATION_NAMES if not paths[role]]
         if missing:
@@ -367,7 +415,37 @@ def _named_files(args: argparse.Namespace) -> tuple:
                 "SHEPHERD_SOURCES_DIR set for this command), with its own path flag "
                 "(--phenotype-hpoa-path, --genes-to-phenotype-path), or name the folder holding "
                 "both with --external-dir. Nothing was read or written.")
-    return paths, expected
+    return paths, expected, named_by, receipts
+
+
+def _sources_root(args: argparse.Namespace) -> Path | None:
+    """**The source files folder ``--sources-dir`` names** (KG K01, BACKLOG 123,
+    2026-12-20; the K01-K03 design, D1.2), resolved as `acquire_sources.py`
+    resolves its own: checked by the folder's own rule
+    (`server_settings.command_folder`) and kept apart from the folders in effect
+    as Settings keeps it (`command_folders_apart`); a job the runner started
+    compares only the folders it was given (`job_progress.started_by_runner`).
+    None without the flag: ``--source`` then resolves in the folder in effect,
+    as before. A refusal is said and the command exits 2 (a settings refusal),
+    before anything is read or written."""
+    if args.sources_dir is None:
+        return None
+    from src.config.deployment_settings import KEY_SOURCES_DIR
+    from src.config.server_settings import DirectoryRefused, command_folder, command_folders_apart
+    from src.utils.job_progress import started_by_runner
+
+    try:
+        root = command_folder(KEY_SOURCES_DIR, Path(args.sources_dir), flag="--sources-dir")
+        command_folders_apart(
+            {KEY_SOURCES_DIR: root}, flags={KEY_SOURCES_DIR: "--sources-dir"},
+            in_effect=not (args.progress_file is not None
+                           and started_by_runner(Path(args.progress_file))))
+    except DirectoryRefused as exc:
+        said = str(exc).rstrip()
+        print(f"--sources-dir {args.sources_dir}: {said}{'' if said.endswith('.') else '.'} "
+              "Nothing was read or written.", file=sys.stderr, flush=True)
+        sys.exit(EXIT_SELECTION)
+    return root
 
 
 def main():
@@ -393,6 +471,12 @@ def main():
              "hpo, phenotype_hpoa, genes_to_phenotype) and SHA-256, as Datasets › Sources "
              "lists it: found and checked as the Datasets build finds it, and read against "
              "that digest. Repeat per role",
+    )
+    parser.add_argument(
+        "--sources-dir", type=str, default=None, metavar="DIR",
+        help="The source files folder --source finds its files in (as Datasets › Sources "
+             "keeps them, by role and digest), instead of the one in effect; checked and kept "
+             "apart as acquire_sources.py --sources-dir is. Only with --source",
     )
     parser.add_argument(
         "--external-dir",
@@ -499,6 +583,9 @@ def main():
         help="Where this build reports its progress (the job runner gives it)",
     )
     args = parser.parse_args()
+    if args.sources_dir is not None and not args.source:
+        parser.error("--sources-dir names the folder --source finds its files in; give "
+                     "--source ROLE=SHA256 with it. Nothing was read or written.")
 
     from src.utils.job_progress import JobOrphaned, JobProgress
 
@@ -587,7 +674,7 @@ def _run_build(args):
         raise SystemExit(f"--job-id {args.job_id[:80]!r} is not a plain job id. Nothing was "
                          "read or written.")
     workspace = _target(args.workspace)
-    paths, expected = _named_files(args)
+    paths, expected, named_by, receipts = _named_files(args, _sources_root(args))
     build_knowledge_graph(
         external_dir=Path(args.external_dir) if args.external_dir else None,
         workspace=workspace,
@@ -608,6 +695,8 @@ def _run_build(args):
         expect_sha256=expected,
         staging_name=f".build-{args.job_id}" if args.job_id else None,
         progress=getattr(args, "progress", None),
+        named_by=named_by,
+        receipts=receipts,
     )
 
 

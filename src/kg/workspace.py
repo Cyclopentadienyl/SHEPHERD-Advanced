@@ -145,6 +145,7 @@ def write_workspace(
     val_label: str = "num_val",
     sources: Optional[List[Dict[str, Any]]] = None,
     source_counters: Optional[Dict[str, Any]] = None,
+    build_sources: dict[str, Any] | None = None,
 ) -> WorkspaceWrite:
     """Write `kg.json`, the graph tensors, and — when asked — bound cohorts.
 
@@ -174,6 +175,12 @@ def write_workspace(
             the writer's own check became authoritative and therefore had to run
             first, the callback could no longer produce the message an operator
             needed, and a hook with no remaining job is worse than none.
+        build_sources: the build record's ``sources`` section
+            (`artifacts.BUILD_SOURCES_RULE`: how each source file was named and
+            what its receipts said; KG K01, BACKLOG 123, 2026-12-20), written into
+            `workspace_build.json` beside the four fields, never into a bound
+            file; None writes none (the demo, a build that names no files).
+            Refused with the other inputs, before anything is written.
 
     Returns:
         The digests, the allocation, both cohorts and the manifest.
@@ -298,6 +305,14 @@ def write_workspace(
                 f"({type(exc).__name__}: {exc}). Nothing has been written."
             ) from exc
 
+    if build_sources is not None:
+        from src.kg.artifacts import build_sources_problem
+
+        problem = build_sources_problem(build_sources)
+        if problem is not None:
+            raise WorkspaceRefusal(f"the sources section this build would record is unusable: "
+                                   f"{problem}. Nothing has been written.")
+
     # Every refusal is behind us; this is the first thing that exists afterwards.
     workspace.mkdir(parents=True, exist_ok=True)
     kg_path = workspace / GRAPH_ARTIFACTS["kg"]
@@ -369,7 +384,7 @@ def write_workspace(
         len(train_samples), manifest["realised"]["train_diseases"],
         len(val_samples), manifest["realised"]["val_diseases"], manifest["disjoint"],
     )
-    write_workspace_build(workspace)
+    write_workspace_build(workspace, sources=build_sources)
     return WorkspaceWrite(
         graph_digests, allocation, train_samples, val_samples, manifest,
         provenance_digest
@@ -380,7 +395,8 @@ def write_workspace(
 _REPO_ROOT = Path(__file__).resolve().parents[2]
 
 
-def write_workspace_build(workspace: Path, *, now: Optional[datetime] = None) -> str:
+def write_workspace_build(workspace: Path, *, now: Optional[datetime] = None,
+                          sources: dict[str, Any] | None = None) -> str:
     """Write `workspace_build.json` beside the workspace's manifest, and return
     the SHA-256 of the bytes written (M5, the owner, 2026-10-19).
 
@@ -396,7 +412,9 @@ def write_workspace_build(workspace: Path, *, now: Optional[datetime] = None) ->
     replacing a previous build's record.
 
     Called by `write_workspace` as its last write, once the manifest exists; a
-    graph-only write has no manifest and writes no build record.
+    graph-only write has no manifest and writes no build record. `sources` is
+    the build's ``sources`` section (`artifacts.BUILD_SOURCES_RULE`; K01,
+    2026-12-20), None for none.
     """
     from src.kg.artifacts import (
         WORKSPACE_BUILD_FILENAME,
@@ -412,6 +430,7 @@ def write_workspace_build(workspace: Path, *, now: Optional[datetime] = None) ->
         built_at=built_at.strftime("%Y-%m-%dT%H:%M:%SZ"),
         code_revision=code_revision(_REPO_ROOT),
         split_manifest_sha256=read_split_manifest(workspace).identity.sha256,
+        sources=sources,
     )
     digest = publish_bytes(workspace / WORKSPACE_BUILD_FILENAME, payload)
     logger.info("Build record saved to %s", workspace / WORKSPACE_BUILD_FILENAME)

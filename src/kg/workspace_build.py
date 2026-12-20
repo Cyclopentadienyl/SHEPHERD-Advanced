@@ -97,7 +97,9 @@ __all__ = [
     "check_values",
     "field_words",
     "hold_cancel",
+    "named_by",
     "select_and_load",
+    "sources_section",
     "verify_graph_only",
     "write_and_publish",
 ]
@@ -178,10 +180,21 @@ class SourceInput:
     one is given, is checked on the file it took. *Review of wt/build
     (BUILD-R1, 2026-11-29): an expectation for a role with no path was
     dropped, so the file the selection took was built whatever its bytes.*
-    An annotation role always has a path."""
+    An annotation role always has a path.
+
+    **How the file was named, and what its receipts said** (KG K01, BACKLOG
+    123, 2026-12-20; the K01-K03 design, D1.3): `named_by` is one of
+    `artifacts.NAMED_BY` (``store``: a stored file by its digest; ``path``;
+    ``external_dir``; ``found``), None to take it from the path (``path`` when
+    there is one, ``found`` for an ontology the build chooses); `receipts` are a
+    stored file's receipts as plain data, each with its file's ``name``
+    (oldest first), which the build record's ``sources`` section keeps the facts
+    of (`artifacts.BUILD_RECEIPT_FACTS`)."""
 
     path: Optional[Path]
     expect_sha256: Optional[str] = None
+    named_by: str | None = None
+    receipts: tuple[Mapping[str, Any], ...] = ()
 
 
 @dataclass(frozen=True)
@@ -235,7 +248,9 @@ class WorkspaceBuildResult(NamedTuple):
     """What one build published: where, what the writer wrote (its digests,
     cohorts and manifest), the source entries its record holds, the graph's
     statistics, the file each ontology was loaded from (the rebuild command
-    the CLI prints names them), and how long it took."""
+    the CLI prints names them), how long it took, and the build record's
+    ``sources`` section (`build_sources`: how each file was named; K01,
+    2026-12-20), which a graph export computes too and has no record for."""
 
     target: Path
     written: WorkspaceWrite
@@ -243,6 +258,7 @@ class WorkspaceBuildResult(NamedTuple):
     statistics: Dict[str, Any]
     ontology_paths: Dict[str, Optional[Path]]
     seconds: float
+    build_sources: dict[str, Any] | None = None
 
 
 # ---------------------------------------------------------------------------
@@ -918,6 +934,11 @@ def _build_into(request: WorkspaceBuildRequest, staging: Path, *,
     # `rows_skipped_unresolved_disease_id` is rows of one file at one parse and
     # not a total of everything a build discarded.
     source_counters = dict(getattr(parser, "last_hpoa_counts", {}) or {})
+    # **How each file was named, and its receipts' facts** (K01, 2026-12-20): the
+    # build record's section, beside the four fields; never provenance, so the
+    # bound files and the fingerprint stay those of the same files built before.
+    build_sources = sources_section(request, {
+        entry["role"]: (entry["digest"], Path(str(entry["filename"])).name) for entry in sources})
 
     kg = builder.build()
     statistics = kg.get_statistics()
@@ -931,6 +952,7 @@ def _build_into(request: WorkspaceBuildRequest, staging: Path, *,
             feature_dim=request.feature_dim,
             sources=sources,
             source_counters=source_counters,
+            build_sources=build_sources,
             samples=request.samples,
             train_label=request.names.get("num_train", "num_train"),
             val_label=request.names.get("num_val", "num_val"),
@@ -968,4 +990,41 @@ def _build_into(request: WorkspaceBuildRequest, staging: Path, *,
         ontology_paths={role: getattr(ontologies[role], "source_path", None)
                         for role in ONTOLOGY_ROLES},
         seconds=round(time.monotonic() - started, 1),
+        build_sources=build_sources,
     )
+
+
+def named_by(role: str, given: SourceInput | None) -> str:
+    """How `given` named `role`'s file (`artifacts.NAMED_BY`): its own `named_by`,
+    else ``path`` for a file it names by path and ``found`` for an ontology the
+    build chose itself (`select_and_load`)."""
+    if given is not None and given.named_by is not None:
+        return given.named_by
+    return "path" if given is not None and given.path is not None else "found"
+
+
+def sources_section(request: WorkspaceBuildRequest,
+                    parsed: Mapping[str, tuple[str, str]]) -> dict[str, Any]:
+    """**The build record's ``sources`` section** (`artifacts.BUILD_SOURCES_RULE`;
+    KG K01, BACKLOG 123, 2026-12-20; the K01-K03 design, D1.3, D1.4, §3.3): for
+    each role, the SHA-256 of the bytes this build parsed and the file's name
+    (`parsed`: role -> (digest, name)), how it was named (`named_by`) and, for a
+    stored file, its receipts' facts (`artifacts.BUILD_RECEIPT_FACTS`; null when
+    no receipt was consulted, a file named by path). **No path, locator or job
+    id**: the workspaces list answers anyone (routes/lists.py)."""
+    from src.kg.artifacts import BUILD_RECEIPT_FACTS, BUILD_SOURCES_RULE
+
+    roles: dict[str, Any] = {}
+    for role in SOURCE_ROLES:
+        if role not in parsed:
+            continue
+        given = request.sources.get(role)
+        how = named_by(role, given)
+        digest, filename = parsed[role]
+        receipts = None
+        if how == "store":
+            receipts = [{key: receipt[key] for key in BUILD_RECEIPT_FACTS if key in receipt}
+                        for receipt in (given.receipts if given is not None else ())]
+        roles[role] = {"sha256": digest, "filename": filename, "named_by": how,
+                       "receipts": receipts}
+    return {"rule": BUILD_SOURCES_RULE, "roles": roles}

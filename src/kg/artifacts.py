@@ -680,12 +680,75 @@ _HEX_SHA256 = re.compile(r"[0-9a-f]{64}")
 class WorkspaceBuild(NamedTuple):
     """A workspace's build record as read: `recorded`, with when and from which
     code revision, or `not_recorded`, with why. Never an error: a workspace
-    without a usable record is still a workspace."""
+    without a usable record is still a workspace.
+
+    `sources` is its ``sources`` section (`BUILD_SOURCES_RULE`; KG K01, BACKLOG
+    123, 2026-12-20): how each source file was named and what its receipts said,
+    None when the record has none (built before K01, by the demo, or not
+    recorded) or when the section cannot be read, which `sources_problem` then
+    says. A section that cannot be read never makes the record `not_recorded`."""
 
     state: str
     built_at: Optional[str] = None
     code_revision: Optional[Dict[str, Any]] = None
     reason: Optional[str] = None
+    sources: dict[str, Any] | None = None
+    sources_problem: str | None = None
+
+
+#: **The build record's ``sources`` section** (KG K01, BACKLOG 123, 2026-12-20; the
+#: K01-K03 design, revision 3, D1.3, D1.4, §3.3): the rule its content is written by.
+#: A reader reads a section of another rule as "written by another version: not read".
+BUILD_SOURCES_RULE = "build-sources/1"
+#: How a build named each role's file: ``store`` (``--source ROLE=SHA256``, a stored
+#: file with its receipts), ``path`` (the role's own path flag), ``external_dir`` (an
+#: annotation file by its fixed name in ``--external-dir``) or ``found`` (an ontology the
+#: loader chose among the roots and the cache, or downloaded).
+NAMED_BY: tuple[str, ...] = ("store", "path", "external_dir", "found")
+#: What the section keeps of each receipt of a stored file: its file name and the facts
+#: of how and when the file was got and what it declares (the release fields when the
+#: receipt holds them). Never a locator, a job id or a path.
+BUILD_RECEIPT_FACTS: tuple[str, ...] = ("name", "method", "acquired_at", "declared_version",
+                                         "release", "release_basis", "release_request",
+                                         "product", "release_rule")
+
+
+def build_sources_problem(section: Any) -> str | None:
+    """Why `section` is not a build record's ``sources`` section this version reads
+    (`BUILD_SOURCES_RULE`), naming the field and never its value; None when it is: an
+    object of plain data, of this rule, whose ``roles`` maps source roles to the file's
+    `sha256`, its `filename` (a name, never a path), how it was named (`NAMED_BY`) and
+    its `receipts` (a list of objects with a `name`, or null when none was consulted).
+    The writer refuses such a section before it writes; the reader reads it as None."""
+    from src.config.kg_sources import SOURCE_ROLES
+
+    if not isinstance(section, dict):
+        return f"it is not a JSON object ({type(section).__name__})"
+    problem = plain_data_problem(section)
+    if problem is not None:
+        return f"it holds a value that is not plain data: {problem}"
+    if section.get("rule") != BUILD_SOURCES_RULE:
+        return f"its rule is not {BUILD_SOURCES_RULE}: written by another version, not read"
+    roles = section.get("roles")
+    if not isinstance(roles, dict):
+        return "its roles is not an object"
+    for role, entry in roles.items():
+        if role not in SOURCE_ROLES:
+            return f"its roles names {str(role)[:40]!r}, which is not a source role"
+        if not isinstance(entry, dict):
+            return f"its roles.{role} is not an object"
+        if not (isinstance(entry.get("sha256"), str) and _HEX_SHA256.fullmatch(entry["sha256"])):
+            return f"its roles.{role}.sha256 is not a SHA-256 hexdigest"
+        name = entry.get("filename")
+        if not (isinstance(name, str) and name and "/" not in name and "\\" not in name):
+            return f"its roles.{role}.filename is not a file name"
+        if entry.get("named_by") not in NAMED_BY:
+            return f"its roles.{role}.named_by is not one of {', '.join(NAMED_BY)}"
+        receipts = entry.get("receipts")
+        if receipts is not None and not (isinstance(receipts, list) and all(
+                isinstance(r, dict) and isinstance(r.get("name"), str) for r in receipts)):
+            return f"its roles.{role}.receipts is not a list of receipts, each with its name"
+    return None
 
 
 def _build_record_problems(record: Any) -> list:
@@ -701,7 +764,10 @@ def _build_record_problems(record: Any) -> list:
     GET /workspaces could not encode its answer."""
     if not isinstance(record, dict):
         return [f"it is not a JSON object ({type(record).__name__})"]
-    problem = plain_data_problem(record)
+    # The ``sources`` section is held to its own rule (`build_sources_problem`), so
+    # a section that cannot be read never makes the record unread (K01, 2026-12-20).
+    problem = plain_data_problem({key: value for key, value in record.items()
+                                  if key != "sources"})
     if problem is not None:
         return [f"it holds a value that is not plain data: {problem}"]
     problems = []
@@ -720,13 +786,18 @@ def _build_record_problems(record: Any) -> list:
 
 
 def encode_workspace_build(
-    *, built_at: str, code_revision: Mapping[str, Any], split_manifest_sha256: str
+    *, built_at: str, code_revision: Mapping[str, Any], split_manifest_sha256: str,
+    sources: Mapping[str, Any] | None = None,
 ) -> bytes:
     """The bytes of a build record, refused before anything is written when the
-    reader would not read them back (`_build_record_problems`).
+    reader would not read them back (`_build_record_problems`,
+    `build_sources_problem`).
 
     `code_revision` is `src.utils.run_environment.code_revision`'s result, the
-    collector training records as a checkpoint's producer.
+    collector training records as a checkpoint's producer. `sources`, when
+    given, is the ``sources`` section (`BUILD_SOURCES_RULE`; K01, 2026-12-20):
+    a new top-level key, which a reader of an older version ignores, beside the
+    four fields, which keep their meaning.
     """
     record = {
         "schema_version": WORKSPACE_BUILD_SCHEMA_VERSION,
@@ -736,6 +807,12 @@ def encode_workspace_build(
         "code_revision": dict(code_revision),
         "split_manifest_sha256": split_manifest_sha256,
     }
+    if sources is not None:
+        record["sources"] = dict(sources)
+        problem = build_sources_problem(record["sources"])
+        if problem is not None:
+            raise ValueError(f"the build record is refused before it is written: its sources "
+                             f"section: {problem}")
     problems = _build_record_problems(record)
     if problems:
         raise ValueError(f"the build record is refused before it is written: "
@@ -791,7 +868,14 @@ def read_workspace_build(data_dir: Path, split_manifest_sha256: Optional[str]) -
             f"{WORKSPACE_BUILD_FILENAME} describes another {MANIFEST_FILENAME} "
             f"({record['split_manifest_sha256'][:12]}..., this one is "
             f"{split_manifest_sha256[:12]}...), so this dataset's build time is not recorded"))
-    return WorkspaceBuild("recorded", record["built_at"], record["code_revision"])
+    if "sources" not in record:
+        return WorkspaceBuild("recorded", record["built_at"], record["code_revision"])
+    problem = build_sources_problem(record["sources"])
+    if problem is not None:
+        return WorkspaceBuild("recorded", record["built_at"], record["code_revision"],
+                              sources_problem=f"its sources section is not read: {problem}")
+    return WorkspaceBuild("recorded", record["built_at"], record["code_revision"],
+                          sources=record["sources"])
 
 
 def require_manifest_schema(manifest: Dict[str, Any], manifest_path: Path) -> None:
@@ -837,6 +921,10 @@ __all__ = [
     "WORKSPACE_BUILD_FILENAME",
     "WORKSPACE_BUILD_SCHEMA_VERSION",
     "WorkspaceBuild",
+    "BUILD_RECEIPT_FACTS",
+    "BUILD_SOURCES_RULE",
+    "NAMED_BY",
+    "build_sources_problem",
     "encode_workspace_build",
     "read_workspace_build",
     "DATASET_RECORD_ROLE",

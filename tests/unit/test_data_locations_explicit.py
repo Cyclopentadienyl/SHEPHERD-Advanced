@@ -282,8 +282,12 @@ def test_the_source_flags_refuse_in_plain_words(store, tmp_path, monkeypatch):
         return argparse.Namespace(**values)
 
     every = [f"{role}={digest}" for role, digest in store.items()]
-    paths, expected = _named_files(args(source=every))
+    paths, expected, named_by, receipts = _named_files(args(source=every))
     assert expected == store and all(Path(paths[role]).is_file() for role in FILES)
+    # KG K01 (2026-12-20): each named ``store``, with its receipt and the receipt's file name.
+    assert named_by == dict.fromkeys(FILES, "store")
+    assert {role: [(r["method"], r["name"].startswith("receipt-")) for r in found]
+            for role, found in receipts.items()} == {role: [("server_file", True)] for role in FILES}
     other = "0" * 64
     for given, words in (
             (dict(source=[f"mondo={other}"]), r"--source mondo: .*Nothing was read"),

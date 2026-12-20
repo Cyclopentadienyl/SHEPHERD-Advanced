@@ -592,6 +592,33 @@ def test_the_data_flow_passes_and_its_report_names_no_path_or_host(data_flow, tm
     assert sorted(str(p.relative_to(home)) for p in home.rglob("*")) == []
 
 
+def test_the_build_is_given_the_services_own_argument_list(data_flow, monkeypatch):
+    """**One argument list for the service and the probe** (KG K01 commit 2, BACKLOG 123, 2026-12-20; the K01-K03
+    design, D1.2, P2-1): phase K's build is given `workspace_builds.build_job_args`' list, the store by
+    ``--sources-dir`` and each file by ``--source`` and its digest, never a path flag, then the runner's job id
+    and progress file. Until then the probe kept its own copy of the job's path flags, which could drift."""
+    from src.api.services.workspace_builds import BuildForm, build_job_args
+
+    probe, work = data_flow
+    real, seen = probe._data_flow_cli, {}
+
+    def cli(script, argv):
+        if "build-probe-k3" in argv:
+            seen["argv"] = list(argv)
+        return real(script, argv)
+
+    monkeypatch.setattr(probe, "_data_flow_cli", cli)
+    ran = _run_data_flow(probe, work)
+    assert ran["K3"].status == "passed", ran["K3"].detail
+    digests = {role: entry["digest"] for role, entry in ran["K3"].facts["dataset_record"]["sources"].items()}
+    target = work / "k" / "workspaces" / probe.DATA_FLOW_WORKSPACE
+    form = BuildForm(probe.DATA_FLOW_WORKSPACE, digests, **probe.DATA_FLOW_BUILD)
+    assert seen["argv"] == [*build_job_args(target, work / "k" / "sources", digests, form),
+                            *probe._as_job("build-probe-k3", work / "k")]
+    assert not {"--mondo-path", "--hpo-path", "--phenotype-hpoa-path", "--genes-to-phenotype-path",
+                "--expect-sha256"} & set(seen["argv"])
+
+
 def _store_file(work, role):
     [path] = (work / "k" / "sources" / role).glob("*/" + _FIXTURE_NAMES[role])
     return path
@@ -632,22 +659,23 @@ def _rebuilt_in_place(probe, real, work, script, argv):
 
 def _another_mondo(work, argv):
     """The build pointed at a MONDO file with one other byte in its header,
-    and its expected digest dropped: a build that read another file than the
-    one chosen and recorded what it read."""
+    named by path instead of by the digest chosen: a build that read another
+    file than the one chosen and recorded what it read. *KG K01 (2026-12-20):
+    the job names each file by its digest (``--source``); until then this
+    variant changed its ``--mondo-path`` and dropped its expected digest.*"""
     other = work / "other-mondo" / "mondo.obo"
     other.parent.mkdir()
-    mondo = argv[argv.index("--mondo-path") + 1]
-    other.write_bytes(Path(mondo).read_bytes().replace(b"2026-11-03", b"2026-11-04"))
-    out = list(argv)
-    out[out.index("--mondo-path") + 1] = str(other)
-    return _without_expectation(out, "mondo")
+    other.write_bytes(_store_file(work, "mondo").read_bytes().replace(b"2026-11-03", b"2026-11-04"))
+    return _by_path(argv, "mondo", other)
 
 
-def _without_expectation(argv, role):
+def _by_path(argv, role, path):
+    """`argv` with `role`'s ``--source ROLE=SHA256`` replaced by its own path
+    flag naming `path`: a file named by path, whose bytes nothing compares with
+    the digest chosen."""
     out = list(argv)
-    at = next(i for i, a in enumerate(out) if a == "--expect-sha256"
-              and out[i + 1].startswith(role + "="))
-    del out[at:at + 2]
+    at = next(i for i, a in enumerate(out) if a == "--source" and out[i + 1].startswith(role + "="))
+    out[at:at + 2] = [f"--{role.replace('_', '-')}-path", str(path)]
     return out
 
 
@@ -710,7 +738,7 @@ BROKEN = {
         "K4", "the build of taken ended with exit 0", ()),
     "K4: a file not chosen built anyway": (
         "build-probe-k4-not-chosen", "argv",
-        lambda probe, work, argv: _without_expectation(argv, "mondo"),
+        lambda probe, work, argv: _by_path(argv, "mondo", _store_file(work, "mondo")),
         "K4", "the build of not chosen ended with exit 0", ()),
     # T08 review R2-R3 (2026-11-30): an exit 1 is not the refusal by itself,
     # and the job's progress is what its page reads.

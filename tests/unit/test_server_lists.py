@@ -143,7 +143,7 @@ class TestWorkspaces:
             "state": "not_recorded", "built_at": None, "code_revision": None,
             "reason": ("no workspace_build.json beside this split_manifest.json: it was "
                        "built by a revision before M5-1, or its build stopped before "
-                       "writing one")}
+                       "writing one"), "sources": None, "sources_problem": None}
 
     def test_a_build_record_of_another_manifest_is_not_shown(self, demo_workspace, tmp_path):
         root = tmp_path / "root"

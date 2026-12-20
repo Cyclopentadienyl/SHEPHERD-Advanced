@@ -37,6 +37,7 @@ FIXTURE = REPO / "tests" / "fixtures" / "sources"
 FILES = {"mondo": "mondo.obo", "hpo": "hp.obo", "phenotype_hpoa": "phenotype.hpoa",
          "genes_to_phenotype": "genes_to_phenotype.txt"}
 ENDED = ("completed", "failed", "cancelled", "interrupted")
+#: The path flags a build job named its files by until KG K01 (2026-12-20); never in its command line now.
 FLAGS = {"mondo": "--mondo-path", "hpo": "--hpo-path", "phenotype_hpoa": "--phenotype-hpoa-path",
          "genes_to_phenotype": "--genes-to-phenotype-path"}
 
@@ -145,7 +146,10 @@ def test_a_build_with_an_apply_between_two_of_its_reads_takes_one_generation(
     starts takes generation B, every folder and file of it, records exactly
     what its command line holds, and publishes under B's workspaces folder.
     Before the fix it took MONDO from A, the rest from B, recorded A and
-    published under A."""
+    published under A. *KG K01 (2026-12-20): the command line names the files by
+    the reading's source files folder and their digests (``--sources-dir``,
+    ``--source``: `workspace_builds.build_job_args`), which the child resolves
+    in that folder; the record keeps each file's path as before.*"""
     from src.api.services import server_lists, workspace_builds
 
     manager, folders = generations["manager"], generations["folders"]
@@ -153,11 +157,11 @@ def test_a_build_with_an_apply_between_two_of_its_reads_takes_one_generation(
     real = server_lists.resolve_source
     calls = []
 
-    def resolving(role, digest, environ=None):
+    def resolving(role, digest, environ=None, **kwargs):
         calls.append(role)
         if len(calls) == 2:
             answers.append(_apply(generations["values"]("b")))
-        return real(role, digest, environ=environ)
+        return real(role, digest, environ=environ, **kwargs)
 
     monkeypatch.setattr(server_lists, "resolve_source", resolving)
     starts = _captured(manager, monkeypatch)
@@ -172,9 +176,12 @@ def test_a_build_with_an_apply_between_two_of_its_reads_takes_one_generation(
     b = folders["b"]
     assert inputs["workspaces_root"] == str(b["workspaces"])
     assert inputs["sources_dir"] == str(b["sources"])
+    assert _arg(args, "--sources-dir") == inputs["sources_dir"]
+    named = [args[i + 1] for i, arg in enumerate(args) if arg == "--source"]
+    assert named == [f"{role}={generations['digests'][role]}" for role in FLAGS], args
     for role, flag in FLAGS.items():
         assert Path(inputs["files"][role]).parent.parent.parent == b["sources"], (role, inputs)
-        assert _arg(args, flag) == inputs["files"][role], (role, args)
+        assert flag not in args and "--expect-sha256" not in args, (role, args)
     assert _arg(args, "--workspace") == str(b["workspaces"] / "fresh")
     assert manager.job_status(started["job_id"])["inputs"] == inputs
 

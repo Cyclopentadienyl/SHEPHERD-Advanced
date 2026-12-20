@@ -141,21 +141,65 @@ def _contract(workspace: Path) -> dict:
             "origin": record["origin"], "kg_digest": record["kg_digest"]}
 
 
+#: Each role's path flag: a build job never names a file by one (KG K01, 2026-12-20).
+PATH_FLAGS = ("--mondo-path", "--hpo-path", "--phenotype-hpoa-path", "--genes-to-phenotype-path",
+              "--expect-sha256", "--external-dir")
+
+
+def _cli(*args, cwd=None):
+    """The build command as an operator runs it, in this process's environment (the world's folders)."""
+    return subprocess.run([sys.executable, str(SCRIPT), *map(str, args)], cwd=str(cwd or REPO),
+                          capture_output=True, text=True, timeout=600)
+
+
+def _by_source(digests):
+    return [arg for role in ROLES for arg in ("--source", f"{role}={digests[role]}")]
+
+
+BUDGET = ["--feature-dim", "64", "--generate-samples", "--num-train", "200", "--num-val", "50",
+          "--val-disease-fraction", "0.2", "--sample-seed", "42"]
+
+
+def _record_but_the_time(workspace: Path) -> dict:
+    record = json.loads((workspace / "workspace_build.json").read_text())
+    record.pop("built_at")
+    return record
+
+
 # ---------------------------------------------------------------------------
-def test_the_build_job_and_the_cli_publish_the_same_workspace(world):
+def test_the_build_job_and_the_cli_publish_the_same_workspace(world, monkeypatch, capsys):
     """A11, A20: the fixture's four files, kept in the store, built through
     `start_build` (a real child of the runner) and through the CLI by hand
     from the same files. Both are published whole, both pass the full
     workspace check and the server's listing, and their content is the same
-    (graph digests, cohorts, allocation, dataset record)."""
-    from scripts.build_knowledge_graph import build_knowledge_graph
+    (graph digests, cohorts, allocation, dataset record).
+
+    **One resolution** (KG K01 commit 2, BACKLOG 123, 2026-12-20; the K01-K03
+    design, D1.2-D1.4): the job is given the store by ``--sources-dir`` and each
+    file by ``--source`` and the form's digest, never a path flag
+    (`workspace_builds.build_job_args`), and its record keeps each file's path
+    as before; its build record equals a CLI ``--source`` build's but for the
+    time, each file named ``store`` with its receipts' facts; a build that names
+    its files by path records ``path`` and no receipt, and says so after its
+    summary."""
+    from scripts.build_knowledge_graph import NAMED_BY_PATH, build_knowledge_graph
     from src.api.services import server_lists
-    from src.api.services.workspace_builds import BuildForm, start_build
+    from src.api.services.workspace_builds import BuildForm, build_job_args, start_build
     from src.evaluation.workspace_check import verify_workspace
 
     manager, root = world["manager"], world["root"]
+    starts = []
+    real_start = manager.start_data_job
+    monkeypatch.setattr(manager, "start_data_job",
+                        lambda kind, **kwargs: starts.append(kwargs) or real_start(kind, **kwargs))
     started = start_build(_form(world))
     assert started["success"], started
+    [given] = starts
+    assert given["args"] == build_job_args(root / "fixture", world["sources"], world["digests"],
+                                           _form(world))
+    assert given["args"][:4] == ["--workspace", str(root / "fixture"), "--sources-dir",
+                                 str(world["sources"])]
+    assert not set(PATH_FLAGS) & set(given["args"]), given["args"]
     status = _wait(manager, started["job_id"])
     assert status["status"] == "completed", (status, _log(manager, started["job_id"]))
     assert status["progress"]["stage"] == "published"
@@ -169,9 +213,23 @@ def test_the_build_job_and_the_cli_publish_the_same_workspace(world):
     listed = {item.name: item for item in server_lists.list_workspaces().items}
     assert "fixture" in listed and _hidden(root) == []
 
+    assert sorted(status["inputs"]["files"]) == sorted(ROLES), "the record keeps each file's path"
+    sources = json.loads((built / "workspace_build.json").read_text())["sources"]
+    assert {role: (entry["named_by"], entry["sha256"], [r["method"] for r in entry["receipts"]])
+            for role, entry in sources["roles"].items()} == {
+        role: ("store", world["digests"][role], ["server_file"]) for role in ROLES}
+    assert str(world["tmp"]) not in json.dumps(sources), "no path in the record the list answers"
+
+    by_source = _cli("--workspace", world["tmp"] / "by-source" / "fixture", "--sources-dir",
+                     world["sources"], *_by_source(world["digests"]), *BUDGET)
+    assert by_source.returncode == 0, by_source.stderr[-3000:]
+    assert "Built from files named by path" not in by_source.stdout
+    assert _record_but_the_time(world["tmp"] / "by-source" / "fixture") == _record_but_the_time(built)
+
     by_hand = world["tmp"] / "by-hand" / "fixture"
     paths = {role: server_lists.resolve_source(role, digest)
              for role, digest in world["digests"].items()}
+    capsys.readouterr()
     build_knowledge_graph(
         external_dir=world["tmp"], workspace=by_hand, generate_samples=True,
         num_train=200, num_val=50, val_disease_fraction=0.2, sample_seed=42, feature_dim=64,
@@ -181,6 +239,11 @@ def test_the_build_job_and_the_cli_publish_the_same_workspace(world):
     verify_workspace(by_hand)
     assert _contract(by_hand) == _contract(built)
     assert {entry[0]: entry[2] for entry in _contract(built)["sources"]} == world["digests"]
+    by_path = json.loads((by_hand / "workspace_build.json").read_text())["sources"]["roles"]
+    assert {role: (entry["named_by"], entry["receipts"]) for role, entry in by_path.items()} == \
+        dict.fromkeys(ROLES, ("path", None))
+    assert capsys.readouterr().out.rstrip().splitlines()[-1] == NAMED_BY_PATH.format(
+        roles="mondo, hpo, phenotype_hpoa, genes_to_phenotype")
 
 
 @pytest.mark.parametrize("rewrite", [
@@ -518,6 +581,34 @@ def test_a_build_child_whose_service_died_publishes_nothing(world, held, tmp_pat
     assert not staging.exists(), "an orphaned build left its staging"
     progress = json.loads((tmp_path / f"{job_id}.progress.json").read_text())
     assert progress["stage"] != "published"
+
+
+def test_sources_dir_names_the_folder_source_resolves_in(world, monkeypatch, tmp_path):
+    """KG K01 commit 2 (2026-12-20; the K01-K03 design, D1.2): ``--source`` resolves in the folder
+    ``--sources-dir`` names, not in the one in effect; without the flag, in the one in effect, as before.
+    ``--sources-dir`` without ``--source``, or naming a folder its rule refuses, is refused with exit 2 before
+    anything is read or written."""
+    empty = tmp_path / "another-sources"
+    empty.mkdir()
+    monkeypatch.setenv("SHEPHERD_SOURCES_DIR", str(empty))
+    named = _cli("--workspace", tmp_path / "named" / "fixture", "--sources-dir", world["sources"],
+                 *_by_source(world["digests"]), *BUDGET)
+    assert named.returncode == 0, named.stderr[-3000:]
+    in_effect = _cli("--workspace", tmp_path / "in-effect" / "fixture", *_by_source(world["digests"]),
+                     *BUDGET)
+    assert in_effect.returncode == 1 and "--source mondo: no mondo file with the digest" in in_effect.stderr
+    assert not (tmp_path / "in-effect").exists()
+
+    alone = _cli("--workspace", tmp_path / "alone" / "fixture", "--sources-dir", world["sources"],
+                 "--mondo-path", FIXTURE / "mondo.obo", *BUDGET)
+    assert alone.returncode == 2 and "give --source ROLE=SHA256 with it" in alone.stderr, alone.stderr
+    for folder in ("relative/sources", tmp_path / "not-there"):
+        refused = _cli("--workspace", tmp_path / "refused" / "fixture", "--sources-dir", folder,
+                       *_by_source(world["digests"]), *BUDGET)
+        assert refused.returncode == 2 and refused.stderr.startswith(f"--sources-dir {folder}: "), \
+            refused.stderr
+        assert "Nothing was read or written." in refused.stderr and "Traceback" not in refused.stderr
+    assert not (tmp_path / "alone").exists() and not (tmp_path / "refused").exists()
 
 
 def test_the_build_job_type_is_a_data_job_of_the_build_script():

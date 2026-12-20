@@ -107,7 +107,7 @@ class TestNotBoundByTheManifest:
         original = workspace_module.write_workspace_build
         later = datetime(2030, 1, 2, 3, 4, 5, tzinfo=timezone.utc)
         monkeypatch.setattr(workspace_module, "write_workspace_build",
-                            lambda ws: original(ws, now=later))
+                            lambda ws, **kwargs: original(ws, now=later, **kwargs))
         _write(tmp_path / "ws")
         second = tmp_path / "ws"
         assert file_sha256(second / "split_manifest.json") == file_sha256(
@@ -235,7 +235,7 @@ class TestTheReaderSaysNotRecorded:
             built_at="2026-10-20T00:00:00Z", code_revision=_REVISION,
             split_manifest_sha256="c" * 64))
         read = read_workspace_build(tmp_path, "c" * 64)
-        assert read == ("recorded", "2026-10-20T00:00:00Z", _REVISION, None)
+        assert read == ("recorded", "2026-10-20T00:00:00Z", _REVISION, None, None, None)
 
     def test_a_record_4f634d2_wrote_is_recorded_as_written(self, tmp_path):
         """K00's historical load (2026-12-19): the build record 4f634d2 wrote
@@ -246,6 +246,7 @@ class TestTheReaderSaysNotRecorded:
         read = read_workspace_build(workspace, file_sha256(workspace / "split_manifest.json"))
         assert (read.state, read.built_at) == ("recorded", "2026-12-19T09:16:00Z")
         assert read.code_revision["state"] == "unrecorded" and read.code_revision["revision"] is None
+        assert (read.sources, read.sources_problem) == (None, None), "built before K01: none"
 
 
 def test_the_writer_refuses_what_the_reader_would_not_read():
@@ -255,3 +256,80 @@ def test_the_writer_refuses_what_the_reader_would_not_read():
     with pytest.raises(ValueError, match="split_manifest_sha256"):
         encode_workspace_build(built_at="2026-10-20T00:00:00Z", code_revision=_REVISION,
                                split_manifest_sha256="short")
+
+
+# ---------------------------------------------------------------------------
+# The sources section (KG K01 commit 2, BACKLOG 123, 2026-12-20)
+# ---------------------------------------------------------------------------
+_SECTION = {"rule": "build-sources/1", "roles": {
+    "hpo": {"sha256": "6" * 64, "filename": "hp.obo", "named_by": "store",
+            "receipts": [{"name": "receipt-20261221T090000Z-sources-1.json", "method": "download",
+                          "acquired_at": "2026-12-21T09:00:00Z",
+                          "declared_version": "hp/releases/2026-09-01"}]},
+    "genes_to_phenotype": {"sha256": "6" * 64, "filename": "genes_to_phenotype.txt",
+                           "named_by": "path", "receipts": None}}}
+
+
+class TestTheSourcesSection:
+    """**How each file was named, in the build record** (the K01-K03 design, revision 3, D1.3, D1.4, §3.3): a
+    new top-level ``sources`` section beside the four fields, of the rule ``build-sources/1``, which an older
+    version's reader ignores (F5) and the export carries byte for byte (F14). It holds no path: the workspaces
+    list answers anyone. A section this version cannot read is said, never read, and never makes the record
+    ``not_recorded``."""
+
+    def test_written_and_read_back(self, tmp_path):
+        (tmp_path / WORKSPACE_BUILD_FILENAME).write_bytes(encode_workspace_build(
+            built_at="2026-10-20T00:00:00Z", code_revision=_REVISION, split_manifest_sha256="c" * 64,
+            sources=_SECTION))
+        record = json.loads((tmp_path / WORKSPACE_BUILD_FILENAME).read_text(encoding="utf-8"))
+        assert sorted(record) == ["built_at", "code_revision", "schema_version", "sources",
+                                  "split_manifest_sha256", "what_this_is"]
+        read = read_workspace_build(tmp_path, "c" * 64)
+        assert (read.state, read.sources, read.sources_problem) == ("recorded", _SECTION, None)
+
+    def test_a_write_with_no_section_writes_none(self, built):
+        """The demo and every caller that names no files (`write_workspace` without `build_sources`)."""
+        workspace, _, _ = built
+        assert "sources" not in json.loads((workspace / WORKSPACE_BUILD_FILENAME).read_text(encoding="utf-8"))
+        read = read_workspace_build(workspace, file_sha256(workspace / "split_manifest.json"))
+        assert (read.state, read.sources, read.sources_problem) == ("recorded", None, None)
+
+    @pytest.mark.parametrize("change, fragment", [
+        (lambda s: s.update(rule="build-sources/2"), "written by another version, not read"),
+        (lambda s: s.update(roles=[]), "roles is not an object"),
+        (lambda s: s["roles"].update(hp={}), "'hp', which is not a source role"),
+        (lambda s: s["roles"]["hpo"].update(sha256="short"), "roles.hpo.sha256 is not a SHA-256"),
+        (lambda s: s["roles"]["hpo"].update(filename="/srv/sources/hp.obo"), "roles.hpo.filename is not a"),
+        (lambda s: s["roles"]["hpo"].update(named_by="guessed"), "roles.hpo.named_by is not one of"),
+        (lambda s: s["roles"]["hpo"].update(receipts=[{"method": "download"}]),
+         "roles.hpo.receipts is not a list of receipts"),
+        (lambda s: s["roles"]["hpo"].update(filename="bad\ud800name"), "not plain data"),
+    ], ids=["another-rule", "roles-not-an-object", "not-a-role", "digest", "a-path", "named-by",
+            "receipt-without-name", "not-text"])
+    def test_a_section_this_version_cannot_read_is_said_and_the_record_stays_recorded(
+            self, tmp_path, change, fragment):
+        record = json.loads(encode_workspace_build(
+            built_at="2026-10-20T00:00:00Z", code_revision=_REVISION, split_manifest_sha256="c" * 64))
+        section = json.loads(json.dumps(_SECTION))
+        change(section)
+        record["sources"] = section
+        text = json.dumps(record)  # a lone surrogate as JSON's escape, as a hand edit leaves it
+        (tmp_path / WORKSPACE_BUILD_FILENAME).write_text(text, encoding="utf-8")
+        read = read_workspace_build(tmp_path, "c" * 64)
+        assert (read.state, read.built_at, read.sources) == ("recorded", "2026-10-20T00:00:00Z", None)
+        assert read.sources_problem.startswith("its sources section is not read: ")
+        assert fragment in read.sources_problem
+        with pytest.raises(ValueError, match="its sources section"):
+            encode_workspace_build(built_at="2026-10-20T00:00:00Z", code_revision=_REVISION,
+                                   split_manifest_sha256="c" * 64,
+                                   sources=json.loads(text)["sources"])
+
+    def test_the_writer_refuses_a_section_before_anything_is_written(self, tmp_path):
+        from scripts.setup_demo import build_demo_kg
+        from src.kg.workspace import SampleBudget, WorkspaceRefusal, write_workspace
+
+        with pytest.raises(WorkspaceRefusal, match="the sources section this build would record"):
+            write_workspace(build_demo_kg(), tmp_path / "ws", feature_dim=8,
+                            samples=SampleBudget(num_train=20, num_val=5, val_disease_fraction=0.2),
+                            build_sources={"rule": "build-sources/1", "roles": {"hp": {}}})
+        assert not (tmp_path / "ws").exists()

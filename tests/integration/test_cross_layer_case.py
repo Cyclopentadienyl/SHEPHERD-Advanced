@@ -12,9 +12,10 @@ naming each stored file by its digest (``--source``), as an operator or the serv
   broken once (a refused receipt; a refused data file; the build by hand and as a service job, whose words are
   observed and pinned here, then the restored build);
 - **K01's column** is `xfail(strict=True, raises=AssertionError)` until the commit that makes it pass, which removes
-  that mark: the build record's ``sources`` section and the package carrying it (commit 2), each receipt's release
-  and the HPO trio (commit 3), the warning mark for another phenotype.hpoa file of one release (part 2, the Sources
-  page), and a refused receipt said by its class, with no system text (N3's words, at integration).
+  that mark: the build record's ``sources`` section and the package carrying it (commit 2, which removed their
+  marks and the two cells of today's column they replace, 2026-12-20), each receipt's release and the HPO trio
+  (commit 3), the warning mark for another phenotype.hpoa file of one release (part 2, the Sources page), and a
+  refused receipt said by its class, with no system text (N3's words, at integration).
 
 E6's ranking, E7a and E8 need a training run or an older version's code: `tests/fixtures/cross_layer/run_case.py`
 runs them as a script on the step's local combined copy (the fixture's README).
@@ -210,10 +211,6 @@ class TestE1SourcesToday:
         variants = {v: _receipts(case, v)["phenotype_hpoa"]["declared_version"] for v in run_case.VARIANTS}
         assert variants == dict.fromkeys(run_case.VARIANTS, "2026-12-20")
 
-    def test_the_build_record_has_no_sources_section(self, case):
-        """Today: the four existing fields (and what it is); K01 commit 2 adds ``sources``."""
-        assert sorted(_build_record(case.workspace["base"])) == column("E1")["build_record_keys"]
-
     def test_provenance_is_kept_by_k01(self, case):
         """Schema 1; the annotation files' declared version null (phenotype.hpoa's reaches its receipt, never
         provenance: K09); the three counters. K01 keeps it byte for byte."""
@@ -290,8 +287,6 @@ class TestE7bToday:
         members = [p.relative_to(package).as_posix() for p in package.rglob("*") if p.is_file()]
         [copied] = [m for m in members if m.endswith("/workspace_build.json")]
         assert (package / copied).read_bytes() == (case.workspace["base"] / "workspace_build.json").read_bytes()
-        assert ("sources" in json.loads((package / copied).read_text(encoding="utf-8"))) is \
-            today["build_record_has_sources"]
         assert not any("derived/" in member for member in members) and not today["derived_member"]
 
 
@@ -447,9 +442,9 @@ class TestABrokenReadToday:
 # ---------------------------------------------------------------------------
 class TestK01Column:
 
-    @pytest.mark.xfail(strict=True, raises=AssertionError,
-                       reason="K01 commit 2: the build record's sources section (D1.3, D1.4)")
     def test_e1_the_build_record_says_how_each_file_was_named(self, case):
+        """K01 commit 2: the four fields kept, and ``sources``: each role's file named by ``store``, its
+        digest and name, and its receipts' facts; no path."""
         k01 = column("E1", "k01")["build_record_sources"]
         record = _build_record(case.workspace["base"])
         assert sorted(set(record) - {"sources"}) == column("E1", "k01")["build_record_keys_kept"]
@@ -463,9 +458,8 @@ class TestK01Column:
         text = json.dumps(sources)
         assert str(case.top) not in text, "no absolute path: the workspaces list answers anyone"
 
-    @pytest.mark.xfail(strict=True, raises=AssertionError,
-                       reason="K01 commit 2: the package carries the build record's sources section (F14)")
     def test_e7b_the_package_carries_the_sources_section(self, case):
+        """K01 commit 2: the export copies the build record byte for byte, its ``sources`` with it (F14)."""
         k01 = column("E7b", "k01")
         package = _export(case, "xcase-pkg-e7b-k01")
         record = json.loads((package / "shepherd-package.json").read_text(encoding="utf-8"))
