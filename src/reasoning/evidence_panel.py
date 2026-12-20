@@ -200,16 +200,11 @@ def _are(count: int) -> str:
     return "is" if count == 1 else "are"
 
 
-def _recorded_counts(evidence: CandidateEvidence) -> dict[str, int]:
-    """How many of the row's direct matches record each kind of no observed
-    frequency (K00 items 2 and 12)."""
-    return words.recorded_counts([{"recorded": kind} for _, kind, _ in evidence.recorded])
-
-
 def _recorded_sentences(evidence: CandidateEvidence) -> str:
-    """What those matches recorded and its limit, after the count of them
-    (" 1 of them has frequency 0 recorded …"), or ""."""
-    said = words.recorded_sentences(_recorded_counts(evidence))
+    """What the row's direct matches recorded at no observed frequency (K00
+    items 2 and 12) and its limit, after the count of them (" 1 of them has
+    frequency 0 recorded …"), or ""."""
+    said = words.recorded_sentences(evidence.recorded_counts)
     return f" {said}" if said else ""
 
 
@@ -321,7 +316,7 @@ class EvidencePanel:
             evidence_label=words.evidence_label(
                 status, matched=exact_matches, used=len(evidence.inputs),
                 kinds=evidence.kinds, shortest=evidence.shortest,
-                recorded=_recorded_counts(evidence)),
+                recorded=evidence.recorded_counts),
             summary=summary,
             exact_matches=exact_matches,
             inputs_used=len(evidence.inputs),

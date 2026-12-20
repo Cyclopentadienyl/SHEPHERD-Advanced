@@ -370,9 +370,10 @@ def test_the_api_names_a_direct_annotation_recorded_at_zero_or_as_excluded(
     demo child, Seizure → Dravet recorded at 0/7 (0.0) and delay → Rett at
     Excluded (0.005) read "Direct annotation 1/2", as delay → CDKL5 at 0.7
     does. The API's evidence names what was recorded (`evidence_label`, the
-    package's `qualified_matches`, the exact path's `recorded`), the matches
-    and every row's rank and unrounded score stay as they were, explanations
-    on and off (R06 on the trained child)."""
+    package's `qualified_matches`, the exact path's `recorded`; with
+    explanations off, `evidence_label` alone), the matches and every row's
+    rank and unrounded score stay as they were, explanations on and off (R06
+    on the trained child)."""
     before = _post(client, phenotypes=[SEIZURE, DELAY])
     _set_weight(monkeypatch, pipeline, SEIZURE, DRAVET, 0.0)
     _set_weight(monkeypatch, pipeline, DELAY, RETT, 0.005)
@@ -388,7 +389,13 @@ def test_the_api_names_a_direct_annotation_recorded_at_zero_or_as_excluded(
     assert rows[CDKL5]["evidence_package"]["qualified_matches"] == []
     exact = [p for p in rows[RETT]["evidence_package"]["paths"] if p["kind"] == "exact"]
     assert [p.get("recorded") for p in exact] == ["excluded_or_rare"]
-    assert all(c["evidence_label"] is None for c in off["candidates"])
+    # F1 (fix round 1): with explanations off the label was None for every
+    # row, so Dravet's and Rett's matches read as plainly as CDKL5's.
+    labels = {c["disease_id"]: c["evidence_label"] for c in off["candidates"]}
+    assert (labels.pop(DRAVET), labels.pop(RETT)) == (
+        "Not requested · 1 not observed", "Not requested · 1 Excluded or 0.5%")
+    assert set(labels.values()) == {None}
+    assert all(c["evidence_package"] is None for c in off["candidates"])
 
 
 # ------------------------------------------------------------------ R08

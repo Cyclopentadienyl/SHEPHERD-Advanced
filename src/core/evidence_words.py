@@ -77,7 +77,9 @@ SEARCH_LIMITED, MORE_NOT_SHOWN = "search_limited", "more_not_shown"
 # as 0.005. Such an edge is still a direct annotation (it matches and is
 # counted in x/y, and no edge is hidden by its weight), but it is never said
 # as unqualified support: wherever the row's evidence is said, the value
-# recorded and what the graph cannot tell are said with it. Any other weight
+# recorded and what the graph cannot tell are said with it; with explanations
+# off, where no package is built and the match is still listed, its label
+# alone says it ("Not requested · 1 not observed"). Any other weight
 # (a low positive such as 0.02, a missing or a true 100% frequency, both 1.0)
 # reads as before. Which source rows a value came from, NOT records and
 # conflicts are K03's (a raw evidence file), not this rule's.
@@ -207,9 +209,11 @@ def evidence_label(status: str, *, matched: int | None, used: int, kinds: Sequen
     `recorded` (`recorded_counts`) qualifies the direct annotations counted:
     "Direct annotation 2/3 · 1 not observed". `matched` None is a row whose
     direct annotations could not be read (R08): "Could not be fully checked,
-    direct not read", never a count."""
+    direct not read", never a count. With explanations off, `recorded`
+    qualifies the matches the row still lists: "Not requested · 1 not
+    observed" (`not_requested_label`)."""
     if status == NOT_REQUESTED:
-        return "Not requested"
+        return _qualified("Not requested", recorded)
     if status == INCOMPLETE:
         if matched is None:
             return "Could not be fully checked, direct not read"
@@ -225,6 +229,34 @@ def evidence_label(status: str, *, matched: int | None, used: int, kinds: Sequen
     if status == NONE_IN_SCOPE:
         return "Nothing found within the checked scope"
     raise ValueError(f"unknown evidence status {status!r}")
+
+
+def not_requested_label(recorded: Mapping[str, int] | None) -> str | None:
+    """A row's words with explanations off (F1, fix round 1): None, as
+    before, unless a direct match it lists (`matching_phenotypes`, filled
+    either way) records no observed frequency; that match is never listed
+    unqualified, so the words name what was recorded: "Not requested · 1
+    not observed". With no package, they are all the row carries of it."""
+    if not recorded:
+        return None
+    return evidence_label(NOT_REQUESTED, matched=0, used=0, recorded=recorded)
+
+
+def not_requested_recorded(label: Any) -> dict[str, int]:
+    """`not_requested_label`'s counts read back from its words, in
+    `RECORDED_KINDS` order ({} for any other words): what a row with no
+    package says its listed matches recorded, without saying which."""
+    head = evidence_label(NOT_REQUESTED, matched=0, used=0) + QUALIFIER_SEP
+    if not isinstance(label, str) or not label.startswith(head):
+        return {}
+    by_words = {words: kind for kind, words in RECORDED_WORDS.items()}
+    counts: dict[str, int] = {}
+    for part in label[len(head):].split(", "):
+        n, _, words = part.partition(" ")
+        if not n.isdigit() or words not in by_words:
+            return {}
+        counts[by_words[words]] = int(n)
+    return {kind: counts[kind] for kind in RECORDED_KINDS if kind in counts}
 
 
 def is_described(package: Any) -> bool:

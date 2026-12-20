@@ -61,6 +61,7 @@ from src.kg.phenotype_normalisation import (
     PHENOTYPE_NORMALISATION_VERSION,
     normalise_phenotypes,
 )
+from src.core.evidence_words import not_requested_label
 from src.core.types import (
     SCORING_MODE_SP_STATES,
     TASK_SCORING_MODES,
@@ -1377,12 +1378,18 @@ class DiagnosisPipeline:
         if not include_explanations and any(
                 found.failed == EXACT_UNREAD for found in evidence.values()):
             raise ResultRefused("EVIDENCE_UNREAD", EVIDENCE_UNREAD_REFUSAL)
+        # K00 items 2 and 12 (F1, fix round 1): a match recorded at no observed
+        # frequency is never listed unqualified. With explanations off there
+        # is no package to name it, so the row's label does ("Not requested ·
+        # 1 not observed"; None, as before, for any other row).
         candidates = [
             replace(candidate,
                     matching_phenotypes=list(found.matching),
                     supporting_genes=self._extract_supporting_genes(list(found.paths)),
                     reasoning_paths=[list(p.nodes) for p in found.listed_by_nodes(5)],
-                    evidence_sources=self._determine_evidence_sources(list(found.paths)))
+                    evidence_sources=self._determine_evidence_sources(list(found.paths)),
+                    evidence_label=(None if include_explanations else
+                                    not_requested_label(found.recorded_counts)))
             for candidate in candidates
             for found in [evidence[str(candidate.disease_id)]]
         ]

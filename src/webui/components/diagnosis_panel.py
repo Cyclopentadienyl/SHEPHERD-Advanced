@@ -353,6 +353,29 @@ def _recorded_of(candidate: Mapping[str, Any]) -> dict[str, str]:
             if isinstance(m, Mapping) and m.get("recorded") in _ev.RECORDED_WORDS}
 
 
+def _unnamed_recorded(candidate: Mapping[str, Any]) -> dict[str, int]:
+    """A row with no package (explanations off) whose label says a match it
+    lists records no observed frequency ("Not requested · 1 not observed",
+    F1 of fix round 1): how many of each kind, without which ({} otherwise)."""
+    if candidate.get("evidence_package"):
+        return {}
+    return _ev.not_requested_recorded(candidate.get("evidence_label"))
+
+
+#: With explanations off, what is said in place of naming the match (the
+#: page's words, then the report's).
+RECORDED_UNNAMED = ("Explanations were off for this run (Options), so which phenotype is not "
+                    "named.")
+RECORDED_UNNAMED_MD = "Explanations were off for this run, so which phenotype is not named."
+
+
+def _unnamed_lines(counts: Mapping[str, int]) -> list[str]:
+    """Each kind's count with what was recorded and its limit: "1 not
+    observed: frequency 0 recorded (0 of n, or 0%), and this graph …"."""
+    return [f"{n} {_ev.RECORDED_WORDS[kind]}: {_ev.recorded_said(kind)}."
+            for kind, n in counts.items()]
+
+
 def _qualifier(kind: str | None) -> str:
     """A match's or an exact path's qualifier in plain words: " · not
     observed" (the report's; the page draws `_SEP`), or ""."""
@@ -383,6 +406,10 @@ def _evidence_state(candidate: Mapping[str, Any], *, short: bool = True
     label = candidate.get("evidence_label") or (pkg or {}).get("evidence_label")
     if not pkg and not label:
         return EVIDENCE_STATUS_MARKS[_ev.NOT_REQUESTED], NOT_REQUESTED_WORDS, False
+    if _unnamed_recorded(candidate):
+        # Explanations off, a listed match recorded at no observed frequency:
+        # to watch, as with explanations on (K00 items 2 and 12).
+        return "warn", str(label), False
     return EVIDENCE_MARKS.get(label), str(label or "—"), label in _ev.LEGACY_LABELS
 
 
@@ -1669,6 +1696,11 @@ def _build_results_report_md(result: Dict[str, Any]) -> str:
                      for t in c.get("matching_phenotypes") or []]
             lines += [f"**Phenotypes annotated to this disease** ({match[0]} of {match[1]} "
                       f"used): {', '.join(found) or 'none'}", ""]
+            unnamed = _unnamed_recorded(c)
+            if unnamed:
+                # Explanations off: how many, not which (F1, fix round 1).
+                lines += ["*" + _md_text(" ".join(_unnamed_lines(unnamed) + [RECORDED_UNNAMED_MD]))
+                          + "*", ""]
         lines += [
             "**Evidence**",
             "",
@@ -1800,7 +1832,8 @@ FIELD_HELP = {
     "dx_explanations": (
         "Explanations",
         "Ask for each candidate's evidence and written explanation.\n\n"
-        "Off, the ranking is the same, and Evidence, Explanation and Paths stay empty.",
+        "Off, the ranking is the same, and Evidence, Explanation and Paths stay empty. A match "
+        "recorded as not observed or Excluded is still marked ▲ in Evidence.",
     ),
 }
 
@@ -2479,7 +2512,9 @@ def evidence_html(candidate: Mapping[str, Any], explanations: bool = True) -> st
                "candidate.")
         lead = (f'<p class="shep-dx-ev-label">{evidence_cell_html(candidate, strong=True)}</p>'
                 if not explanations else "")
-        return f'{lead}<p class="shep-muted">{_e(why)}</p>'
+        recorded = "".join(f'<p class="shep-note">{_e(line)}</p>'
+                           for line in _unnamed_lines(_unnamed_recorded(candidate)))
+        return f'{lead}<p class="shep-muted">{_e(why)}</p>{recorded}'
     genes = candidate.get("supporting_genes") or []
     rows: List[Tuple[str, str]] = []
     summary = pkg.get("summary")
@@ -2593,11 +2628,14 @@ def phenotypes_html(candidate: Mapping[str, Any],
             f"<li>{term_html(t, names)}{_words_html(_qualifier(recorded.get(t)))}</li>"
             for t in terms) + "</ul>")
 
+    # With explanations off only their count is carried (F1, fix round 1).
+    unnamed = _unnamed_recorded(candidate)
+    notes = ([_ev.recorded_line(kind) for kind in _ev.RECORDED_KINDS if kind in recorded.values()]
+             or (_unnamed_lines(unnamed) + [RECORDED_UNNAMED] if unnamed else []))
     if found:
         body = (f'<p class="shep-dx-sub-h"><b>Annotated to this disease ({len(found)})</b></p>'
-                + listed(found) + "".join(
-                    f'<p class="shep-note">{_e(_ev.recorded_line(kind))}</p>'
-                    for kind in _ev.RECORDED_KINDS if kind in recorded.values()))
+                + listed(found) + "".join(f'<p class="shep-note">{_e(note)}</p>'
+                                          for note in notes))
     else:
         body = ('<p class="shep-muted">None of the query\'s phenotypes is annotated directly to '
                 'this disease.</p>')

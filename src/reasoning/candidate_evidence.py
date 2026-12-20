@@ -161,6 +161,13 @@ class CandidateEvidence:
         return min((p.length for p in self.paths), default=None)
 
     @property
+    def recorded_counts(self) -> dict[str, int]:
+        """How many of the matches record each kind of no observed frequency
+        (`recorded`), in `evidence_words.RECORDED_KINDS` order: what the
+        row's words say beside them, explanations on or off."""
+        return words.recorded_counts([{"recorded": kind} for _, kind, _ in self.recorded])
+
+    @property
     def found_by_kind(self) -> dict[str, int]:
         """How many paths of each kind were found, for the kinds found, in
         listing order: counted over every path, never a list cut for display."""

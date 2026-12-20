@@ -1873,6 +1873,24 @@ def test_the_diagnosis_csv_names_a_direct_annotation_recorded_at_zero_or_as_excl
     assert "recorded" not in rows[2]["evidence_summary"]
 
 
+def test_the_diagnosis_csv_names_such_a_match_with_explanations_off_too():
+    """F1 (fix round 1): with explanations off every row read "Not requested"
+    beside its match, the zero and the Excluded one as plainly as the 0.9.
+    Their `evidence_label` now names what was recorded; the 0.9 reads as
+    before; the matches and the empty evidence columns stay."""
+    pytest.importorskip("gradio")
+    from src.webui.components import diagnosis_panel as dp
+    from tests.unit import test_diagnosis_panel as t
+
+    result = t._recorded_result(t._RECORDED, targets=("D1", "D2", "D3"), explanations=False)
+    rows = list(csv.DictReader(io.StringIO(dp._build_results_csv(result))))
+    assert [r["evidence_label"] for r in rows] == [
+        "Not requested · 1 not observed", "Not requested · 1 Excluded or 0.5%", "Not requested"]
+    assert [r["matching_phenotypes"] for r in rows] == ["HP:0000001"] * 3
+    assert {r["evidence_summary"] + r["num_direct_paths"] + r["evidence_mode"]
+            for r in rows} == {""}
+
+
 def test_the_diagnosis_csv_tells_the_r08_states_apart(monkeypatch):
     """R08 (Codex's R8 review, CHECKS 2): the direct annotations unread, the
     two-step relations unread, a search cut short, nothing found in the

@@ -1169,12 +1169,24 @@ def test_a_row_with_no_exact_edge_reads_as_before_beside_a_zero_elsewhere():
     assert zero.evidence_label == "Direct annotation 1/1 · 1 not observed"
 
 
-def test_explanations_off_carry_the_match_and_no_words():
-    """Control: with explanations off a row carries its matches and no
-    evidence words (the API's contract); the zero is not dropped from them."""
-    candidate, = _recorded([("P1", POD, "D1", 0.0)], explanations=False)
-    assert candidate.matching_phenotypes == [_P1]
-    assert (candidate.evidence_package, candidate.evidence_label) == (None, None)
+def test_explanations_off_carry_the_match_and_name_what_it_recorded():
+    """F1 (fix round 1): with explanations off a row carries its matches and
+    no package, and its label was None, so a match recorded at 0/7 or as
+    Excluded read as plainly as one at 0.9 wherever it was listed. Such a
+    row's label now names what was recorded ("Not requested · 1 not
+    observed"), a row whose matches record support keeps none (None, as
+    before), and no match is dropped."""
+    p2 = _token_id("P2").local_id
+    edges = [("P1", POD, "D1", 0.0), ("P1", POD, "D2", 0.005), ("P1", POD, "D3", 0.9),
+             ("P1", POD, "D4", 0.9), ("P2", POD, "D4", 0.0), ("P1", POD, "D5", 0.005),
+             ("P2", POD, "D5", 0.0)]
+    rows = _recorded(edges, used=("P1", "P2"), targets=("D1", "D2", "D3", "D4", "D5"),
+                     explanations=False)
+    assert [c.evidence_package for c in rows] == [None] * 5
+    assert [c.evidence_label for c in rows] == [
+        "Not requested · 1 not observed", "Not requested · 1 Excluded or 0.5%", None,
+        "Not requested · 1 not observed", "Not requested · 1 not observed, 1 Excluded or 0.5%"]
+    assert [c.matching_phenotypes for c in rows] == [[_P1]] * 3 + [[_P1, p2]] * 2
 
 
 def test_the_recorded_values_change_no_rank_or_score_with_explanations_on_or_off():

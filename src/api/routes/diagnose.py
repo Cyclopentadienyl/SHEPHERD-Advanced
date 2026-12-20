@@ -298,8 +298,9 @@ _MATCHING_PHENOTYPES_DESCRIPTION = (
     "Filled whether or not explanations are requested. An annotation whose "
     "recorded frequency is 0 (0/n, 0%) or the 0.005 Excluded shares with 0.5% "
     "and 1/200 is a match too; the evidence package names it "
-    "(qualified_matches). In a row whose evidence package says its direct "
-    "annotations could not be read (coverage.failed exact_unread) it is empty "
+    "(qualified_matches), and with explanations off evidence_label says how "
+    "many ('Not requested · 1 not observed'). In a row whose evidence package "
+    "says its direct annotations could not be read (coverage.failed exact_unread) it is empty "
     "and unknown, not 'none matched'; with explanations off, a result with "
     "such a row is refused (EVIDENCE_UNREAD) rather than answered."
 )
@@ -360,7 +361,9 @@ class _ServedCandidate(_Candidate):
         "shortest n steps', 'Search limited, nothing found yet', 'Nothing found within the "
         "checked scope', 'Could not be fully checked, direct x/y' (the two-step relations "
         "could not be read) or 'Could not be fully checked, direct not read' (the direct "
-        "annotations could not be read); null when explanations were not requested. Direct matches whose edge records no observed frequency are "
+        "annotations could not be read); null when explanations were not requested, unless "
+        "a match the row lists records no observed frequency: 'Not requested · 1 not "
+        "observed'. Direct matches whose edge records no observed frequency are "
         "named after a ' · ': 'Direct annotation 2/3 · 1 not observed', '… · 1 Excluded or "
         "0.5%'. A record of the earlier rule reads 'Strong path support', 'Weak "
         "path support' or 'Insufficient evidence': a grouping by the shortest path's length")
@@ -580,7 +583,9 @@ def _candidate_body(candidate: Any, include_explanations: bool,
             if include_paths and candidate.reasoning_paths else None
         ),
         "evidence_package": candidate.evidence_package if include_explanations else None,
-        "evidence_label": candidate.evidence_label if include_explanations else None,
+        # With explanations off the run sets it only to name a match recorded
+        # at no observed frequency ("Not requested · 1 not observed").
+        "evidence_label": candidate.evidence_label,
         "score": candidate.score,
     }
     return body

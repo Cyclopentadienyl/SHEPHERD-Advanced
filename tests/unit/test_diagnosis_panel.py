@@ -5966,14 +5966,52 @@ def test_the_report_names_the_recorded_value_wherever_the_row_is_said():
     assert positive.startswith("### ○ Direct annotation 1/1\n") and "recorded" not in positive
 
 
-def test_explanations_off_keep_the_count_and_say_no_evidence_words():
-    """Control: with explanations off the row says "Not requested" and its
-    k/N, as before; no package, so no recorded value is described."""
-    result = _recorded_result(_RECORDED, targets=("D1",), explanations=False)
+#: With explanations off, what the page says in place of naming the phenotype.
+_UNNAMED = "Explanations were off for this run (Options), so which phenotype is not named."
+
+
+def test_explanations_off_never_list_a_match_recorded_at_no_observed_frequency_as_plain():
+    """F1 (fix round 1): with explanations off, D1 at 0/7 and D2 at Excluded
+    read "○ Not requested", and Matching phenotypes, the report and the
+    table's k/N listed their match as plainly as D3's at 0.9. Each now says
+    what was recorded, ▲ to watch, in the table, the Evidence and Matching
+    phenotypes views and the report, with its limit, and that explanations
+    on name the phenotype. The match stays listed and counted; D3 reads as
+    before."""
+    result = _recorded_result(_RECORDED, targets=("D1", "D2", "D3"), explanations=False)
     body = dp.results_body_html(result, 1)
     assert [_visible(c) for c in re.findall(r'<td class="shep-dx-evcell">(.*?)</td>', body)] == [
+        "▲ Not requested · 1 not observed", "▲ Not requested · 1 Excluded or 0.5%",
         "○ Not requested"]
-    assert result["candidates"][0]["matching_phenotypes"] == ["HP:0000001"]
+    assert re.findall(r'<td class="shep-num" title="[^"]+">([^<]+)</td>', body) == [
+        "1\u2009/\u20091"] * 3
+    zero, excluded, positive = result["candidates"]
+    assert [c["matching_phenotypes"] for c in result["candidates"]] == [["HP:0000001"]] * 3
+    assert _visible(dp.phenotypes_html(zero, result)).startswith(
+        f"Annotated to this disease (1) HP:0000001 1 not observed: {_ZERO_SAID}. {_UNNAMED}")
+    assert _visible(dp.phenotypes_html(excluded, result)).startswith(
+        f"Annotated to this disease (1) HP:0000001 1 Excluded or 0.5%: {_EXCLUDED_SAID}. "
+        f"{_UNNAMED}")
+    assert _visible(dp.phenotypes_html(positive, result)) == (
+        f"Annotated to this disease (1) HP:0000001 {dp.MATCHING_NOTE}")
+    assert _visible(dp.evidence_html(zero, False)) == (
+        "▲ Not requested · 1 not observed Explanations were off for this run (Options), so no "
+        f"evidence package was asked for. 1 not observed: {_ZERO_SAID}.")
+    assert _visible(dp.evidence_html(positive, False)) == (
+        "○ Not requested Explanations were off for this run (Options), so no evidence package "
+        "was asked for.")
+    md = dp._build_results_report_md(result)
+    table = md.split("## Ranked candidates")[1]
+    assert "| 1 | **D1** | -0.100 | 1 / 1 | ▲ Not requested · 1 not observed |" in table
+    assert "| 3 | **D3** | -0.300 | 1 / 1 | ○ Not requested |" in table
+    assert ("**Phenotypes annotated to this disease** (1 of 1 used): HP:0000001\n\n"
+            f"*1 not observed: {_ZERO_SAID}. Explanations were off for this run, so which "
+            "phenotype is not named.*") in md
+    assert dp._format_evidence_detail(zero, {}).startswith("### ▲ Not requested · 1 not observed")
+    assert "recorded" not in md.split("### #3")[1]
+    assert ";" not in "".join(_visible(dp.phenotypes_html(c, result)).replace(
+        dp.MATCHING_NOTE, "") + _visible(dp.evidence_html(c, False))
+        for c in result["candidates"])
 
 
 # R08 (Codex's R8 review, CHECKS 2): a row whose direct annotations could not

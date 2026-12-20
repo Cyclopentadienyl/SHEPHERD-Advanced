@@ -491,7 +491,9 @@ class _ServedEvidence:
     #: gene, direct 0/2", …: `src/core/evidence_words.py`, BACKLOG 118), never a
     #: strength or a confidence in the diagnosis: the field `confidence_label`
     #: was, and went, and so did the shortest-distance grouping ("Strong path
-    #: support", …) a record of the earlier rule still holds.
+    #: support", …) a record of the earlier rule still holds. With explanations
+    #: off it is None, unless a match the row lists records no observed
+    #: frequency: "Not requested · 1 not observed" (K00 items 2 and 12).
     evidence_label: Optional[str] = None
     explanation: Optional[str] = None
 
