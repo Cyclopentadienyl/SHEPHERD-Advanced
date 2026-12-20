@@ -9,6 +9,11 @@ the file). Every write is here, and each one:
 - takes **the file's lock** first (`deployment.json.lock` beside it, an
   exclusive `src.utils.file_lock` lock), so two pages saving at once cannot
   interleave, and reads the file again under it, never from the cache;
+  a lock the system refuses to open is said as that stage, by its class and
+  next step (`src.config.system_refusals`), and so are a write and a rename
+  it refuses, never the system's text, the exception logged where it is
+  caught (N3, BACKLOG 122; it said "… cannot be written ([Errno 24] …:
+  '….lock')" for the lock's open);
 - writes the whole file with **the one atomic writer**
   (`src.config.atomic_json.write_json_atomic`: a staged file, fsync,
   ``os.replace``, the directory flushed; the file 0600, a directory it
@@ -60,12 +65,14 @@ Module: src/utils/settings_store.py
 """
 from __future__ import annotations
 
+import logging
 import os
+from contextlib import ExitStack, contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable, Dict, Iterable, List, Mapping, NamedTuple, Optional, Tuple
 
-from src.config import deployment_settings, kg_sources, server_settings
+from src.config import deployment_settings, kg_sources, server_settings, system_refusals
 from src.config.atomic_json import ensure_directory, write_json_atomic
 from src.config.deployment_settings import (
     KEY_INTAKE_DIR,
@@ -80,6 +87,8 @@ from src.config.deployment_settings import (
 )
 from src.utils.file_lock import FileLockBusy, exclusive_lock
 from src.utils.gpu_lock import GpuLock, GpuLockBusy, GpuLockMisconfigured, place_refused, probe
+
+logger = logging.getLogger(__name__)
 
 #: How long a write waits for another writer of the file before it refuses.
 WRITE_GRACE_SECONDS = 5.0
@@ -194,10 +203,41 @@ def _place(environ: Optional[Mapping[str, str]]) -> "Path | str":
             "XDG_CONFIG_HOME, HOME or LOCALAPPDATA names one in this environment")
 
 
+class _LockNotOpened(Exception):
+    """The settings file's lock could not be opened: the system refused it (making its
+    folder, opening or locking the file), said by its class and next step (N3). Not an
+    `OSError`, so a write's own failure is never taken for it."""
+
+
+@contextmanager
 def _locked(path: Path):
-    """The file's lock, its directory created first (0700) when absent."""
-    ensure_directory(path.parent)
-    return exclusive_lock(deployment_settings.lock_path(path), grace=WRITE_GRACE_SECONDS)
+    """The file's lock, its directory created first (0700) when absent. Another
+    writer holding it for the whole grace raises `FileLockBusy`; a lock the system
+    refuses to open, `_LockNotOpened` in our words, its exception logged here, once
+    (N3, BACKLOG 122; the probe of wt/s120, O2)."""
+    lock = deployment_settings.lock_path(path)
+    with ExitStack() as stack:
+        try:
+            ensure_directory(path.parent)
+            stack.enter_context(exclusive_lock(lock, grace=WRITE_GRACE_SECONDS))
+        except FileLockBusy:
+            raise
+        except OSError as exc:
+            said, step = system_refusals.refused_words(exc, system_refusals.OPEN)
+            logger.warning("The settings file's lock %s cannot be opened (%s).", lock, said,
+                           exc_info=exc)
+            raise _LockNotOpened(
+                f"the settings file's lock {lock} cannot be opened ({said}). {step}") from None
+        yield lock
+
+
+def _refused(place: Path, exc: OSError, verb: str, done: str) -> str:
+    """The settings file's `verb` (a write, a rename) the system refused, as a clause:
+    "<file> <done> (<class>). <next step>", never the system's text; the exception
+    logged here, once (N3, BACKLOG 122)."""
+    said, step = system_refusals.refused_words(exc, verb)
+    logger.warning("The settings file %s %s (%s).", place, done, said, exc_info=exc)
+    return f"{place} {done} ({said}). {step}"
 
 
 def _refused_save(refusals: Mapping[str, str]) -> SaveOutcome:
@@ -295,8 +335,11 @@ def save(values: Mapping[str, Any], environ: Optional[Mapping[str, str]] = None
             write_json_atomic(place, deployment_settings.compose(current.document, saved=saved))
     except FileLockBusy as exc:
         return SaveOutcome(False, f"Nothing was saved: {exc}; try again.")
+    except _LockNotOpened as exc:
+        return SaveOutcome(False, f"Nothing was saved: {exc}")
     except OSError as exc:
-        return SaveOutcome(False, f"Nothing was saved: {place} cannot be written ({exc}).")
+        return SaveOutcome(False, "Nothing was saved: "
+                                  + _refused(place, exc, system_refusals.WRITE, "cannot be written"))
     return SaveOutcome(True, f"Saved in {place}.")
 
 
@@ -544,9 +587,11 @@ def apply_saved(environ: Optional[Mapping[str, str]] = None, *,
                     current.document, applied=applied))
     except FileLockBusy as exc:
         return ApplyOutcome(False, True, f"Saved, not applied yet: {exc}; press Apply again.")
+    except _LockNotOpened as exc:
+        return ApplyOutcome(False, True, f"Saved, not applied yet: {exc}")
     except OSError as exc:
-        return ApplyOutcome(False, True,
-                            f"Saved, not applied yet: {place} cannot be written ({exc}).")
+        return ApplyOutcome(False, True, "Saved, not applied yet: " + _refused(
+            place, exc, system_refusals.WRITE, "cannot be written"))
     finally:
         for lock in reversed(locks):
             lock.release()
@@ -590,7 +635,10 @@ def replace_unreadable(environ: Optional[Mapping[str, str]] = None) -> RepairOut
             os.rename(place, kept)
     except FileLockBusy as exc:
         return RepairOutcome(False, f"Nothing was replaced: {exc}; try again.")
+    except _LockNotOpened as exc:
+        return RepairOutcome(False, f"Nothing was replaced: {exc}")
     except OSError as exc:
-        return RepairOutcome(False, f"Nothing was replaced: {place} cannot be renamed ({exc}).")
+        return RepairOutcome(False, "Nothing was replaced: " + _refused(
+            place, exc, system_refusals.RENAME, "cannot be renamed"))
     return RepairOutcome(True, (f"The unreadable settings file was renamed to {kept} and kept. "
                                 "Nothing is saved now: choose the data locations again."), kept)

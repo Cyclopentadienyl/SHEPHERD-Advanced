@@ -1293,6 +1293,149 @@ class TestSavingApplyingAndRepairing:
         assert store.apply_saved(environ).applied
         assert ss.workspaces_root(environ).value == folders["other"].resolve()
 
+    #: N3 (BACKLOG 122): each errno a test injects, by its class, and its next step.
+    N3_CLASS = {"EMFILE": "open_files", "ENFILE": "open_files", "EIO": "other",
+                "EACCES": "permission", "EPERM": "permission"}
+    N3_STEP = {"open_files": "Ask the administrator to check the open-file limit, then try again.",
+               "other": "Ask the administrator to check the service log for the cause, then "
+                        "try again.",
+               "permission": "Ask the administrator to check the file's permissions, then try "
+                             "again."}
+
+    def n3_clause(self, errno_name: str, verb: str) -> tuple:
+        refused = self.N3_CLASS[errno_name]
+        words = {"open_files": "the server has too many open files",
+                 "other": f"the system could not {verb} it",
+                 "permission": f"permission to {verb} it is denied"}[refused]
+        return words, self.N3_STEP[refused]
+
+    @pytest.mark.parametrize("errno_name", ["EMFILE", "ENFILE", "EIO", "EACCES", "EPERM"])
+    def test_a_lock_the_system_refuses_to_open_is_said_at_its_stage_and_the_next_goes_ahead(
+            self, store, saved_file, folders, monkeypatch, caplog, errno_name):
+        """**N3, a lock open** (BACKLOG 122; Codex's R9 review of 2026-12-20; the probe of
+        wt/s120, O2): Save, Apply and Replace take the settings file's lock first, and an
+        open of it the system refused said "Nothing was saved: <file> cannot be written
+        ([Errno 24] Too many open files: '<file>.lock')" ("Saved, not applied yet: …",
+        "… cannot be renamed (…)"): the system's text, and a write that was never tried.
+        Each says the lock could not be opened, in the class's words and step, changing
+        nothing; the service log has the lock file and the exception; once the cause is gone
+        the next Apply goes ahead, with no change to the file and no restart."""
+        import logging
+
+        from src.utils import file_lock
+        from tests.fixtures.refused_reads import identity
+
+        marker = f"N3_SYNTHETIC_LOCK_{errno_name}"
+        code = getattr(errno, errno_name)
+        path, environ = saved_file
+        _write_saved(path, {"workspaces_root": str(folders["workspaces"])},
+                     saved={"workspaces_root": str(folders["other"])})
+        before = identity(path)
+        lock = path.with_name(path.name + ".lock")
+        real = file_lock.open_lock_file
+        armed = {"on": True}
+
+        def refused(lock_path, *args, **kwargs):
+            if armed["on"] and Path(lock_path) == lock:
+                raise OSError(code, marker, str(lock_path))
+            return real(lock_path, *args, **kwargs)
+
+        monkeypatch.setattr(file_lock, "open_lock_file", refused)
+        with caplog.at_level(logging.WARNING):
+            outcomes = (store.save({"registry": str(folders["registry"])}, environ),
+                        store.apply_saved(environ), store.replace_unreadable(environ))
+        said = [outcome.message for outcome in outcomes]
+        assert [text for text in said if marker in text or "Errno" in text] == []
+        words, step = self.n3_clause(errno_name, "open")
+        clause = f"the settings file's lock {lock} cannot be opened ({words}). {step}"
+        assert said == [f"Nothing was saved: {clause}", f"Saved, not applied yet: {clause}",
+                        f"Nothing was replaced: {clause}"]
+        assert not any(getattr(outcome, flag, False) for outcome in outcomes
+                       for flag in ("saved", "applied", "replaced"))
+        assert marker in caplog.text and str(lock) in caplog.text
+        assert len([record for record in caplog.records if record.exc_info
+                    and marker in str(record.exc_info[1])]) == 3, "once for each, where caught"
+        armed["on"] = False
+        assert identity(path) == before
+        assert store.apply_saved(environ).applied
+        assert ss.workspaces_root(environ).value == folders["other"].resolve()
+
+    @pytest.mark.parametrize("errno_name", ["EMFILE", "EIO", "EACCES"])
+    def test_a_write_or_rename_the_system_refuses_says_its_stage_and_class(
+            self, store, saved_file, folders, monkeypatch, caplog, errno_name):
+        """N3, the same catch's other stages (BACKLOG 122): with the lock taken, the file's
+        write (Save, Apply) and an unreadable file's rename (Replace) said "(<the system's
+        text>)". Each says its stage, the class in our words and the next step."""
+        import logging
+
+        marker = f"N3_SYNTHETIC_WRITE_{errno_name}"
+        code = getattr(errno, errno_name)
+        path, environ = saved_file
+        _write_saved(path, {"workspaces_root": str(folders["workspaces"])},
+                     saved={"workspaces_root": str(folders["other"])})
+        real_write, real_rename = store.write_json_atomic, os.rename
+
+        def write(target, *args, **kwargs):
+            if Path(target) == path:
+                raise OSError(code, marker, str(target))
+            return real_write(target, *args, **kwargs)
+
+        def rename(source, target, *args, **kwargs):
+            if Path(source) == path:
+                raise OSError(code, marker, str(source), str(target))
+            return real_rename(source, target, *args, **kwargs)
+
+        monkeypatch.setattr(store, "write_json_atomic", write)
+        monkeypatch.setattr(os, "rename", rename)
+        with caplog.at_level(logging.WARNING):
+            saved = store.save({"registry": str(folders["registry"])}, environ)
+            applied = store.apply_saved(environ)
+            path.write_text("{not json")
+            replaced = store.replace_unreadable(environ)
+        said = [saved.message, applied.message, replaced.message]
+        assert [text for text in said if marker in text or "Errno" in text] == []
+        write_words, step = self.n3_clause(errno_name, "write")
+        rename_words, _ = self.n3_clause(errno_name, "rename")
+        assert said == [f"Nothing was saved: {path} cannot be written ({write_words}). {step}",
+                        f"Saved, not applied yet: {path} cannot be written ({write_words}). "
+                        f"{step}",
+                        f"Nothing was replaced: {path} cannot be renamed ({rename_words}). "
+                        f"{step}"]
+        assert not (saved.saved or applied.applied or replaced.replaced)
+        assert path.read_text() == "{not json" and list(path.parent.glob("*.unreadable-*")) == []
+        assert marker in caplog.text and str(path) in caplog.text
+
+    @pytest.mark.skipif(not Path("/proc/self/fd").is_dir(), reason="RLIMIT_NOFILE, /proc/self/fd")
+    def test_with_no_descriptor_free_save_apply_and_replace_say_the_lock_s_words(
+            self, store, saved_file, folders, caplog):
+        """N3, a lock open, by real exhaustion (BACKLOG 122; the probe of wt/s120, O2, k=0):
+        Save, Apply and Replace with no descriptor free said the system's text for the
+        lock's open. Each says the lock's open-file words; once descriptors are free again
+        Apply goes ahead, with no change to the file."""
+        import logging
+
+        from tests.fixtures.refused_reads import NoFreeDescriptors, identity
+
+        path, environ = saved_file
+        _write_saved(path, {"workspaces_root": str(folders["workspaces"])},
+                     saved={"workspaces_root": str(folders["other"])})
+        before = identity(path)
+        lock = path.with_name(path.name + ".lock")
+        with caplog.at_level(logging.WARNING):
+            with NoFreeDescriptors():
+                outcomes = (store.save({"registry": str(folders["registry"])}, environ),
+                            store.apply_saved(environ), store.replace_unreadable(environ))
+        said = [outcome.message for outcome in outcomes]
+        assert [text for text in said if "Errno" in text or os.strerror(errno.EMFILE) in text] == []
+        clause = (f"the settings file's lock {lock} cannot be opened (the server has too many "
+                  "open files). Ask the administrator to check the open-file limit, then try "
+                  "again.")
+        assert said == [f"Nothing was saved: {clause}", f"Saved, not applied yet: {clause}",
+                        f"Nothing was replaced: {clause}"]
+        assert os.strerror(errno.EMFILE) in caplog.text and str(lock) in caplog.text
+        assert identity(path) == before
+        assert store.apply_saved(environ).applied
+
     def test_an_apply_waits_while_a_gpu_lock_the_old_values_name_is_held(
             self, store, saved_file, folders):
         """A command started by hand holds the lock under the applied root:
