@@ -165,7 +165,10 @@ class TestPublish:
         """Review fix R12S-4 (2026-12-01): a refusal of a kept copy says what is in the
         way and that nothing was replaced, never what to do ("…remove it … and retry" was
         doubled by the page's own way forward); its cause tells a page which way forward
-        applies. A copy that could not be looked at has none (removing it may not mend it)."""
+        applies. A copy that could not be looked at has no removal for its cause (removing it
+        may not mend it): since N3 fix round 5 (BACKLOG 122, 2026-12-20) its cause is the
+        read's class (`READ_REFUSED`, whose way forward is the administrator's step), and the
+        reason says that class, never the system's text ("(Permission denied)")."""
         data = (FIXTURE / "phenotype.hpoa").read_bytes()
         kept = source_store.publish(root, "phenotype_hpoa", _staged(root / "a", data),
                                     _receipt(data))
@@ -187,8 +190,10 @@ class TestPublish:
             source_store.publish(root, "phenotype_hpoa", _staged(root / "c", data),
                                  _receipt(data, job_id="sources-3", at="2026-11-29T09:00:00Z"))
         assert refused.value.reason == (f"the copy kept as {kept.sha256[:12]} cannot be read "
-                                        "(Permission denied); nothing was replaced")
-        assert refused.value.cause is None
+                                        "(permission to read it is denied); nothing was replaced")
+        assert refused.value.cause == source_store.READ_REFUSED["permission"]
+        assert source_store.way_forward(refused.value.cause) == (
+            "Ask the administrator to check the file's permissions, then try again.")
 
     def test_a_receipt_is_added_only_where_the_store_then_lists_the_file_usable(self, root):
         """Review fix R12S-3 (2026-12-01): the same bytes got again beside a receipt that
@@ -619,3 +624,56 @@ class TestAKeptFileWhoseReadIsRefused:
             f"{system_refusals.next_step(refused)}", source_store.READ_REFUSED[refused])
         assert "Errno" not in str(caught) and "Too many open files" in caplog.text
         assert source_store.resolve_entry(root, "hpo", stored.sha256).path == stored.path
+
+
+@pytest.mark.parametrize("read", ["check", "hash"])
+@pytest.mark.parametrize("errno_name", N3_ERRNOS)
+def test_a_kept_copy_whose_check_the_system_refuses_at_a_publish_is_said_by_its_class(
+        root, monkeypatch, caplog, read, errno_name):
+    """**N3 fix round 5, the sweep: `_kept_problem`** (BACKLOG 122, left open since the build):
+    a file published under a digest already kept (a Get of a kept file, a package import's
+    source) compares the copy kept there (its check, then its bytes' hash); a check or a read
+    of it the system refused was the refusal's words, "the copy kept as … cannot be checked
+    (<strerror>); nothing was replaced", with no cause, so the Sources page and the import's
+    end could offer no step. Now the class's words, its cause the read's class
+    (`READ_REFUSED`, the administrator's step its way forward), logged once; nothing is
+    replaced; the fault gone, the same publish adds its receipt."""
+    import errno
+    import logging
+
+    from src.config import system_refusals
+    from tests.fixtures.refused_reads import CLASSES
+
+    data = (FIXTURE / "phenotype.hpoa").read_bytes()
+    kept = source_store.publish(root, "phenotype_hpoa", _staged(root / "a", data), _receipt(data))
+    marker, refused = f"N3R5_KEPT_{read}_{errno_name}", CLASSES[errno_name]
+    code = getattr(errno, errno_name)
+    real_lstat, real_hash = Path.lstat, source_store.file_sha256
+
+    def lstat(path):
+        if read == "check" and path == kept.path:
+            raise OSError(code, marker, str(path))
+        return real_lstat(path)
+
+    def hashed(path):
+        if read == "hash" and Path(path) == kept.path:
+            raise OSError(code, marker, str(path))
+        return real_hash(path)
+
+    receipt = _receipt(data, job_id="sources-2", at="2026-11-29T08:00:00Z")
+    with monkeypatch.context() as patched, caplog.at_level(logging.WARNING):
+        patched.setattr(Path, "lstat", lstat)
+        patched.setattr(source_store, "file_sha256", hashed)
+        with pytest.raises(SourceRefused) as caught:
+            source_store.publish(root, "phenotype_hpoa", _staged(root / "b", data), receipt)
+    verb, said = {"check": ("check", "cannot be checked"), "hash": ("read", "cannot be read")}[read]
+    assert (str(caught.value), caught.value.cause) == (
+        f"the copy kept as {kept.sha256[:12]} {said} "
+        f"({system_refusals.words(refused, verb)}); nothing was replaced",
+        source_store.READ_REFUSED[refused])
+    assert source_store.way_forward(caught.value.cause) == system_refusals.next_step(refused)
+    logged = [rec for rec in caplog.records if rec.exc_info and marker in str(rec.exc_info[1])]
+    assert len(logged) == 1 and str(kept.path) in logged[0].getMessage()
+    assert [r.job_id for r in source_store.list_store(root)[0].receipts] == ["sources-1"]
+    again = source_store.publish(root, "phenotype_hpoa", _staged(root / "b", data), receipt)
+    assert [r.job_id for r in again.receipts] == ["sources-1", "sources-2"]

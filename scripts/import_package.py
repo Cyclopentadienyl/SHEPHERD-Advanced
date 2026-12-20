@@ -284,17 +284,21 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             TransferRefused,
             import_package,
             record_refusal,
+            refusal_words,
+            unnamed_refusal,
         )
 
         print(f"Importing {request.package_dir.name} (job {request.job_id}).", flush=True)
         try:
-            result = import_package(request, progress=progress)
+            try:
+                result = import_package(request, progress=progress)
+            except OSError as exc:
+                # One no words of the job name: by its class, its text logged, never printed
+                # (N3 fix round 5, P5-2: "Not imported: <strerror>." was the job's last words).
+                raise unnamed_refusal(exc, "import") from None
         except TransferRefused as exc:
-            print(f"Not imported: {exc.words}", file=sys.stderr, flush=True)
+            print(f"Not imported: {refusal_words(exc)}", file=sys.stderr, flush=True)
             record_refusal(progress, exc)
-            return EXIT_REFUSED
-        except OSError as exc:
-            print(f"Not imported: {exc.strerror or exc}.", file=sys.stderr, flush=True)
             return EXIT_REFUSED
     except KeyboardInterrupt:
         print("Cancelled: nothing more was added, and this job's unfinished files were removed.",

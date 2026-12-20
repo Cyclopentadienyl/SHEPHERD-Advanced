@@ -188,7 +188,15 @@ ReportStateReader = Callable[[Path], Mapping[str, Any]]
 
 class ServerListRefused(ValueError):
     """A name that is not an item of the server's list, or a list the server
-    cannot offer (its setting is missing or refused)."""
+    cannot offer (its setting is missing or refused). **A listing the system
+    refused** carries its class (`refused`, `system_refusals.CLASSES`; None for
+    every other refusal), so a reader that says no path still says that
+    refusal, never that the name is not listed (N3 fix round 5, P4-3,
+    2026-12-20; the workspaces root's listing, R1)."""
+
+    def __init__(self, *args: Any, refused: str | None = None) -> None:
+        super().__init__(*args)
+        self.refused = refused
 
 
 @dataclass(frozen=True)
@@ -535,7 +543,8 @@ def _workspace_entries(root: Path) -> List[Path]:
         said, step = system_refusals.refused_words(exc, system_refusals.LIST)
         logger.warning("The workspaces root %s cannot be listed (%s).", root, said, exc_info=exc)
         raise ServerListRefused(
-            f"the workspaces root {root} cannot be listed ({said}). {step}") from None
+            f"the workspaces root {root} cannot be listed ({said}). {step}",
+            refused=system_refusals.cause_class(exc)) from None
     return sorted(entries, key=lambda p: p.name)
 
 
@@ -614,9 +623,19 @@ def _workspace_item(root: Path, entry: Path) -> WorkspaceItem:
     try:
         manifest = read_split_manifest(resolved)
     except (ValueError, OSError) as exc:
+        problem, why = str(exc), str(exc)
+        if isinstance(exc, OSError):
+            # A read the system refused (N3 fix round 5, the sweep; probe 4's O1): by its class
+            # and step, as Export…'s source files box says the same read, never its text.
+            said, step = system_refusals.refused_words(exc, system_refusals.READ)
+            path = resolved / "split_manifest.json"
+            logger.warning("The workspace's manifest %s could not be read (%s).", path, said,
+                           exc_info=exc)
+            problem = f"{path} could not be read ({said}). {step}"
+            why = said
         return WorkspaceItem(
-            name, None, False, str(exc),
-            _not_read(f"not read: the workspace has no readable split_manifest.json ({exc})"),
+            name, None, False, problem,
+            _not_read(f"not read: the workspace has no readable split_manifest.json ({why})"),
             read_workspace_build(resolved, None)._asdict(),
         )
     fingerprint = manifest.identity.sha256
@@ -852,6 +871,12 @@ READINESS_WORDS = {
 }
 
 
+#: Why no task can be started while the workspaces root's listing is refused by the
+#: system (R1; `task_readiness`): its class (``{said}``) and the class's next step
+#: (``{step}``, its full stop left to the sentence it ends), with no path.
+ROOT_UNLISTED = "the workspaces root cannot be listed ({said}). {step}"
+
+
 def task_readiness(workspace: Any, *, environ: Optional[Mapping[str, str]] = None
                    ) -> Dict[str, Optional[str]]:
     """Whether each task can be finetuned on the listed workspace `workspace`
@@ -865,7 +890,10 @@ def task_readiness(workspace: Any, *, environ: Optional[Mapping[str, str]] = Non
     build of the workspace (`read_fixture_record` against the fingerprint the
     item read): "ready" says no more than that. The sample files are hashed
     by the training process, which may still refuse them, and a Fine-tune start
-    checks the record again (`TrainingManager.start_finetune`).
+    checks the record again (`TrainingManager.start_finetune`). **The root's
+    listing the system refused** (R1, between a page's listing and this one) is
+    said for every task by its class and step (`ROOT_UNLISTED`), never "not a
+    listed workspace" (N3 fix round 5, P4-3).
     """
     from src.kg.task_fixture import FIXTURE_TASKS, TaskFixtureError, read_fixture_record
     from src.models.bundle.spec import TASKS
@@ -873,7 +901,13 @@ def task_readiness(workspace: Any, *, environ: Optional[Mapping[str, str]] = Non
     try:
         root = _workspace_root(environ)
         entry = next((e for e in _workspace_entries(root) if e.name == workspace), None)
-    except ServerListRefused:
+    except ServerListRefused as exc:
+        if exc.refused is not None:
+            # The root's listing the system refused (R1) is no workspace not listed (N3
+            # fix round 5, P4-3): its words, by class, with no path.
+            return dict.fromkeys(TASKS, ROOT_UNLISTED.format(
+                said=system_refusals.words(exc.refused, system_refusals.LIST),
+                step=system_refusals.next_step(exc.refused).rstrip(".")))
         entry = None
     if entry is None:
         return dict.fromkeys(TASKS, READINESS_WORDS["not_listed"])

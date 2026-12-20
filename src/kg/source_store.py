@@ -657,15 +657,21 @@ def _kept_problem(target: Path, receipt: Receipt) -> Optional[Tuple[str, Optiona
     """Why the entry already at `target`, the name `receipt`'s digest gives
     its file, is not the bytes `receipt` describes, as words a reason goes on
     from with its cause (`KEPT_COPY_DIFFERS` when it is another file or not a
-    file; None when it could not be looked at, which removing it may not
-    mend), or None when it is those bytes: a regular file (never followed
+    file; the read's class, `READ_REFUSED`, when the system refused to let it be
+    looked at, which removing it may not mend), or None when it is those bytes: a regular file (never followed
     through a link) of the receipt's size whose bytes hash to the receipt's
     digest. The size is compared first, so a file of another size is never
-    read."""
+    read. **A check or read of it the system refused** is said by its class, its
+    cause that class's (`READ_REFUSED`, whose way forward is the administrator's
+    step), the exception logged here once (N3 fix round 5, 2026-12-20: it had
+    said the system's text, "cannot be checked (Permission denied)", with no
+    cause)."""
     try:
         info = target.lstat()
     except OSError as exc:
-        return f"cannot be checked ({exc.strerror or type(exc).__name__})", None
+        said, _step = _refused(exc, system_refusals.CHECK, f"The kept copy {target} cannot "
+                               "be checked")
+        return f"cannot be checked ({said})", READ_REFUSED[system_refusals.cause_class(exc)]
     if not stat.S_ISREG(info.st_mode):
         return "is not a regular file", KEPT_COPY_DIFFERS
     if info.st_size != receipt.size_bytes:
@@ -673,7 +679,9 @@ def _kept_problem(target: Path, receipt: Receipt) -> Optional[Tuple[str, Optiona
     try:
         digest = file_sha256(target)
     except OSError as exc:
-        return f"cannot be read ({exc.strerror or type(exc).__name__})", None
+        said, _step = _refused(exc, system_refusals.READ, f"The kept copy {target} cannot "
+                               "be read")
+        return f"cannot be read ({said})", READ_REFUSED[system_refusals.cause_class(exc)]
     return (_KEPT_DIFFERS, KEPT_COPY_DIFFERS) if digest != receipt.sha256 else None
 
 
@@ -763,7 +771,8 @@ def publish(root: Path, role: str, staged: Path, receipt: Receipt) -> StoredSour
         SourceRefused: the receipt is not for this role, the place the write
             rule refuses (nothing made), the file kept under
             the same digest is not those bytes (nothing is replaced; cause
-            `KEPT_COPY_DIFFERS`, or None when it could not be looked at), a read
+            `KEPT_COPY_DIFFERS`, or the read's class, `READ_REFUSED`, when the
+            system refused to let it be looked at), a read
             of the digest's folder the system refused (no receipt is added; cause
             `READ_REFUSED` by its class), or a receipt kept beside it cannot be
             used (no receipt is added; cause `KEPT_RECEIPT_UNUSABLE`).

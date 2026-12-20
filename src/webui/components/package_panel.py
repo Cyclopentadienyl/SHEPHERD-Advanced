@@ -56,13 +56,19 @@ from src.config.kg_sources import ROLE_NAMES, SOURCE_ROLES
 from src.evaluation.caveats import TASK_NAMES
 from src.evaluation.package_transfer import REFUSAL_ITEM
 from src.kg.package_format import package_name_problem
-from src.kg.source_store import READ_REFUSED
+from src.kg.source_store import READ_REFUSED, way_forward
 from src.utils.file_modes import size_words
 from src.webui.components import build_form as bf
 from src.webui.components import renderers as r
 from src.webui.components.chips import gated
 from src.webui.components.sources_view import SLOTS_CLOSED
-from src.webui.components.workspaces import path_roots, redact_server, server_words, setting_notice
+from src.webui.components.workspaces import (
+    own_sentences,
+    path_roots,
+    redact_server,
+    server_words,
+    setting_notice,
+)
 
 # =============================================================================
 # Words (E.12, I.6.6, I.12)
@@ -683,6 +689,18 @@ NEXT_PLACES: Dict[str, str] = {"not_writable": server_settings.DATA_LOCATIONS,
                                "kept_source": "Datasets › Sources"}
 
 
+def next_step(steps: Mapping[str, str], cause: str | None) -> str:
+    """**A failed package job's next step, by its recorded reason**: the job's own
+    (`EXPORT_NEXT`, `IMPORT_NEXT`), else, for a step the system refused (its class's code,
+    `source_store.READ_REFUSED`; N3 fix round 5, P5-1 and P5-2, 2026-12-20), the class's
+    step for the administrator (`source_store.way_forward`), the only one; "" for none. An
+    export's kept source whose read was refused had said "Get that source again …" after
+    the store's own step."""
+    if cause in steps:
+        return steps[str(cause)]
+    return (way_forward(cause) or "") if cause in READ_REFUSED.values() else ""
+
+
 def place_words(words: str, place: Optional[str] = None) -> str:
     """`words` as a line draws them (`renderers.bound_html`), the GUI `place` its step names (the
     caller's role data: a next step's place, `NEXT_PLACES`, or a notice's target) one unit closed
@@ -704,9 +722,12 @@ def _then(consequence: str, step: str, place: Optional[str] = None) -> str:
 
 def _ended_rows(job: Mapping[str, Any], words: str) -> List[Tuple[str, str]]:
     """A failed job's Details: its stage, why (its words without their trailing reference) and
-    the reference on a row of its own, then the job."""
+    the reference on a row of its own, then the job. The words are `refusal`'s, their server
+    paths said once already by the job's folders, so Why says them as sentences only (N3 fix
+    round 5, P5-1: redacted again with no folders, "<sources>/hpo/…" read "<sources>a server
+    path")."""
     plain, ref = _said(words)
-    rows = [("Stage", r.e(stage_name(job))), ("Why", r.e(_why(plain) or r.UNKNOWN))]
+    rows = [("Stage", r.e(stage_name(job))), ("Why", r.e(own_sentences(plain) or r.UNKNOWN))]
     if ref:
         rows.append(("Ref", r.literal_html(ref)))
     return rows + [("Job", r.token_html(job.get("job_id")))]
@@ -819,7 +840,7 @@ def export_ended_html(job: Mapping[str, Any]) -> str:
                                       then=NO_PACKAGE_WRITTEN))
     cause, words = refusal(job)
     lead = _lead("Not exported", words)
-    then = _then(NO_PACKAGE_WRITTEN, EXPORT_NEXT.get(cause or "", ""), NEXT_PLACES.get(cause or ""))
+    then = _then(NO_PACKAGE_WRITTEN, next_step(EXPORT_NEXT, cause), NEXT_PLACES.get(cause or ""))
     rows = _ended_rows(job, words)
     if cause == "drive_gone":
         rows.insert(-1, ("Left on the drive", r.e(LEFT_ON_DRIVE)))
@@ -957,7 +978,7 @@ def import_ended_html(job: Mapping[str, Any]) -> str:
     # The child's own words count what it added (a received source of other bytes, Q3-R1).
     if "Added before it stopped" in words or "No source file was added" in words:
         consequence = ""
-    then = _then(consequence, IMPORT_NEXT.get(cause or "", ""))
+    then = _then(consequence, next_step(IMPORT_NEXT, cause))
     return _wrap(r.job_state_html("failed", r.e(lead), then=then,
                                   rows=_ended_rows(job, words),
                                   keep=str(job.get("job_id") or ""), words_html=True))
@@ -1374,7 +1395,7 @@ __all__ = [
     "done_facts", "export_done_html",
     "export_ended_html", "export_holds", "export_need", "folder_names", "folder_words",
     "import_done_html", "import_side",
-    "import_ended_html", "import_into", "job_foot", "job_roots", "name_note_html",
+    "import_ended_html", "import_into", "job_foot", "job_roots", "name_note_html", "next_step",
     "not_in_it_words",
     "not_packages_words", "published", "read_export_job", "read_job", "refusal",
     "recorded_model_html", "results_box", "retry_html", "retry_primary", "running_html",

@@ -107,7 +107,10 @@ def said_together(parts: Iterable[str]) -> str:
     """**Refusals said in one text** (N3 fix round 3, 2026-12-20): each part as its
     caller says it ("<stage> (<class>); <step>", the source store's words), in order,
     joined by "; ", and each class's next step (`NEXT_STEP`) once, after them all,
-    never once a part: an export's source files, several roles refused alike."""
+    never once a part: an export's source files, several roles refused alike. The
+    steps follow the parts after one "; ", as the store's own form has it, each its
+    own sentence (N3 fix round 5, P4-2: two steps were joined by "; " after their
+    full stops, "…then try again.; Ask the administrator …")."""
     steps = set(NEXT_STEP.values())
     said: list[str] = []
     after: list[str] = []
@@ -115,7 +118,7 @@ def said_together(parts: Iterable[str]) -> str:
         pieces = str(part).split("; ")
         said += ["; ".join(piece for piece in pieces if piece not in steps)]
         after += [piece for piece in pieces if piece in steps and piece not in after]
-    return "; ".join([words for words in said if words] + after)
+    return "; ".join([words for words in said if words] + ([" ".join(after)] if after else []))
 
 
 __all__ = [

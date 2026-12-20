@@ -1070,6 +1070,80 @@ def test_a_checked_source_files_folder_whose_role_folders_the_system_refuses_nev
     assert holds() == "Holds 3 source files."
 
 
+@pytest.mark.parametrize("stage", ["receipt", "listing", "check", "digest_check"])
+@pytest.mark.parametrize("errno_name", sorted(["EMFILE", "ENFILE", "EIO", "EACCES", "EPERM"]))
+def test_a_checked_source_files_folder_says_a_kept_file_whose_own_read_the_system_refuses(
+        dl, monkeypatch, tmp_path, caplog, stage, errno_name):
+    """**N3 fix round 5, P4-4** (BACKLOG 122; the probe of wt/n3's head 893de11f): Check's
+    Holds line (`holds_words`) read the role folders the system refused (`Listing.unread`,
+    N1) and counted the files, so a kept HPO file whose own read was refused (its receipt's
+    read, its digest folder's listing or check, the file's check; `SourceItem.refused`) said
+    "Holds 3 source files." and nothing of the refusal. Now it is said as N1 says a refused
+    role folder: "Holds at least 3 source files: <that read, at its stage, in the class's
+    words>." and the class's step; never the system's text; each read logged once; the next
+    Check, the fault gone, says "Holds 3 source files."."""
+    import errno
+    import logging
+    from html import unescape
+    from pathlib import Path
+
+    from src.config.system_refusals import NEXT_STEP, words
+    from tests.fixtures.refused_reads import CLASSES
+
+    root = tmp_path / "sources"
+    _kept_sources(root)
+    directory = next((root / "hpo").iterdir())
+    [receipt] = directory.glob("receipt-*.json")
+    kept = directory / "hp.obo"
+    marker = f"N3R5_HOLDS_{stage}_{errno_name}"
+    code, refused = getattr(errno, errno_name), CLASSES[errno_name]
+    armed = {"on": True}
+    real = {"open": Path.open, "iterdir": Path.iterdir, "lstat": Path.lstat, "stat": Path.stat}
+
+    def fault(path, at):
+        if armed["on"] and stage == at[0] and path == at[1]:
+            raise OSError(code, marker, str(path))
+
+    def opened(path, *args, **kwargs):
+        fault(path, ("receipt", receipt))
+        return real["open"](path, *args, **kwargs)
+
+    def listed(path):
+        fault(path, ("listing", directory))
+        return real["iterdir"](path)
+
+    def checked(path):
+        fault(path, ("check", kept))
+        return real["lstat"](path)
+
+    def stated(path, *args, **kwargs):
+        fault(path, ("digest_check", directory))
+        return real["stat"](path, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "open", opened)
+    monkeypatch.setattr(Path, "iterdir", listed)
+    monkeypatch.setattr(Path, "lstat", checked)
+    monkeypatch.setattr(Path, "stat", stated)
+    verb = {"receipt": "read", "listing": "list", "check": "check", "digest_check": "check"}[stage]
+    said = words(refused, verb)
+    head = {"receipt": f"the receipt {receipt.name} cannot be read ({said})",
+            "listing": f"{directory} cannot be listed ({said})",
+            "check": f"{kept.name} cannot be checked ({said})",
+            "digest_check": f"{directory} cannot be checked ({said})"}[stage]
+    with caplog.at_level(logging.WARNING):
+        answer = dl.check_words("sources_dir", str(root))
+    logged = [rec for rec in caplog.records if rec.exc_info and marker in str(rec.exc_info[1])]
+    assert len(logged) == 1, [rec.getMessage() for rec in caplog.records]
+    assert [text for text in (marker, "Errno", "OSError") if text in answer] == [], answer
+    [line] = re.findall(r'<p class="shep-dl-holds">(.*?)</p>', answer)
+    assert unescape(" ".join(line.split())) == (f"Holds at least 3 source files: {head}. "
+                                                f"{NEXT_STEP[refused]}"), line
+    assert dl.holds_words("sources_dir", root) == (f"Holds at least 3 source files: {head}.",
+                                                   NEXT_STEP[refused])
+    armed["on"] = False
+    assert dl.holds_words("sources_dir", root) == ("Holds 3 source files.", None)
+
+
 def test_a_checked_source_files_folder_with_no_free_descriptor_says_so_never_no_file_yet(
         dl, tmp_path):
     """**N3 fix round 2, N1, under real descriptor exhaustion** (the probe's

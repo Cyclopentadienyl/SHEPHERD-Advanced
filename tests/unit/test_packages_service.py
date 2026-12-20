@@ -506,9 +506,10 @@ def test_a_dataset_record_whose_read_the_system_refuses_never_names_no_source_fi
         # list's and the plan's).
         assert refused and len(logged) == len(refused), "each refused read is logged once"
     else:
-        # The plan's own read logged once; the workspace list's reads of the manifest are row
-        # 122's open item (a workspace's manifest read in the workspace list).
-        assert len(logged) == 1 and str(manifest) in logged[0].getMessage()
+        # The reads that say it logged once each: the workspace list's (since fix round 5,
+        # probe 4's O1) and the plan's; the checkpoints list's read of the fingerprint says
+        # nothing (the fingerprint is left unknown), so it logs nothing.
+        assert len(logged) == 2 and all(str(manifest) in rec.getMessage() for rec in logged)
     assert packages.SOURCES not in packages.check_export(unticked, plan)
     assert packages.check_export(form)[packages.SOURCES] == cause
     started = packages.start_export(form)
@@ -520,6 +521,52 @@ def test_a_dataset_record_whose_read_the_system_refuses_never_names_no_source_fi
     plan = packages.plan_export(form)
     assert (plan.sources_cause, plan.sources_refused, len(plan.sources)) == (None, False, 4)
     assert packages.check_export(form, plan) == {}
+
+
+def test_two_roles_refused_by_different_classes_say_each_step_once_as_its_own_sentence(
+        at_a, drive, manager, monkeypatch):
+    """**N3 fix round 5, P4-2** (BACKLOG 122; the probe of wt/n3's head 893de11f): the
+    export plan says the roles whose kept file's read the system refused together
+    (`system_refusals.said_together`), each class's next step once after them all; it joined
+    those steps, each ending with its full stop, by "; ", so the service's reply, refusal and
+    log read "…then try again.; Ask the administrator …". Now the steps follow the roles'
+    words after one "; ", each its own sentence; the plan, `check_export` and `start_export`
+    say the same words."""
+    import errno
+
+    from src.api.services import packages
+    from src.config import system_refusals
+    from src.config.kg_sources import SOURCE_ROLES
+
+    world = at_a
+    classes = {"hpo": (errno.EIO, system_refusals.OTHER_CAUSE),
+               "mondo": (errno.EACCES, system_refusals.PERMISSION)}
+    receipts = {}
+    for role in classes:
+        [receipt] = (world.sources / role / world.digests[role]).glob("receipt-*.json")
+        receipts[receipt] = role
+    real_open = Path.open
+
+    def opened(path, *args, **kwargs):
+        if path in receipts:
+            raise OSError(classes[receipts[path]][0], "N3R5_TOGETHER", str(path))
+        return real_open(path, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "open", opened)
+    order = [role for role in SOURCE_ROLES if role in classes]
+    named = {role: next(name for name, of in receipts.items() if of == role).name
+             for role in order}
+    cause = "; ".join(
+        f"{packages.ROLE_NAMES[role]}: the receipt {named[role]} cannot be read "
+        f"({system_refusals.words(classes[role][1], 'read')})" for role in order) + "; " + \
+        " ".join(system_refusals.next_step(classes[role][1]) for role in order)
+    form = _form(world, name="ok")
+    plan = packages.plan_export(form)
+    assert plan.sources_cause == cause, plan.sources_cause
+    assert ".;" not in cause and "N3R5_TOGETHER" not in cause
+    problems = {packages.SOURCES: cause}
+    assert packages.check_export(form) == problems
+    _refused_alike(packages.start_export, form, problems)
 
 
 def test_the_room_a_package_needs_is_its_bytes_and_its_margin(at_a, manager, monkeypatch):

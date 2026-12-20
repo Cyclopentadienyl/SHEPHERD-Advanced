@@ -134,7 +134,14 @@ exported: " or "Not imported: " (§B.5, §C.3; the scripts print them so, and
 a page's lead takes their first sentence), its `reason` one of
 `REFUSAL_REASONS`, its `stage` where it stopped. A cancel (``SIGINT``) and an
 orphaned job (`JobOrphaned`) are `BaseException`s that pass through after the
-job's own staging is removed.
+job's own staging is removed. **A step the system refused** (a file of this
+server's whose open or read was refused at the copy, a kept source's read at
+its check, a run's folder listing) is said by its class, never the exception's
+text (`refused_by_system`; N3 fix round 5, 2026-12-20): its reason the class's
+code the source store's readers use (`source_store.READ_REFUSED`), whose next
+step a page and the scripts' last words say (`refusal_words`); and an
+`OSError` no words here name, which the scripts catch last, the same way
+(`unnamed_refusal`). The scripts had printed "Not exported: <strerror>.".
 
 Module: src/evaluation/package_transfer.py
 """
@@ -164,6 +171,7 @@ from typing import (
     Tuple,
 )
 
+from src.config import system_refusals
 from src.config.deployment_settings import KEY_SOURCES_DIR, KEY_TRANSFER_DIR, KEY_WORKSPACES_ROOT
 from src.config.kg_sources import SOURCE_ROLES
 from src.config.server_settings import DirectoryRefused
@@ -248,7 +256,8 @@ __all__ = [
     "REFUSAL_ITEM", "REFUSAL_REASONS", "REGISTRY_UNUSABLE", "SOURCES_FOLDER_UNUSABLE",
     "ExportRequest", "ExportResult", "ImportRequest", "ImportResult", "TransferRefused",
     "export_package", "fixture_files", "import_package", "lineage_argument", "own_disk",
-    "record_refusal", "run_here", "strict_roles", "workspace_roles",
+    "record_refusal", "refusal_words", "refused_by_system", "run_here", "strict_roles",
+    "unnamed_refusal", "workspace_roles",
 ]
 
 #: The free space an export keeps on a drive beyond the package (§D.3); on the
@@ -297,6 +306,9 @@ REFUSAL_REASONS = (
     "run_conflict",     # another run of the same name is here
     "results",          # the package's test results fail their own checks
     "kept_apart",       # the write rule: the place overlaps a folder kept apart from its own
+    # a step the system refused, by its class (`refused_by_system`; N3 fix round 5): the
+    # store's readers' codes, whose next step is the class's (`source_store.way_forward`)
+    *source_store.READ_REFUSED.values(),
 )
 #: The roles every model records, whatever its stage: the four graph roles and
 #: the split manifest (`check_resume_parent`'s roles, train_model.py).
@@ -350,7 +362,60 @@ def record_refusal(progress: Any, exc: TransferRefused) -> None:
         return
 
 
-def _said(exc: BaseException) -> str:
+def refused_by_system(exc: OSError, subject: str, verb: str, stage: str, place: Any
+                      ) -> TransferRefused:
+    """**A step of a package job the system refused, said by its class** (N3 fix round 5,
+    P5-2, 2026-12-20; the WebUI skill's §9b): "<subject> (<the class for `verb`>).", the
+    class in our words (`system_refusals.words`), never the exception's text, which can name
+    a path, a limit or a device; its reason the class's code the source store's readers use
+    (`source_store.READ_REFUSED`), so a page says the class's next step for the
+    administrator by that code (`source_store.way_forward`) and the scripts' last words say
+    it after the words (`refusal_words`). `place` (the file or folder) and the exception are
+    written to the log here, once, where it was caught."""
+    refused = system_refusals.cause_class(exc)
+    said = system_refusals.words(refused, verb)
+    logger.warning("%s: %s (%s).", place, subject, said,
+                   exc_info=(type(exc), exc, exc.__traceback__))
+    return TransferRefused(f"{subject} ({said}).", reason=source_store.READ_REFUSED[refused],
+                           stage=stage)
+
+
+def unnamed_refusal(exc: OSError, job: str) -> TransferRefused:
+    """**An `OSError` no words of a package job name, by its class** (N3 fix round 5, P5-2):
+    the last resort of `scripts/export_package.py` and `scripts/import_package.py` (`job`:
+    ``"export"`` or ``"import"``), which had printed "Not exported: <strerror>.": "a file of
+    this <job> could not be read or written (<class>).", logged once with the exception
+    (`refused_by_system`). Its stage is the job's progress's (the page's Stage row); the
+    words name none."""
+    return refused_by_system(exc, f"a file of this {job} could not be read or written",
+                             "read or write", "", exc.filename or f"The package {job}")
+
+
+def _registry_why(exc: Exception, verb: str, what: str, registry: Any) -> str:
+    """**Why an import's test results were not added: the results registry cannot be used**
+    (`REGISTRY_UNUSABLE`), with its refusal: the registry's own (a ``ValueError``) in its
+    words; a step the system refused, `what` (this job's folder in it, the results' write)
+    by its class for `verb` and the class's next step, never the exception's text, which
+    with `registry` goes to the service log here, once (N3 fix round 5, the sweep,
+    2026-12-20: "(<the system's text>)" reached the import's item and its end's Details)."""
+    if not isinstance(exc, OSError):
+        return f"{REGISTRY_UNUSABLE} ({_said(exc)})"
+    said, step = system_refusals.refused_words(exc, verb)
+    logger.warning("%s: %s (%s).", registry, what, said,
+                   exc_info=(type(exc), exc, exc.__traceback__))
+    return f"{REGISTRY_UNUSABLE}: {what} ({said}); {step}"
+
+
+def refusal_words(exc: TransferRefused) -> str:
+    """**A refusal as a package job's last words say it**, after "Not exported: " or "Not
+    imported: ": its words, then, for a step the system refused (`refused_by_system`), the
+    class's next step for the administrator (`source_store.way_forward`), which a page says
+    by the recorded reason instead."""
+    step = source_store.way_forward(exc.reason) if exc.reason in _READ_REFUSED else None
+    return f"{exc.words} {step}" if step else exc.words
+
+
+def _said(exc: BaseException | str) -> str:
     """A reader's refusal as words in a sentence: its own text, on one line,
     cut at `_SAID_MAX` characters. **Only a refusal this program words** (a
     reader's, by its type); an exception a broad handler caught says its kind
@@ -849,8 +914,9 @@ def _checked_run(ws: Path, layout: str, run: str, current: Mapping[str, str],
         except FileNotFoundError:
             names = []
         except OSError as exc:
-            raise refused(f"the run {run}'s {directory} cannot be listed "
-                          f"({exc.strerror or type(exc).__name__}).") from None
+            # By its class, never its text (N3 fix round 5; the cross-layer step's F2).
+            raise refused_by_system(exc, f"the run {run}'s {directory} cannot be listed",
+                                    system_refusals.LIST, "checking", folder) from None
         for name in names:
             path = f"{base}/{directory}/{name}"
             if kind == "log" and member_path_problem(path) is not None:
@@ -904,6 +970,15 @@ def _checked_sources(request: ExportRequest, record: Any, copies: List[_Copy]
         try:
             entry = source_store.resolve_entry(root, role, sha256)
         except SourceRefused as exc:
+            if exc.cause in _READ_REFUSED:
+                # A read the system refused (N3 fix round 5, P5-1): its class's code, whose
+                # step is the administrator's, said once by it (`refusal_words`), never the
+                # Get that ``kept_source`` leads to; the store's words, the fact alone (the
+                # store logged the read).
+                facts = "; ".join(part for part in str(exc).split("; ")
+                                  if part not in system_refusals.NEXT_STEP.values())
+                raise _export_refused(f"the kept {ROLE_WORDS[role]} file cannot be used: "
+                                      f"{_said(facts)}.", exc.cause, "checking") from None
             raise _export_refused(f"the kept {ROLE_WORDS[role]} file cannot be used: "
                                   f"{_said(exc)}", "kept_source", "checking") from None
         receipt = entry.receipts[-1] if entry.receipts else None
@@ -1013,22 +1088,38 @@ def _export_results(request: ExportRequest, copies: Sequence[_Copy],
 
 
 def _copy_refusal(exc: OSError, copy: _Copy, written: int, total: int, transfer: Path,
-                  device: int) -> Optional[TransferRefused]:
-    """A copy's `OSError` in §B.5's words, or None for one that is not the
-    drive's (the server's own file could not be read)."""
+                  device: int) -> TransferRefused:
+    """A copy's `OSError` in §B.5's words. **The server's own file** (its open or a read,
+    which `copy_member` names) is not the drive's: gone, it changed while it was copied;
+    otherwise its open or read the system refused, said at the copy by its class
+    (`refused_by_system`; N3 fix round 5, P5-2, 2026-12-20: it had been raised, and the
+    command printed "Not exported: <strerror>."). Any other is the drive's
+    (`_drive_refusal`)."""
     if not _same_device(transfer, device):
         return _export_refused("the drive was removed or replaced while it was written.",
                                "drive_gone", "copying")
     if exc.filename is not None and Path(exc.filename) == copy.source:
         if isinstance(exc, FileNotFoundError):
             return _export_refused(copy.changed, "changed", "copying")
-        return None
+        return refused_by_system(exc, f"{copy.path} could not be read on this server",
+                                 system_refusals.READ, "copying", copy.source)
+    return _drive_refusal(exc, copy.path, written, total, transfer, device)
+
+
+def _drive_refusal(exc: OSError, path: str, written: int, total: int, transfer: Path,
+                   device: int) -> TransferRefused:
+    """A write of the package's `path` to the drive refused, in §B.5's words (a drive gone,
+    full, read-only, a file too large for it); one those words do not name by its class
+    (`refused_by_system`; N3 fix round 5: it had been raised to the command's last words)."""
+    if not _same_device(transfer, device):
+        return _export_refused("the drive was removed or replaced while it was written.",
+                               "drive_gone", "copying")
     code = exc.errno
     if code in (errno.ENOSPC, getattr(errno, "EDQUOT", errno.ENOSPC)):
         return _export_refused(f"the drive is full: {size_words(written)} of "
                                f"{size_words(total)} were written.", "no_space", "copying")
     if code == errno.EFBIG:
-        return _export_refused(f"{posixpath.basename(copy.path)} is larger than this drive "
+        return _export_refused(f"{posixpath.basename(path)} is larger than this drive "
                                "holds in one file.", "too_large", "copying")
     if code in (errno.EROFS, errno.EACCES, errno.EPERM):
         return _export_refused("the service cannot write to the transfer folder.",
@@ -1036,7 +1127,8 @@ def _copy_refusal(exc: OSError, copy: _Copy, written: int, total: int, transfer:
     if code in (errno.EIO, errno.ENODEV, errno.ENXIO):
         return _export_refused("the drive was removed or replaced while it was written.",
                                "drive_gone", "copying")
-    return None
+    return refused_by_system(exc, f"{path} could not be written to the transfer folder",
+                             system_refusals.WRITE, "copying", exc.filename or transfer)
 
 
 def _need_space(transfer: Path, need: int, margin: int, stage: str) -> None:
@@ -1083,7 +1175,7 @@ def export_package(request: ExportRequest, *, progress: Optional[Any]) -> Export
             failed; nothing was published, and the job's staging is removed
             (unless the drive is gone).
         OSError: a failure the table of words does not name, after the same
-            cleanup.
+            cleanup (the command says it by its class, `unnamed_refusal`).
         BaseException: a cancel (`KeyboardInterrupt`) or an orphaned job
             (`JobOrphaned`), after the same cleanup.
     """
@@ -1193,12 +1285,8 @@ def export_package(request: ExportRequest, *, progress: Optional[Any]) -> Export
         try:
             record_sha256 = publish_bytes(staging / MANIFEST_NAME, data, replace=False)
         except OSError as exc:
-            refusal = _copy_refusal(exc, _Copy(MANIFEST_NAME, staging / MANIFEST_NAME, staging,
-                                               len(data), None, None, ""),
-                                    total, total, transfer, request.device)
-            if refusal is None:
-                raise
-            raise refusal from None
+            raise _drive_refusal(exc, MANIFEST_NAME, total, total, transfer,
+                                 request.device) from None
         # The record's read-back (decision row 6, I.2.4): put on disk, dropped
         # from the page cache, and read from the drive by the scan, whose
         # digest of the bytes it read must be the one written.
@@ -1282,10 +1370,7 @@ def _copy_all(copies: Sequence[_Copy], staging: Path, transfer: Path, device: in
             reason = "kept_source" if copy.path.startswith(f"{_SOURCES}/") else "changed"
             raise _export_refused(copy.changed, reason, "copying") from exc
         except OSError as exc:
-            refusal = _copy_refusal(exc, copy, counter.done, total, transfer, device)
-            if refusal is None:
-                raise
-            raise refusal from None
+            raise _copy_refusal(exc, copy, counter.done, total, transfer, device) from None
         if copy.identity is not None:
             info = _lstat(copy.source)
             if info is None or stat_identity(info) != copy.identity:
@@ -1863,7 +1948,8 @@ class _Results:
             rows = self.module.commit(self.staged, Path(str(self.request.registry)),
                                       self.manifest, package=self.package.name, files=files)
         except (ValueError, OSError) as exc:
-            why = f"{REGISTRY_UNUSABLE} ({_said(exc)})"
+            why = _registry_why(exc, system_refusals.WRITE, "the test results could not be "
+                                "written to it", self.request.registry)
             rows = tuple((r.label, r.run_id, "not_added", why) for r in reports)
         by_label: Dict[str, List[Tuple[str, str, str, Optional[str]]]] = {}
         for row in rows:
@@ -1912,7 +1998,8 @@ def _import_results(request: ImportRequest, package: Path, manifest: Manifest,
             raise _import_refused("this job's staging is in the results registry already.",
                                   "usage", "reading") from None
         except (ValueError, OSError) as exc:
-            staging, why = None, f"{REGISTRY_UNUSABLE} ({_said(exc)})"
+            staging, why = None, _registry_why(exc, system_refusals.CREATE, "this job's folder "
+                                               "in it could not be made", request.registry)
         yield _Results(package_results, request, package, manifest, progress, staging, why)
 
 
@@ -2172,7 +2259,13 @@ def _reused_workspace(request: ImportRequest, package: Path, manifest: Manifest,
             try:
                 fixture = read_gene_fixture(staging / "fixture",
                                             manifest_sha256=manifest.fingerprint)
-            except (TaskFixtureError, OSError) as exc:
+            except OSError as exc:
+                # Its read the system refused, by its class (N3 fix round 5, the sweep): it had
+                # been said "does not pass its own checks: <the system's text>".
+                raise refused_by_system(exc, "the package's gene fixture could not be read "
+                                        "on this server", system_refusals.READ, "workspace",
+                                        staging / "fixture") from None
+            except TaskFixtureError as exc:
                 raise _import_refused(f"the package's gene fixture does not pass its own "
                                       f"checks: {_said(exc)}", "workspace",
                                       "workspace") from None
@@ -2288,7 +2381,12 @@ def _publish_run(workspace: Path, staged: Path, run: RunEntry,
             return "already_here", None
         return "not_added", "another run of this name appeared meanwhile"
     except OSError as exc:
-        return "not_added", f"it could not be placed ({exc.strerror or type(exc).__name__})"
+        # By its class and its step, never its text (N3 fix round 5; the cross-layer step's
+        # F2), the exception logged here once.
+        said, step = system_refusals.refused_words(exc, "place")
+        logger.warning("The run %s could not be placed at %s (%s).", run.name, target, said,
+                       exc_info=(type(exc), exc, exc.__traceback__))
+        return "not_added", f"it could not be placed ({said}); {step}"
     return "added", None
 
 
@@ -2305,7 +2403,8 @@ def import_package(request: ImportRequest, *, progress: Optional[Any]) -> Import
             runs or its test results is published, and the source files
             acquired before a received file whose bytes were not the
             record's stay (said in its words).
-        OSError: a failure the words do not name, after the same cleanup.
+        OSError: a failure the words do not name, after the same cleanup (the
+            command says it by its class, `unnamed_refusal`).
         BaseException: a cancel (`KeyboardInterrupt`) or an orphaned job
             (`JobOrphaned`): the job's staging is removed, and what was
             committed before stays.

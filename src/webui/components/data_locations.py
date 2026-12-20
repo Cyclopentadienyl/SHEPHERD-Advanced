@@ -650,10 +650,11 @@ def holds_words(key: str, resolved: Any) -> Tuple[Optional[str], Optional[str]]:
     will appear (`HOLDS`); None for no step. A list that cannot be read says so, with its
     reason, and no step. A folder with no list in `HOLDS` says nothing it holds:
     ``(None, None)``. **A folder inside it the system refused** (the source files folder's
-    role folders, `Listing.unread`; N3 fix round 2, N1, 2026-12-20) is said by
-    `_unread_words`, never counted as empty: since fix round 1 that list names them apart
-    from its problem, and this line, reading the items and the problem only, said "Holds no
-    source file yet." with its step, or a count of the other roles' files alone."""
+    role folders, `Listing.unread`; N3 fix round 2, N1, 2026-12-20), and a kept file whose
+    own read it refused (`SourceItem.refused`; fix round 5, P4-4), are said by
+    `_unread_words`, never counted as empty or counted alone: since fix round 1 that list
+    names them apart from its problem, and this line, reading the items and the problem
+    only, said "Holds no source file yet." with its step, or a count of the files alone."""
     from src.api.services import server_lists
 
     if key == KEY_TRAINING_EVIDENCE_DIRS:
@@ -663,8 +664,13 @@ def holds_words(key: str, resolved: Any) -> Tuple[Optional[str], Optional[str]]:
     reader, one, many, step = HOLDS[key]
     environ = {server_settings.SAVED_VARIABLES[key]: str(resolved)}
     listing = getattr(server_lists, reader)(environ=environ)
-    if listing.unread:
-        return _unread_words(listing, one, many)
+    # A kept file whose own read the system refused (`SourceItem.refused`: its receipt's
+    # read, its digest folder's listing or check, its file's check; N3 fix round 5, P4-4)
+    # is said as a refused role folder is: the count of files was said alone.
+    unread = (*listing.unread, *((item.role, str(item.problem)) for item in listing.items
+                                 if getattr(item, "refused", None) is not None))
+    if unread:
+        return _unread_words(listing, unread, one, many)
     if listing.items:
         return f"Holds {_count(len(listing.items) + listing.more, one, many)}.", None
     if listing.problem:
@@ -672,21 +678,23 @@ def holds_words(key: str, resolved: Any) -> Tuple[Optional[str], Optional[str]]:
     return f"Holds no {one} yet.", step
 
 
-def _unread_words(listing: Any, one: str, many: str) -> tuple[str, str | None]:
-    """**What a checked folder holds while the system refused a folder inside it**
-    (`Listing.unread`; N3 fix round 2, N1): "Holds at least <n> …" while the list gives
-    items, else "Its contents cannot be listed", then each refused folder at its stage in
-    the class's words (the store's own: "<folder> cannot be listed (permission to list it
-    is denied)", `source_store._unlisted`), and as the step, each class's next step for the
-    administrator once (`system_refusals.NEXT_STEP`), never a count of the folder, "no …
-    yet" or where its contents will appear. An operator's line, so the folders are named
-    (the Usable line above names the folder checked)."""
+def _unread_words(listing: Any, unread: Any, one: str, many: str) -> tuple[str, str | None]:
+    """**What a checked folder holds while the system refused a read inside it**
+    (`unread`: `Listing.unread`, N3 fix round 2, N1; and each listed file whose own read
+    was refused, fix round 5, P4-4): "Holds at least <n> …" while the list gives items,
+    else "Its contents cannot be listed", then each refused read at its stage in the
+    class's words (the store's own: "<folder> cannot be listed (permission to list it is
+    denied)", `source_store._unlisted`; "the receipt <name> cannot be read (…)"), and as
+    the step, each class's next step for the administrator once
+    (`system_refusals.NEXT_STEP`), never a count of the folder alone, "no … yet" or where
+    its contents will appear. An operator's line, so the folders are named (the Usable
+    line above names the folder checked)."""
     from src.config.system_refusals import NEXT_STEP
 
     steps = set(NEXT_STEP.values())
     said: list[str] = []
     after: list[str] = []
-    for _role, words in listing.unread:
+    for _role, words in unread:
         # The store says each "<stage> (<class>); <step>": the step said once, after them all.
         head, joined, step = str(words).rpartition("; ")
         if joined and step in steps:

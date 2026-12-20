@@ -1330,3 +1330,40 @@ def test_a_jobs_steps_are_numbered_under_its_lead_and_escaped():
     assert '<ol class="shep-nb-steps"><li>&lt;img' in html and HOSTILE not in html
     assert r.job_state_html("completed", "Done.") == (
         '<p class="shep-reason shep-ds-job">' + r.status_mark("ok", "Done.") + "</p>")
+
+
+@pytest.mark.parametrize("refused", ["too_many_open_files", "permission", "other"])
+def test_a_package_job_refused_by_the_system_says_its_class_step_alone_and_redacts_once(
+        tmp_path, refused):
+    """**N3 fix round 5, P5-1 and P5-2** (BACKLOG 122; the probe of wt/n3's head b1b5ab66): a
+    package job's step the system refused (a kept source's read at its check, a server file's
+    open at the copy, a failure the job's words do not name) is recorded with the class's
+    code the store's readers use (`source_store.READ_REFUSED`). The end card's next step is
+    that class's step for the administrator, the only one (an export had added "Get that
+    source again in Datasets › Sources, then export again." beside the store's own), and
+    Details' Why says the words the card redacted once: they read "<sources>a server path
+    cannot be listed", redacted a second time with no roots."""
+    from src.config import system_refusals
+    from src.kg.source_store import READ_REFUSED
+
+    sources = tmp_path / "sources"
+    digest = "ab" * 32
+    said = system_refusals.words(refused, "list")
+    words = f"the kept HPO file cannot be used: {sources}/hpo/{digest} cannot be listed ({said})."
+    step = system_refusals.next_step(refused)
+    job = _failed("package_export", READ_REFUSED[refused], words, stage="checking",
+                  inputs={"sources_dir": str(sources)})
+    card = _plain(pp.export_ended_html(pp._with_roots(job)))
+    assert card.startswith(f"✕ Not exported: the kept HPO file cannot be used: <sources>/hpo/"
+                           f"{digest} cannot be listed ({said}). No package was written. "
+                           f"{step}"), card
+    assert card.count(step) == 1, card
+    assert f"Why The kept HPO file cannot be used: <sources>/hpo/{digest} cannot be listed " \
+           f"({said})." in card, card
+    assert [text for text in ("a server path", str(sources), *pp.EXPORT_NEXT.values())
+            if text in card] == [], card
+    imported = _plain(pp.import_ended_html(pp._with_roots(_failed(
+        "package_import", READ_REFUSED[refused],
+        f"a file of this import could not be read or written "
+        f"({system_refusals.words(refused, 'read or write')}).", stage="workspace"))))
+    assert f"Nothing was added. {step}" in imported and imported.count(step) == 1, imported

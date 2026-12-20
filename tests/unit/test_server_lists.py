@@ -394,7 +394,55 @@ class TestWorkspaces:
         items = {item.name: item for item in listing.items}
         assert set(items) == {"good", "locked"} and items["good"].trainable
         assert not items["locked"].trainable
-        assert "Permission denied" in items["locked"].not_trainable
+        # By its class, never the system's text (N3 fix round 5, the sweep; it pinned
+        # "Permission denied", the strerror).
+        assert items["locked"].not_trainable == (
+            f"{locked / 'split_manifest.json'} could not be read (permission to read it is "
+            "denied). Ask the administrator to check the file's permissions, then try again.")
+
+    @pytest.mark.parametrize("errno_name, words, step", N3_CLASSES, ids=N3_IDS)
+    def test_a_manifest_read_the_system_refuses_says_its_class_in_the_list(
+            self, demo_workspace, tmp_path, monkeypatch, caplog, errno_name, words, step):
+        """**N3 fix round 5, the sweep: the workspace list's manifest read** (BACKLOG 122;
+        probe 4's O1, left open since the build): a workspace whose split_manifest.json read
+        the system refused was listed with the system's text, "[Errno 24] Too many open files:
+        '<path>'", as its Not trainable and its dataset record's problem, in every page's list
+        and Export…'s workspace line, while Export…'s source files box said the same read by
+        its class (fix round 4). Now the list says it by its class and step, the read logged
+        once; the next listing, the fault gone, reads the workspace."""
+        import errno
+        import logging
+
+        import src.utils.fingerprint as fingerprint
+
+        root = tmp_path / "root"
+        ws = _copy(demo_workspace, root / "demo")
+        marker = f"N3R5_LIST_MANIFEST_{errno_name}"
+        real = fingerprint.read_once
+
+        def read_once(path, *args, **kwargs):
+            if Path(path) == ws / "split_manifest.json":
+                raise OSError(getattr(errno, errno_name), marker, str(path))
+            return real(path, *args, **kwargs)
+
+        with monkeypatch.context() as patched, caplog.at_level(logging.WARNING):
+            patched.setattr(fingerprint, "read_once", read_once)
+            [item] = sl.list_workspaces(environ=_roots(root)).items
+        from src.config import system_refusals
+        from tests.fixtures.refused_reads import CLASSES
+
+        said = words.format(verb="read")
+        assert step in system_refusals.next_step(CLASSES[errno_name])
+        assert item.not_trainable == (f"{ws / 'split_manifest.json'} could not be read "
+                                      f"({said}). {system_refusals.next_step(CLASSES[errno_name])}"
+                                      ), item.not_trainable
+        assert item.dataset_record["problem"] == (
+            f"not read: the workspace has no readable split_manifest.json ({said})")
+        shown = json.dumps(asdict(item))
+        assert [text for text in (marker, "Errno", "OSError") if text in shown] == []
+        logged = [rec for rec in caplog.records if rec.exc_info and marker in str(rec.exc_info[1])]
+        assert len(logged) == 1, [rec.getMessage() for rec in caplog.records]
+        assert sl.list_workspaces(environ=_roots(root)).items[0].trainable
 
     @pytest.mark.parametrize("errno_name, words, step", N3_CLASSES, ids=N3_IDS)
     def test_a_link_the_system_refuses_to_resolve_says_its_class_in_the_list_and_the_start(
@@ -849,6 +897,48 @@ class TestTaskReadiness:
             assert set(readiness) == {"disease", "gene", "patients_like_me"}
             assert set(readiness.values()) == {"not a listed workspace"}
             assert str(tmp_path) not in json.dumps(readiness)
+
+    @pytest.mark.parametrize("errno_name", ["EMFILE", "ENFILE", "EIO", "EACCES", "EPERM"])
+    def test_a_root_listing_the_system_refuses_is_said_never_not_a_listed_workspace(
+            self, demo_workspace, tmp_path, monkeypatch, caplog, errno_name):
+        """**N3 fix round 5, P4-3** (BACKLOG 122; the probe of wt/n3's head 893de11f): the
+        workspaces root's listing refused by the system (R1) between a page's listing and
+        `task_readiness`'s own was taken for a workspace not listed, so Fine-tune's Tasks
+        note and Datasets' "Fine-tune tasks" said "… are not ready: not a listed
+        workspace." while the list said R1's words. Now each task says R1's words, its class
+        and the class's step, with no path; the listing is logged once; once the fault is
+        gone the readiness is the workspace's own."""
+        import errno
+        import logging
+
+        from src.config import system_refusals
+        from src.webui.components import renderers
+        from tests.fixtures.refused_reads import CLASSES
+
+        root = tmp_path / "root"
+        _copy(demo_workspace, root / "demo")
+        marker, refused = f"N3R5_READINESS_{errno_name}", CLASSES[errno_name]
+        real = Path.iterdir
+
+        def listed(path):
+            if path == root:
+                raise OSError(getattr(errno, errno_name), marker, str(path))
+            return real(path)
+
+        with monkeypatch.context() as patched, caplog.at_level(logging.WARNING):
+            patched.setattr(Path, "iterdir", listed)
+            readiness = sl.task_readiness("demo", environ=_roots(root))
+        said = system_refusals.words(refused, "list")
+        why = (f"the workspaces root cannot be listed ({said}). "
+               f"{system_refusals.next_step(refused).rstrip('.')}")
+        assert readiness == dict.fromkeys(("disease", "gene", "patients_like_me"), why)
+        assert renderers.tasks_not_ready_words(readiness) == (
+            f"Disease, Gene and Patients-like-me are not ready: {why}.")
+        assert [text for text in (marker, str(tmp_path), "not a listed") if text in
+                json.dumps(readiness)] == []
+        logged = [rec for rec in caplog.records if rec.exc_info and marker in str(rec.exc_info[1])]
+        assert len(logged) == 1, [rec.getMessage() for rec in caplog.records]
+        assert sl.task_readiness("demo", environ=_roots(root))["disease"] is None
 
 
 class TestResolveCheckpoint:

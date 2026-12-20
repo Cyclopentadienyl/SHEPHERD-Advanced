@@ -1211,3 +1211,354 @@ def test_a_test_result_changed_while_it_is_copied_is_refused(mine, monkeypatch):
     monkeypatch.setattr(pt, "copy_member", replaced)
     _refused(export_request(world, drive, results=True), "changed",
              f"the test results of {run_id} changed while they were copied.")
+
+
+# ---------------------------------------------------------------------------
+# N3 fix round 5 (BACKLOG 122): the export job's own reads of this server's files
+# that the system refuses, each said by its class with the class's step
+# ---------------------------------------------------------------------------
+def _plain(html: str) -> str:
+    import re
+    from html import unescape
+
+    return " ".join(unescape(re.sub(r"<[^>]+>", " ", html)).split())
+
+
+def _served(world, member: str):
+    """This server's file behind the package path of `member` ("source": the kept HPO file,
+    "workspace": the workspace's kg.json, "run": the disease child's ``last.pt``), and that
+    package path."""
+    if member == "source":
+        return (world.sources / "hpo" / world.digests["hpo"] / "hp.obo", "sources/hp.obo")
+    if member == "workspace":
+        return world.workspace / "kg.json", "workspace/kg.json"
+    return (run_dir(world, "disease") / "checkpoints" / "last.pt",
+            f"runs/{LAYOUT}/{world.runs['disease']}/checkpoints/last.pt")
+
+
+class _Recorded:
+    """A job's progress that keeps the items said (`package_transfer.record_refusal`'s)."""
+
+    def __init__(self):
+        self.items = {}
+
+    def item(self, key, level, **kwargs):
+        self.items[key] = {"level": level, **kwargs}
+
+
+def _ended_card(drive, sources, recorded, stage):
+    from src.webui.components import package_panel as pp
+
+    job = {"job_id": "package_export-20261220-074000-ab12cd", "kind": "package_export",
+           "status": "failed", "started": "2026-12-20T07:40:00Z",
+           "ended": "2026-12-20T07:45:00Z", "error_message": None,
+           "inputs": {"transfer_dir": str(drive), "sources_dir": str(sources)},
+           "progress": {"stage": stage, "items": recorded}, "after_publish": False}
+    return _plain(pp.export_ended_html(pp._with_roots(job)))
+
+
+@pytest.mark.parametrize("fault, errno_name", [
+    *(("open", name) for name in ("EMFILE", "ENFILE", "EIO", "EACCES", "EPERM")),
+    ("read", "EIO"), ("read", "EACCES")])
+@pytest.mark.parametrize("member", ["source", "workspace", "run"])
+def test_a_server_file_the_system_refuses_at_the_copy_is_said_by_its_class_at_that_stage(
+        mine, monkeypatch, caplog, member, fault, errno_name):
+    """**N3 fix round 5, P5-2** (BACKLOG 122; the probe of wt/n3's head b1b5ab66, 2026-12-20):
+    the copy of a file kept on this server (a kept source, a workspace's file, a run's
+    checkpoint) whose open or read the system refused (a file the service may stat but not
+    read, a read EIO, no descriptor free) is not the drive's: `_copy_refusal` returned None
+    for it, `_copy_all` raised the `OSError`, the command printed "Not exported: <strerror>."
+    and the end card said "✕ Not exported: Permission denied." with nothing logged; a refused
+    read, naming no file, was said as "the drive was removed or replaced". Now it is a refusal
+    at the copy stage, "<package path> could not be read on this server (<class>).", its
+    reason the class's code the store's readers use (`source_store.READ_REFUSED`), so the card
+    says the class's step for the administrator and no other, logged once with the file and
+    the exception; never the system's text. Once the fault is gone, the same export goes."""
+    import logging
+
+    import src.kg.package_format as pf
+    from src.config import system_refusals
+    from src.evaluation.package_transfer import record_refusal
+    from src.kg.source_store import READ_REFUSED
+    from src.webui.components import package_panel as pp
+    from tests.fixtures.refused_reads import CLASSES
+
+    world, drive = mine
+    served, path = _served(world, member)
+    marker = f"N3R5_COPY_{member}_{fault}_{errno_name}"
+    code, refused = getattr(errno, errno_name), CLASSES[errno_name]
+    real = pf.open_regular
+
+    class ReadRefused:
+        def __init__(self, handle):
+            self.handle = handle
+
+        def read(self, *_args):
+            raise OSError(code, marker)
+
+        def fileno(self):
+            return self.handle.fileno()
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_exc):
+            self.handle.close()
+
+    def opener(source, **kwargs):
+        if Path(source) == served:
+            if fault == "open":
+                raise OSError(code, marker, str(source))
+            return ReadRefused(real(source, **kwargs))
+        return real(source, **kwargs)
+
+    request = export_request(world, drive)
+    caplog.clear()
+    with monkeypatch.context() as patched, caplog.at_level(logging.WARNING):
+        patched.setattr(pf, "open_regular", opener)
+        error = _refused(request, READ_REFUSED[refused])
+    said, step = system_refusals.words(refused, "read"), system_refusals.next_step(refused)
+    assert (error.words, error.stage) == (f"{path} could not be read on this server ({said}).",
+                                          "copying"), error.words
+    logged = [rec for rec in caplog.records if rec.exc_info and marker in str(rec.exc_info[1])]
+    assert len(logged) == 1 and str(served) in logged[0].getMessage(), \
+        [rec.getMessage() for rec in caplog.records]
+    recorded = _Recorded()
+    record_refusal(recorded, error)
+    card = _ended_card(drive, world.sources, recorded.items, "copying")
+    assert card.startswith(f"✕ Not exported: {path} could not be read on this server ({said}). "
+                           f"No package was written. {step}"), card
+    assert [text for text in (marker, "Errno", "OSError", "Error", *pp.EXPORT_NEXT.values())
+            if text in card] == [], card
+    assert _export(request).path.name == request.name
+
+
+def test_a_run_folder_the_system_refuses_to_list_is_said_by_its_class(mine, monkeypatch,
+                                                                     caplog):
+    """**N3 fix round 5, the export's run listing** (BACKLOG 122; the cross-layer step's F2,
+    `package_transfer._checked_run`): a run's ``checkpoints`` folder whose listing the
+    system refused said "the run <run>'s checkpoints cannot be listed (<strerror>).", reason
+    ``not_exportable``, so the card's step was "Rebuild the workspace, then export again.".
+    Now its class, logged once, the class's step; the next export goes."""
+    import logging
+
+    from src.config import system_refusals
+    from src.kg.source_store import READ_REFUSED
+
+    world, drive = mine
+    folder = run_dir(world, "disease") / "checkpoints"
+    marker = "N3R5_RUN_LISTING"
+    real = os.scandir
+
+    def scandir(path="."):
+        if Path(path) == folder:
+            raise OSError(errno.EACCES, marker, str(path))
+        return real(path)
+
+    request = export_request(world, drive)
+    with monkeypatch.context() as patched, caplog.at_level(logging.WARNING):
+        patched.setattr(os, "scandir", scandir)
+        error = _refused(request, READ_REFUSED[system_refusals.PERMISSION])
+    assert (error.words, error.stage) == (
+        f"the run {world.runs['disease']}'s checkpoints cannot be listed (permission to list "
+        "it is denied).", "checking")
+    logged = [rec for rec in caplog.records if rec.exc_info and marker in str(rec.exc_info[1])]
+    assert len(logged) == 1 and str(folder) in logged[0].getMessage()
+    assert _export(request).path.name == request.name
+
+
+@pytest.mark.parametrize("stage", ["receipt", "listing", "check", "digest_check"])
+@pytest.mark.parametrize("errno_name", ["EMFILE", "EIO", "EACCES"])
+def test_the_export_s_own_check_of_a_kept_source_whose_read_is_refused_says_its_class_step_alone(
+        mine, monkeypatch, caplog, stage, errno_name):
+    """**N3 fix round 5, P5-1** (BACKLOG 122; the probe of wt/n3's head b1b5ab66): the export
+    job's own check of the kept HPO file (`_checked_sources`, `source_store.resolve_entry`)
+    whose read the system refused raised reason ``kept_source``, so the end card said the
+    store's "Ask the administrator …" and then "Get that source again in Datasets › Sources,
+    then export again.", a Get the store refuses beside a refused read; and Details' Why
+    redacted the words a second time ("<sources>a server path cannot be listed"). Now the
+    refusal's reason is the read's class (`source_store.READ_REFUSED`), its words the store's
+    fact (the class's step said once, by that reason), and the Why row keeps "<sources>/hpo/…".
+    The store's read is logged once; the next export goes."""
+    import logging
+
+    from src.config import system_refusals
+    from src.evaluation.package_transfer import record_refusal
+    from src.kg.source_store import READ_REFUSED
+    from src.webui.components import package_panel as pp
+    from tests.fixtures.refused_reads import CLASSES
+
+    world, drive = mine
+    digest = world.sources / "hpo" / world.digests["hpo"]
+    kept = digest / "hp.obo"
+    receipts = [p for p in digest.iterdir() if p.name.startswith("receipt-")]
+    marker = f"N3R5_CHECK_{stage}_{errno_name}"
+    code, refused = getattr(errno, errno_name), CLASSES[errno_name]
+    real = {"open": Path.open, "iterdir": Path.iterdir, "lstat": Path.lstat,
+            "is_dir": Path.is_dir}
+
+    def opener(self, *args, **kwargs):
+        if stage == "receipt" and self in receipts:
+            raise OSError(code, marker, str(self))
+        return real["open"](self, *args, **kwargs)
+
+    def lister(self):
+        if stage == "listing" and self == digest:
+            raise OSError(code, marker, str(self))
+        return real["iterdir"](self)
+
+    def checker(self):
+        if stage == "check" and self == kept:
+            raise OSError(code, marker, str(self))
+        return real["lstat"](self)
+
+    def is_dir(self):
+        if stage == "digest_check" and self == digest:
+            raise OSError(code, marker, str(self))
+        return real["is_dir"](self)
+
+    request = export_request(world, drive)
+    with monkeypatch.context() as patched, caplog.at_level(logging.WARNING):
+        patched.setattr(Path, "open", opener)
+        patched.setattr(Path, "iterdir", lister)
+        patched.setattr(Path, "lstat", checker)
+        patched.setattr(Path, "is_dir", is_dir)
+        error = _refused(request, READ_REFUSED[refused])
+    step = system_refusals.next_step(refused)
+    assert error.stage == "checking"
+    assert error.words.startswith("the kept HPO file cannot be used: "), error.words
+    assert error.words.endswith(".") and step not in error.words, error.words
+    assert [text for text in (marker, "Errno", "OSError") if text in error.words] == []
+    logged = [rec for rec in caplog.records if rec.exc_info and marker in str(rec.exc_info[1])]
+    assert len(logged) == 1, [rec.getMessage() for rec in caplog.records]
+    recorded = _Recorded()
+    record_refusal(recorded, error)
+    card = _ended_card(drive, world.sources, recorded.items, "checking")
+    assert card.count(step) == 1 and f"No package was written. {step}" in card, card
+    assert [text for text in (marker, "Errno", "a server path", str(world.sources),
+                              *pp.EXPORT_NEXT.values()) if text in card] == [], card
+    if stage in ("listing", "digest_check"):
+        assert f"Why The kept HPO file cannot be used: <sources>/hpo/{world.digests['hpo']} " \
+               "cannot be" in card, card
+    assert _export(request).path.name == request.name
+
+
+#: A driver for the real command: every `os.open` of the file `N3_SERVED` refused with
+#: ``OSError(N3_ERRNO, N3_MARK)``, as the service account meets a kept file it may stat but
+#: not read (probe 5's `p5_export_tail.py`).
+REFUSING_DRIVER = textwrap.dedent('''\
+    import errno, os, runpy, sys
+    sys.path.insert(0, {repo!r})
+    served, mark = os.environ["N3_SERVED"], os.environ["N3_MARK"]
+    code = getattr(errno, os.environ["N3_ERRNO"])
+    real = os.open
+    def opener(path, flags, *args, **kwargs):
+        if str(path) == served:
+            raise OSError(code, mark, str(path))
+        return real(path, flags, *args, **kwargs)
+    os.open = opener
+    sys.argv = [{script!r}, *sys.argv[1:]]
+    runpy.run_path({script!r}, run_name="__main__")
+''')
+
+
+@pytest.mark.parametrize("errno_name", ["EIO", "EACCES"])
+def test_the_command_says_a_kept_file_whose_open_the_system_refuses_by_its_class(
+        mine, tmp_path, errno_name):
+    """**N3 fix round 5, P5-2, through the real command** (BACKLOG 122; probe 5's
+    `test_p5_export_command_with_a_kept_source_whose_open_is_refused`): the kept HPO file's
+    open refused at the copy. The command's last words were "Not exported: <strerror>.",
+    no refusal was recorded, and the end card, drawn from them, said the system's text with
+    nothing logged. Now the last words are the copy's refusal by its class and the class's
+    step, the progress holds it with the class's code, the card says it without the system's
+    text, the output logs the file and the exception once (its traceback, which the job's tail
+    keeps as one line naming its kind), and the same command without the fault exports."""
+    from src.api.services import training_manager as tm
+    from src.config import system_refusals
+    from src.kg.source_store import READ_REFUSED
+    from src.utils.job_progress import read_progress
+    from src.webui.components import package_panel as pp
+    from tests.fixtures.refused_reads import CLASSES
+
+    world, drive = mine
+    request = export_request(world, drive)
+    served, path = _served(world, "source")
+    marker, refused = f"N3R5_CMD_{errno_name}", CLASSES[errno_name]
+    driver = tmp_path / "refusing.py"
+    driver.write_text(REFUSING_DRIVER.format(repo=str(REPO), script=str(SCRIPT)))
+    progress = tmp_path / f"{request.job_id}.progress.json"
+    done = subprocess.run([sys.executable, str(driver), *_argv(request, progress)],
+                          stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=300,
+                          env=_env(N3_SERVED=str(served), N3_ERRNO=errno_name, N3_MARK=marker))
+    said, step = system_refusals.words(refused, "read"), system_refusals.next_step(refused)
+    words = f"{path} could not be read on this server ({said})."
+    tail = tm.OutputTail(request.job_id)
+    kept = [line for printed in done.stdout.splitlines() for line in tail.feed(printed)] + tail.close()
+    assert done.returncode == 1, done.stdout[-3000:]
+    assert kept[-1] == f"Not exported: {words} {step}", kept[-3:]
+    assert [line for line in kept if marker in line] == [], kept
+    assert done.stdout.count(marker) == 1 and str(served) in done.stdout, done.stdout[-3000:]
+    state = read_progress(progress)
+    item = state["items"]["refusal"]
+    assert (item["level"], item["reason"], item["cause"]) == ("refused", words,
+                                                              READ_REFUSED[refused]), item
+    job = {"job_id": request.job_id, "kind": "package_export", "status": "failed",
+           "started": "2026-12-20T07:40:00Z", "ended": "2026-12-20T07:45:00Z",
+           "error_message": "Process exited with code 1\n\n--- Last output ---\n"
+                            + "\n".join(kept[-3:]),
+           "inputs": {"transfer_dir": str(drive), "sources_dir": str(world.sources)},
+           "progress": {"stage": state["stage"], "items": state["items"]},
+           "after_publish": False}
+    card = _plain(pp.export_ended_html(pp._with_roots(job)))
+    assert card.startswith(f"✕ Not exported: {words} No package was written. {step}"), card
+    assert "Stage Copy the files" in card
+    assert [text for text in (marker, "Errno", "Error", *pp.EXPORT_NEXT.values())
+            if text in card] == [], card
+    assert not any(drive.iterdir())
+    again = subprocess.run([sys.executable, str(SCRIPT), *_argv(request, progress)],
+                           capture_output=True, text=True, timeout=300, env=_env())
+    assert again.returncode == 0, again.stderr[-2000:]
+
+
+def test_the_command_in_process_says_a_kept_file_whose_open_finds_no_descriptor_by_its_class(
+        mine, tmp_path, monkeypatch, capsys):
+    """**N3 fix round 5, P5-2, the command's own `main` in this process, EMFILE** (BACKLOG
+    122): the kept HPO file's open at the copy refused for want of a descriptor. The last
+    words had been "Not exported: Too many open files."; now the copy's refusal by its class
+    and the class's step, the progress holds the class's code, and the same `main` without
+    the fault exports."""
+    import runpy
+
+    from src.config import system_refusals
+    from src.kg.source_store import READ_REFUSED
+    from src.utils.job_progress import read_progress
+
+    world, drive = mine
+    request = export_request(world, drive)
+    served, path = _served(world, "source")
+    marker = "N3R5_CMD_EMFILE"
+    real = os.open
+
+    def opener(name, flags, *args, **kwargs):
+        if str(name) == str(served):
+            raise OSError(errno.EMFILE, marker, str(name))
+        return real(name, flags, *args, **kwargs)
+
+    main = runpy.run_path(str(SCRIPT), run_name="n3_export_package")["main"]
+    progress = tmp_path / f"{request.job_id}.progress.json"
+    capsys.readouterr()
+    with monkeypatch.context() as patched:
+        patched.setattr(os, "open", opener)
+        code = main(_argv(request, progress))
+    out = capsys.readouterr()
+    said = system_refusals.words(system_refusals.OPEN_FILES, "read")
+    words = f"{path} could not be read on this server ({said})."
+    assert code == 1, out
+    assert out.err.strip().splitlines()[-1] == (
+        f"Not exported: {words} {system_refusals.next_step(system_refusals.OPEN_FILES)}"), \
+        out.err[-2000:]
+    assert marker not in out.out and marker not in out.err.strip().splitlines()[-1]
+    item = read_progress(progress)["items"]["refusal"]
+    assert (item["reason"], item["cause"]) == (words, READ_REFUSED[system_refusals.OPEN_FILES])
+    assert not any(drive.iterdir())
+    assert main(_argv(request, tmp_path / "again.progress.json")) == 0
