@@ -93,9 +93,11 @@ __all__ = [
     "LAYER_YAML",
     "OntologySettings",
     "OntologySettingsError",
+    "RELEASE_ADDRESSES",
     "REPO_ROOT",
     "built_in_address",
     "load_ontology_settings",
+    "release_address",
 ]
 
 #: The repository root. Relative paths in the configuration resolve against it.
@@ -151,6 +153,60 @@ def built_in_address(name: str) -> str:
     lookup (review R12S-5, 2026-12-01), so it is stated once, beside the list."""
     urls = DEFAULT_ONTOLOGY_SOURCES.get(name, ())
     return urls[0] if urls else ""
+
+
+#: **Where one release of a built-in source is** (KG K01, BACKLOG 123, 2026-12-20; the
+#: K01-K03 design, revision 3, D1.6, §3.3): for each source role, each built-in latest
+#: URL of `DEFAULT_ONTOLOGY_SOURCES` with the address of one release, ``{release}`` its
+#: ``YYYY-MM-DD`` (`kg_sources.RELEASE_TEXT`, checked before it is put in). A configured
+#: URL matches only by its exact text; one the table does not know names no release
+#: address, and a release Get then needs the release's address given. **Upstream's
+#: convention, not verified here**: a wrong template only refuses (a 404, or a file that
+#: declares another release, compared before anything is kept), never keeps another
+#: release. Data the owner reviews before it ships: each entry's line says when it was
+#: last checked against a real release on a networked machine (design §7 R2).
+RELEASE_ADDRESSES: dict[str, dict[str, str]] = {
+    "hpo": {
+        # Not yet checked against a real release (2026-12-20: no network here).
+        "https://purl.obolibrary.org/obo/hp.obo": "https://purl.obolibrary.org/obo/hp/releases/{release}/hp.obo",
+        # Not yet checked against a real release (2026-12-20: no network here).
+        "https://purl.obolibrary.org/obo/hp.owl": "https://purl.obolibrary.org/obo/hp/releases/{release}/hp.owl",
+    },
+    "mondo": {
+        # Not yet checked against a real release (2026-12-20: no network here).
+        "https://purl.obolibrary.org/obo/mondo.obo":
+            "https://purl.obolibrary.org/obo/mondo/releases/{release}/mondo.obo",
+        # Not yet checked against a real release (2026-12-20: no network here).
+        "https://purl.obolibrary.org/obo/mondo.owl":
+            "https://purl.obolibrary.org/obo/mondo/releases/{release}/mondo.owl",
+    },
+    "phenotype_hpoa": {
+        # Not yet checked against a real release (2026-12-20: no network here).
+        "https://purl.obolibrary.org/obo/hp/hpoa/phenotype.hpoa":
+            "https://purl.obolibrary.org/obo/hp/releases/{release}/phenotype.hpoa",
+    },
+    "genes_to_phenotype": {
+        # Not yet checked against a real release (2026-12-20: no network here).
+        "https://purl.obolibrary.org/obo/hp/hpoa/genes_to_phenotype.txt":
+            "https://purl.obolibrary.org/obo/hp/releases/{release}/genes_to_phenotype.txt",
+    },
+}
+
+
+def release_address(role: str, configured: str | None, release: str) -> str | None:
+    """**The address of `release` of `role`'s file for the configured URL
+    `configured`** (`RELEASE_ADDRESSES`, by its exact text; KG K01, 2026-12-20): the
+    release Get's one address when none is given. None when the table names none for
+    that URL (a mirror, a URL changed in Settings): the Get is then refused at its plan,
+    never sent to the latest URL instead.
+
+    Raises:
+        ValueError: `release` is not ``YYYY-MM-DD``, checked before it names anything.
+    """
+    if not isinstance(release, str) or not kg_sources.RELEASE_TEXT.fullmatch(release):
+        raise ValueError("a release is written YYYY-MM-DD")
+    template = RELEASE_ADDRESSES.get(role, {}).get(configured or "")
+    return template.replace("{release}", release) if template else None
 
 
 #: Where a role's URLs came from (`OntologySettings.url_layers`; the module

@@ -50,6 +50,16 @@ SOURCE is
 would otherwise refuse (the deployment's ``ontology.allowed_hosts``, which the
 service passes from its own reading).
 
+``--release ROLE=RELEASE`` (repeatable; KG K01 commit 4, BACKLOG 123,
+2026-12-20; the K01-K03 design, D1.6) is a **release Get**: ``RELEASE`` is
+``YYYY-MM-DD``, checked before it names anything, and that role takes exactly
+one SOURCE, a URL, or ``default`` for the configured source's release address
+(`src.ontology.settings.release_address`; a configured URL the table does not
+know is refused). One address, never a fallback: a second SOURCE is refused
+(exit 2). The file is kept only when it declares that release, or declares
+nothing at all (its receipt then says ``requested``); another release, or a
+declaration that is not read as a release, is refused and nothing is kept.
+
 *2026-12-02, the owner's rule of 2026-12-01 (no file comes from the browser):*
 a path in this job's staging was read as a file sent from the browser, which
 the service put there, and ``--name ROLE=NAME`` gave its original name; both
@@ -93,7 +103,12 @@ project_root = Path(__file__).resolve().parent.parent
 if str(project_root) not in sys.path:
     sys.path.insert(0, str(project_root))
 
-from src.config.kg_sources import MAX_URLS_PER_ROLE, SOURCE_ROLES, check_source_url  # noqa: E402
+from src.config.kg_sources import (  # noqa: E402
+    MAX_URLS_PER_ROLE,
+    RELEASE_TEXT,
+    SOURCE_ROLES,
+    check_source_url,
+)
 
 #: Exit statuses (module docstring).
 EXIT_KEPT, EXIT_NOT_KEPT, EXIT_USAGE, EXIT_CANCELLED = 0, 1, 2, 130
@@ -148,27 +163,60 @@ def _method_of(root: Path, role: str, path: Path) -> str:
     return "server_file"
 
 
-def plan(argv_items: Sequence[str], *, root: Path) -> Tuple[list, bool]:
+def releases(values: Sequence[str]) -> dict[str, str]:
+    """The ``--release ROLE=RELEASE`` arguments, each release ``YYYY-MM-DD``
+    (`kg_sources.RELEASE_TEXT`), checked before it names anything (K01 commit 4).
+
+    Raises:
+        UsageError: a malformed argument, a release that is not ``YYYY-MM-DD``,
+            or a role given two releases.
+    """
+    out: dict[str, str] = {}
+    for role, release in _pairs(values, "a release"):
+        if not RELEASE_TEXT.fullmatch(release):
+            raise UsageError(f"--release {role}={release[:40]!r}: a release is written YYYY-MM-DD")
+        if role in out:
+            raise UsageError(f"--release names {role} twice; a Get fetches one release of a role")
+        out[role] = release
+    return out
+
+
+def plan(argv_items: Sequence[str], *, root: Path,
+         release: dict[str, str] | None = None) -> Tuple[list, bool]:
     """The batch the ``ROLE=SOURCE`` arguments name, and whether one of them is
-    ``default`` (the configured URLs, read once by `main`).
+    ``default`` (the configured URLs, read once by `main`). A role in `release`
+    is a release Get (K01 commit 4): exactly one SOURCE, a URL or ``default``.
 
     Raises:
         UsageError: a malformed item, a credential in a URL, a role given two
             kinds of source, a relative path, or a path in the folder's own
-            staging.
+            staging; a release of a role no SOURCE names, given more than one
+            SOURCE (never a fallback), or a file.
     """
     from src.kg.acquire import AcquireItem
 
+    release = dict(release or {})
     by_role: Dict[str, List[str]] = {}
     for role, source in _pairs(argv_items, "a source"):
         by_role.setdefault(role, []).append(source)
+    unnamed = [role for role in release if role not in by_role]
+    if unnamed:
+        raise UsageError(f"--release names {unnamed[0]}, which no ROLE=SOURCE gets")
     items, defaults = [], False
     for role in SOURCE_ROLES:
         sources = by_role.get(role)
         if not sources:
             continue
+        asked = release.get(role)
+        if asked is not None:
+            if len(sources) != 1:
+                raise UsageError(f"{role} is given {len(sources)} sources with --release; a release "
+                                 "is fetched from one address, never a fallback")
+            if sources != ["default"] and not sources[0].lower().startswith(("http://", "https://")):
+                raise UsageError(f"{role}: a release is fetched from an address (a URL, or default), "
+                                 "not from a file")
         if sources == ["default"]:
-            items.append(AcquireItem(role=role, method="download"))
+            items.append(AcquireItem(role=role, method="download", release=asked))
             defaults = True
             continue
         if all(s.lower().startswith(("http://", "https://")) for s in sources):
@@ -178,7 +226,7 @@ def plan(argv_items: Sequence[str], *, root: Path) -> Tuple[list, bool]:
                 urls = tuple(check_source_url(s) for s in sources)
             except ValueError as exc:
                 raise UsageError(f"the URL for {role} is refused: {exc}") from None
-            items.append(AcquireItem(role=role, method="download", urls=urls))
+            items.append(AcquireItem(role=role, method="download", urls=urls, release=asked))
             continue
         if len(sources) != 1:
             raise UsageError(f"{role} is given more than one source and they are not all URLs; "
@@ -196,7 +244,7 @@ def _configured(items: list) -> Tuple[list, Tuple[str, ...]]:
     source-URL rule, so a legacy YAML URL with credentials is refused."""
     from dataclasses import replace
 
-    from src.ontology.settings import load_ontology_settings
+    from src.ontology.settings import load_ontology_settings, release_address
 
     settings = load_ontology_settings()
     out = []
@@ -205,6 +253,14 @@ def _configured(items: list) -> Tuple[list, Tuple[str, ...]]:
             urls = settings.urls_for(item.role)
             if not urls:
                 raise UsageError(f"no URL is configured for {item.role}")
+            if item.release is not None:
+                # A release Get of the configured source: the one address the table gives for
+                # the URL a latest Get tries first (K01 commit 4), never a fallback.
+                address = release_address(item.role, urls[0], item.release)
+                if address is None:
+                    raise UsageError(f"the configured {_WORDS[item.role]} source names no release "
+                                     f"address; give the release's address ({item.role}=URL)")
+                urls = (address,)
             try:
                 checked = tuple(check_source_url(url) for url in urls)
             except ValueError as exc:
@@ -245,6 +301,10 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                         help="where this job reports its progress (the runner gives it)")
     parser.add_argument("--allowed-host", action="append", default=[], metavar="HOST",
                         help="a host the destination rule admits although it is not public")
+    parser.add_argument("--release", action="append", default=[], metavar="ROLE=RELEASE",
+                        help="get that role's release YYYY-MM-DD from its one SOURCE (a URL, or "
+                             "default for the configured source's release address); kept only "
+                             "when the file declares that release or declares nothing")
     parser.add_argument("items", nargs="+", metavar="ROLE=SOURCE")
     args = parser.parse_args(argv)
     from src.utils.logger import job_logging
@@ -371,7 +431,7 @@ def _arguments(args: argparse.Namespace) -> Tuple[Path, str, list, Tuple[str, ..
         job_id = args.job_id
     if not _JOB_ID.fullmatch(job_id):
         raise UsageError(f"--job-id {job_id[:80]!r} is not a plain job id")
-    items, defaults = plan(args.items, root=root)
+    items, defaults = plan(args.items, root=root, release=releases(args.release))
     allowed = tuple(args.allowed_host)
     if defaults:
         from src.ontology.settings import OntologySettingsError

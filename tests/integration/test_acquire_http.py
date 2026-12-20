@@ -551,6 +551,107 @@ class TestOneBatchAndCheck:
 _ENDED = ("completed", "failed", "cancelled", "interrupted")
 
 
+# ---------------------------------------------------------------------------
+def _declaring(role: str, line: str, value) -> bytes:
+    """`role`'s fixture file with its declaration line `line` (``data-version:``, ``#hpo-version:``)
+    set to `value`, or removed (None)."""
+    lines = (FIXTURE / FILES[role]).read_text(encoding="utf-8").split("\n")
+    lines = [entry for entry in lines if not entry.startswith(line)]
+    if value is not None:
+        lines.insert(1, f"{line} {value}")
+    return "\n".join(lines).encode("utf-8")
+
+
+class TestAReleaseGet:
+    """**A release Get through the real child** (KG K01 commit 4, BACKLOG 123, 2026-12-20; the K01-K03 design,
+    revision 3, D1.6, P2-4, P3-10, §3.6): ``--release ROLE=RELEASE`` with one address, served by the loopback
+    server. One request, no fallback and no latest; kept only when the file declares the release asked or
+    declares nothing; anything else refused at ``format_ok``, nothing kept and no staging left."""
+
+    PATH = "/obo/hp/releases/2026-09-01/hp.obo"
+
+    def _get(self, http, root, role="hpo", path=PATH, release="2026-09-01", extra_items=()):
+        return _child(root, f"{role}={http.base}{path}", *extra_items, extra=("--release", f"{role}={release}"))
+
+    def test_kept_with_its_five_facts_from_one_request(self, http, root):
+        http.routes[self.PATH] = ("file", (FIXTURE / "hp.obo").read_bytes())
+        done = self._get(http, root)
+
+        assert done.returncode == 0, done.stdout + done.stderr
+        assert http.requests == [self.PATH], "one address, one request"
+        [receipt] = _receipts(root)
+        assert {k: receipt[k] for k in ("release", "release_basis", "release_request", "product",
+                                        "release_rule", "locator")} == {
+            "release": "2026-09-01", "release_basis": "declared", "release_request": "2026-09-01",
+            "product": "hp.obo", "release_rule": "release-of/1", "locator": f"{http.base}{self.PATH}"}
+        assert not (root / ".incoming" / JOB).exists()
+
+    def test_a_404_is_refused_nothing_is_kept_and_no_latest_is_fetched(self, http, root):
+        http.routes["/obo/hp.obo"] = ("file", (FIXTURE / "hp.obo").read_bytes())
+        done = self._get(http, root)
+
+        assert done.returncode == 1, done.stdout + done.stderr
+        assert "HPO: not kept (none). Nothing was received: the address answered HTTP 404." in done.stdout
+        assert http.requests == [self.PATH], "the latest address was never asked"
+        assert source_store.list_store(root) == []
+        assert not (root / ".incoming" / JOB).exists()
+
+    def test_another_declared_release_is_refused_at_format_ok(self, http, root):
+        http.routes["/obo/hp/releases/2026-06-01/hp.obo"] = ("file", (FIXTURE / "hp.obo").read_bytes())
+        done = self._get(http, root, path="/obo/hp/releases/2026-06-01/hp.obo", release="2026-06-01")
+
+        assert done.returncode == 1, done.stdout + done.stderr
+        assert "HPO: not kept (format_ok)." in done.stdout
+        assert "it is HPO release 2026-09-01, not 2026-06-01, so it is not kept." in done.stdout
+        assert source_store.list_store(root) == [] and not (root / ".incoming" / JOB).exists()
+
+    def test_annotations_made_with_another_hpo_release_are_refused(self, http, root):
+        path = "/obo/hp/releases/2026-08-01/phenotype.hpoa"
+        http.routes[path] = ("file", (FIXTURE / "phenotype.hpoa").read_bytes())
+        done = self._get(http, root, role="phenotype_hpoa", path=path, release="2026-08-01")
+
+        assert done.returncode == 1, done.stdout + done.stderr
+        assert "it was made with HPO release 2026-09-01, not 2026-08-01" in done.stdout
+        assert source_store.list_store(root) == []
+
+    @pytest.mark.parametrize("role,line,value,said", [
+        ("hpo", "data-version:", "v2026-09-01", "it declares v2026-09-01, which is not read as a release here"),
+        ("hpo", "data-version:", "2026-09-01", "it declares 2026-09-01, which is not read as a release here"),
+        ("phenotype_hpoa", "#hpo-version:", None, "it declares 2026-09-02, which is not read as a release here"),
+    ], ids=["v-prefix", "bare-date", "version-without-hpo-version"])
+    def test_a_declaration_the_rule_cannot_read_is_refused(self, http, root, role, line, value, said):
+        """P2-4: ``unreadable``, refused for a release Get (a latest Get keeps it with no release)."""
+        path = f"/obo/hp/releases/2026-09-01/{FILES[role]}"
+        http.routes[path] = ("file", _declaring(role, line, value))
+        done = self._get(http, root, role=role, path=path)
+
+        assert done.returncode == 1, done.stdout + done.stderr
+        assert said in done.stdout and "not kept (format_ok)" in done.stdout
+        assert source_store.list_store(root) == [] and not (root / ".incoming" / JOB).exists()
+
+    def test_a_gene_file_declares_nothing_and_is_kept_as_requested(self, http, root):
+        path = "/obo/hp/releases/2026-09-01/genes_to_phenotype.txt"
+        http.routes[path] = ("file", (FIXTURE / "genes_to_phenotype.txt").read_bytes())
+        done = self._get(http, root, role="genes_to_phenotype", path=path)
+
+        assert done.returncode == 0, done.stdout + done.stderr
+        [receipt] = _receipts(root)
+        assert (receipt["release"], receipt["release_basis"], receipt["release_request"]) == (
+            "2026-09-01", "requested", "2026-09-01")
+
+    def test_a_second_source_is_refused_and_nothing_is_asked(self, http, root):
+        done = self._get(http, root, extra_items=(f"hpo={http.base}/obo/hp.owl",))
+        assert done.returncode == 2, done.stdout + done.stderr
+        assert "a release is fetched from one address, never a fallback" in done.stderr
+        assert http.requests == [] and list(root.iterdir()) == []
+
+    @pytest.mark.parametrize("release", ["2026-9-1", "../x", "2026-09-01/../"])
+    def test_a_release_that_is_not_yyyy_mm_dd_is_refused_before_anything(self, http, root, release):
+        done = self._get(http, root, release=release)
+        assert done.returncode == 2 and "a release is written YYYY-MM-DD" in done.stderr, done.stderr
+        assert http.requests == [] and list(root.iterdir()) == []
+
+
 @pytest.fixture
 def service(root, tmp_path, monkeypatch):
     """The service as Datasets › Sources runs it: a source files folder and an
@@ -814,3 +915,46 @@ class TestAnOrphanedJob:
                     job_id=JOB, policy=POLICY, progress=progress)
         assert source_store.list_store(root) == []
         assert not (root / ".incoming" / JOB).exists()
+
+
+class TestAReleaseRetry:
+    """**A release Get and its Retry through the job runner** (KG K01 commit 4, BACKLOG 123, 2026-12-20; the
+    K01-K03 design, D1.6, P2-3): the Get's plan takes the configured source's release address and records it;
+    after the configured URL changed (either slot may change it), Retry fetches from the recorded address, never
+    from the settings in effect, and says it."""
+
+    def test_a_retry_after_the_configured_url_changed_uses_the_recorded_address(self, http, service,
+                                                                                 monkeypatch):
+        import src.ontology.settings as settings_module
+
+        manager, root = service["manager"], service["root"]
+        first_latest, second_latest = f"{http.base}/one/hp.obo", f"{http.base}/two/hp.obo"
+        recorded = f"{http.base}/one/hp/releases/2026-09-01/hp.obo"
+        monkeypatch.setattr(settings_module, "RELEASE_ADDRESSES", {"hpo": {
+            first_latest: f"{http.base}/one/hp/releases/{{release}}/hp.obo",
+            second_latest: f"{http.base}/two/hp/releases/{{release}}/hp.obo"}})
+        _saved({"hpo": [first_latest]})
+
+        started = source_acquisition.start([RequestItem("hpo", "release", release="2026-09-01")])
+        assert started["success"], started
+        status = _ended(manager, started["job_id"])
+        assert status["status"] == "failed" and http.requests == ["/one/hp/releases/2026-09-01/hp.obo"]
+        assert status["inputs"]["items"] == [{"role": "hpo", "choice": "release", "release": "2026-09-01",
+                                              "urls": [recorded], "address": "configured", "retry_of": None}]
+
+        _saved({"hpo": [second_latest]})
+        http.routes["/one/hp/releases/2026-09-01/hp.obo"] = ("file", (FIXTURE / "hp.obo").read_bytes())
+        again = source_acquisition.retry(started["job_id"])
+        assert again["success"] and again["release_addresses"] == {"hpo": recorded}, again
+        status = _ended(manager, again["job_id"])
+
+        assert status["status"] == "completed", status
+        assert http.requests == ["/one/hp/releases/2026-09-01/hp.obo"] * 2, "never the address in effect"
+        assert status["inputs"]["items"] == [{"role": "hpo", "choice": "release", "release": "2026-09-01",
+                                              "urls": [recorded], "address": "recorded",
+                                              "retry_of": started["job_id"]}]
+        [receipt] = _receipts(root)
+        assert (receipt["release"], receipt["release_request"], receipt["locator"]) == (
+            "2026-09-01", "2026-09-01", recorded)
+        assert not (root / ".incoming" / again["job_id"]).exists()
+

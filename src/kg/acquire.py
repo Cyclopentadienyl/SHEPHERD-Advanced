@@ -138,7 +138,14 @@ class AcquireItem:
     directory's digest; `within` bounds the open of a local file to a folder
     (resolved), and `follow_links` False refuses a link as its last part
     (`fingerprint.open_regular`). The import folder's own links an operator
-    made are followed, as before (`follow_links` True, no `within`)."""
+    made are followed, as before (`follow_links` True, no `within`).
+
+    *Since KG K01 commit 4 (BACKLOG 123, 2026-12-20; the K01-K03 design, D1.6):*
+    `release` is the release a **release Get** asked for (``YYYY-MM-DD``), a
+    download from one address: the file is kept only when it declares that
+    release, or declares nothing at all (then its receipt says ``requested``);
+    another declared release, or a declaration the rule cannot read, is refused
+    at ``format_ok`` and nothing is kept (`_as_asked`)."""
 
     role: str
     method: str
@@ -148,6 +155,7 @@ class AcquireItem:
     expect_sha256: Optional[str] = None
     within: Optional[Path] = None
     follow_links: bool = True
+    release: str | None = None
 
 
 @dataclass(frozen=True)
@@ -170,6 +178,9 @@ class Verified:
     level: str = "buildable"
     release: str | None = None
     release_basis: str = "none"
+    #: What the rule read: the ``data-version``, or phenotype.hpoa's ``#hpo-version:``
+    #: (its declared version when it has none), for a refusal's words.
+    release_from: str | None = None
 
 
 @dataclass(frozen=True)
@@ -262,7 +273,9 @@ def verify_source(role: str, path: Path) -> Verified:
                         filename=canonical_name(role), sha256=read.sha256,
                         size_bytes=read.size_bytes, declared_version=scan.declared_version,
                         counts={"rows": scan.rows, "rows_with_hp_id": scan.rows_with_hp_id},
-                        release=release, release_basis=basis)
+                        release=release, release_basis=basis,
+                        release_from=scan.hpo_version if scan.hpo_version is not None
+                        else scan.declared_version)
 
     with path.open("rb") as handle:
         head = handle.read(4096)
@@ -296,7 +309,8 @@ def verify_source(role: str, path: Path) -> Verified:
     release, basis = release_of(role, ontology.declared_version)
     return Verified(role=role, form=form, filename=canonical_name(role, form), sha256=digest,
                     size_bytes=size, declared_version=ontology.declared_version,
-                    counts={"terms": ontology.num_terms}, release=release, release_basis=basis)
+                    counts={"terms": ontology.num_terms}, release=release, release_basis=basis,
+                    release_from=ontology.declared_version)
 
 
 def _fetch_words(attempts: Sequence[Any]) -> str:
@@ -418,6 +432,36 @@ def _copy_in(item: AcquireItem, staging: Path, progress: Optional[Any]) -> _Obta
     return staged, sink.sha256, copied, (), locator
 
 
+def _as_asked(item: AcquireItem, verified: Verified) -> tuple[str | None, str]:
+    """**A release Get's comparison** (KG K01 commit 4, BACKLOG 123, 2026-12-20; the
+    K01-K03 design, D1.6), after the file was checked: the release and basis its
+    receipt records. With no release asked, the file's own (`Verified`). Asked, the
+    file must declare that release (``declared``), or declare nothing at all
+    (``requested``: the release asked, the weaker basis); another declared release,
+    or a declaration the rule cannot read, is refused at ``format_ok``, and nothing
+    is kept (a release Get never keeps another release, P2-4).
+
+    Raises:
+        SourceRefused: the file is not the release asked, or does not say which.
+    """
+    asked = item.release
+    if asked is None:
+        return verified.release, verified.release_basis
+    if verified.release_basis == "declared" and verified.release == asked:
+        return verified.release, "declared"
+    if verified.release_basis == "none":
+        return asked, "requested"
+    if verified.release_basis == "declared":
+        made = "was made with HPO" if verified.role == "phenotype_hpoa" else \
+            f"is {ROLE_WORDS[verified.role]}"
+        why = f"it {made} release {verified.release}, not {asked}, so it is not kept"
+    else:
+        shown = "".join(ch for ch in str(verified.release_from or "") if ch.isprintable())[:80]
+        why = (f"it declares {shown or 'a version'}, which is not read as a release here, so "
+               f"it is not kept as release {asked}")
+    raise SourceRefused(_received(verified.size_bytes, why), level_reached="format_ok")
+
+
 def _product(item: AcquireItem, locator: str | None) -> str | None:
     """**What the file was got as** (a receipt's ``product``; KG K01, BACKLOG 123,
     2026-12-20; the K01-K03 design, D1.5, P2-13): a download's, the last part of
@@ -485,12 +529,13 @@ def _acquire_one(root: Path, staging: Path, item: AcquireItem, *, job_id: str, p
                                           "checked, so what was checked is not what arrived"),
                                 level_reached="received")
         sha256, size = verified.sha256, verified.size_bytes
+        release, basis = _as_asked(item, verified)
         receipt = Receipt(role=role, sha256=sha256, size_bytes=size, filename=verified.filename,
                           declared_version=verified.declared_version, verification="buildable",
                           method=item.method, locator=locator, resolved=hops,
                           counts=dict(verified.counts), acquired_at=utc_stamp(), job_id=job_id,
-                          release=verified.release, release_basis=verified.release_basis,
-                          release_request=None, product=_product(item, locator),
+                          release=release, release_basis=basis,
+                          release_request=item.release, product=_product(item, locator),
                           release_rule=RELEASE_RULE)
         if progress is not None:
             # The service may have died since the check began: nothing is
@@ -553,8 +598,9 @@ def acquire(root: Path, items: Sequence[AcquireItem], *, job_id: str, policy: An
     store alone, the file's claim and its folder were made in it.
 
     Raises:
-        ValueError: an unknown role, or a role listed twice, or a `root`, a
-            staging or a role's folder the write rule refuses
+        ValueError: an unknown role, or a role listed twice, a release asked
+            of anything but a download from one address (K01 commit 4), or a
+            `root`, a staging or a role's folder the write rule refuses
             (`server_settings.KeptApart`); nothing is done.
         BaseException: a cancel (`KeyboardInterrupt`) or an orphaned job
             (`JobOrphaned`), after the staging is removed; what was published
@@ -571,6 +617,10 @@ def acquire(root: Path, items: Sequence[AcquireItem], *, job_id: str, policy: An
         raise ValueError(f"{unknown[0]!r} is not a source role ({', '.join(SOURCE_ROLES)})")
     if len(set(roles)) != len(roles):
         raise ValueError("a role is listed twice; a batch gets one file per role")
+    for item in items:
+        if item.release is not None and (item.method != "download" or len(item.urls) != 1):
+            # KG K01 commit 4 (2026-12-20): one address, so no other release is ever tried.
+            raise ValueError(f"{item.role}: a release is fetched from one address, never a fallback")
     staging = root / INCOMING / job_id
     job_write_apart(KEY_SOURCES_DIR, staging, what="The source files' staging")
     for role in roles:

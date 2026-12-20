@@ -1125,6 +1125,36 @@ class TestOlderSlotsStillReadTheSettingsFile:
         assert path.read_bytes() == before
         assert [kind for kind, _ in starts.started] == ["sources", "sources"]
 
+    def test_a_release_get_and_its_retry_leave_the_settings_file_as_it_was(self, folders, service,
+                                                                          monkeypatch):
+        """K01 commit 4 (2026-12-20): a release is chosen per Get and recorded in the job's record, never saved.
+        A release Get of the configured source and its Retry (from the recorded address) leave the file's bytes
+        as they were, an unknown sibling key among them."""
+        from src.api.services import source_acquisition
+        from src.api.services.source_acquisition import RequestItem
+
+        address = "https://purl.obolibrary.org/obo/hp/releases/2026-09-01/hp.obo"
+        path = _write({"source_urls": {"hpo": [HPO]}, "a_later_key": {"kept": True},
+                       "sources_dir": str(folders["sources"]), "intake_dir": str(folders["intake"]),
+                       "workspaces_root": str(folders["workspaces"])})
+        before = path.read_bytes()
+
+        class _Released(_Starts):
+            def job_status(self, job_id):
+                return {"job_id": job_id, "kind": "sources", "noun": "A source download", "status": "failed",
+                        "inputs": {"items": [{"role": "hpo", "choice": "release", "release": "2026-09-01",
+                                              "urls": [address], "address": "configured", "retry_of": None}]},
+                        "progress": {"items": {"hpo": {"level": "none", "reason": "404"}}}}
+
+        starts = _Released()
+        monkeypatch.setattr(source_acquisition, "training_manager", starts)
+        assert source_acquisition.start([RequestItem("hpo", "release", release="2026-09-01")])["success"]
+        assert path.read_bytes() == before
+        assert source_acquisition.retry("sources-20261220-000000-000000")["success"]
+        assert path.read_bytes() == before
+        assert [(kw["inputs"]["items"][0]["address"], kw["inputs"]["items"][0]["urls"])
+                for _, kw in starts.started] == [("configured", [address]), ("recorded", [address])]
+
 
 # ---------------------------------------------------------------------------
 # One file, read alike (A02, A03)

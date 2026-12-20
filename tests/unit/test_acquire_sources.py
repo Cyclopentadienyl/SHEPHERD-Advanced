@@ -269,6 +269,97 @@ class TestReleaseFactsInReceipts:
         assert verified.declared_version == "2026-09-02"
 
 
+def _cli():
+    spec = importlib.util.spec_from_file_location("acquire_sources_cli", SCRIPT)
+    cli = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(cli)
+    return cli
+
+
+class TestTheReleaseGetsArguments:
+    """**K01 commit 4** (BACKLOG 123, 2026-12-20; the K01-K03 design, revision 3, D1.6, P3-10, §3.6): a release
+    Get names its release ``YYYY-MM-DD``, checked before it names anything, and fetches it from one address, never
+    a fallback. The real transfers are `tests/integration/test_acquire_http.py`'s ``TestAReleaseGet``."""
+
+    def test_the_acquisition_takes_a_release_only_from_one_address(self, root, tmp_path):
+        for item in (AcquireItem("hpo", "download", urls=("https://a.example/hp.obo", "https://b.example/hp.obo"),
+                                 release="2026-09-01"),
+                     AcquireItem("hpo", "download", release="2026-09-01"),
+                     AcquireItem("hpo", "server_file", path=FIXTURE / "hp.obo", release="2026-09-01")):
+            with pytest.raises(ValueError, match="one address, never a fallback"):
+                acquire(root, [item], job_id="sources-1", policy=POLICY)
+        assert list(root.iterdir()) == []
+
+    @pytest.mark.parametrize("release", ["2026-9-1", "../x", "2026-09-01/../", "latest", "2026-09-01 "])
+    def test_a_release_that_is_not_yyyy_mm_dd_is_refused_before_it_names_anything(self, root, release):
+        """P3-10: the text is checked before any templating, here and at the service's plan."""
+        cli = _cli()
+        with pytest.raises(cli.UsageError, match="a release is written YYYY-MM-DD"):
+            cli.releases([f"hpo={release}"])
+        done = _command("--sources-dir", str(root), "--release", f"hpo={release}",
+                        "hpo=https://purl.example/hp/releases/2026-09-01/hp.obo")
+        assert done.returncode == 2 and "Nothing was done" in done.stderr, done.stderr
+        assert list(root.iterdir()) == []
+
+    @pytest.mark.parametrize("items,release,words", [
+        (["hpo=https://a.example/hp.obo", "hpo=https://b.example/hp.obo"], ["hpo=2026-09-01"],
+         "a release is fetched from one address, never a fallback"),
+        ([f"hpo={FIXTURE / 'hp.obo'}"], ["hpo=2026-09-01"], "not from a file"),
+        (["mondo=https://a.example/mondo.obo"], ["hpo=2026-09-01"], "which no ROLE=SOURCE gets"),
+        (["hpo=https://a.example/hp.obo"], ["hpo=2026-09-01", "hpo=2026-08-01"], "names hpo twice"),
+    ], ids=["second-source", "a-file", "no-source", "twice"])
+    def test_what_the_command_refuses_with_a_release(self, root, items, release, words):
+        done = _command("--sources-dir", str(root), *[a for r in release for a in ("--release", r)], *items)
+        assert done.returncode == 2, done.stdout + done.stderr
+        assert words in done.stderr and "Nothing was done" in done.stderr
+        assert list(root.iterdir()) == []
+
+    def test_default_with_a_release_is_the_configured_sources_release_address(self, monkeypatch):
+        """``default``: the table's address for the URL a latest Get tries first; one the table does not
+        know is refused, never fetched as the latest file."""
+        cli = _cli()
+        items, defaults = cli.plan(["hpo=default", "mondo=default"], root=Path("/srv/sources"),
+                                   release={"hpo": "2026-09-01"})
+        assert defaults and [(i.role, i.release) for i in items] == [("mondo", None), ("hpo", "2026-09-01")]
+        _with_settings(monkeypatch, _Settings({
+            "hpo": ("https://purl.obolibrary.org/obo/hp.obo", "https://purl.obolibrary.org/obo/hp.owl"),
+            "mondo": ("https://purl.obolibrary.org/obo/mondo.obo",)}))
+        configured, _ = cli._configured(items)
+        assert {i.role: i.urls for i in configured} == {
+            "mondo": ("https://purl.obolibrary.org/obo/mondo.obo",),
+            "hpo": ("https://purl.obolibrary.org/obo/hp/releases/2026-09-01/hp.obo",)}
+        _with_settings(monkeypatch, _Settings({"hpo": ("https://mirror.example/hp.obo",)}))
+        with pytest.raises(cli.UsageError, match="the configured HPO source names no release address"):
+            cli._configured([i for i in items if i.role == "hpo"])
+
+
+class TestTheReleaseAddresses:
+    """`RELEASE_ADDRESSES` (`src.ontology.settings`; K01 commit 4): a ``{release}`` template for each built-in
+    latest URL of the four roles; a configured URL matches only by its exact text."""
+
+    def test_each_built_in_latest_url_of_a_role_has_one_template(self):
+        from src.config.kg_sources import SOURCE_ROLES
+        from src.ontology.settings import DEFAULT_ONTOLOGY_SOURCES, RELEASE_ADDRESSES
+
+        for role in SOURCE_ROLES:
+            assert set(RELEASE_ADDRESSES[role]) == set(DEFAULT_ONTOLOGY_SOURCES[role]), role
+            for latest, template in RELEASE_ADDRESSES[role].items():
+                assert template.count("{release}") == 1, latest
+                assert template.rsplit("/", 1)[-1] == latest.rsplit("/", 1)[-1], "the same product"
+
+    def test_the_address_of_a_release(self):
+        from src.ontology.settings import release_address
+
+        assert release_address("mondo", "https://purl.obolibrary.org/obo/mondo.owl", "2026-11-03") == \
+            "https://purl.obolibrary.org/obo/mondo/releases/2026-11-03/mondo.owl"
+        assert release_address("hpo", "https://purl.obolibrary.org/obo/hp.obo/", "2026-09-01") is None
+        assert release_address("hpo", "https://mirror.example/hp.obo", "2026-09-01") is None
+        assert release_address("hpo", None, "2026-09-01") is None
+        for release in ("2026-9-1", "../x", "{release}"):
+            with pytest.raises(ValueError, match="YYYY-MM-DD"):
+                release_address("hpo", "https://purl.obolibrary.org/obo/hp.obo", release)
+
+
 # ---------------------------------------------------------------------------
 class TestABatch:
 
@@ -927,7 +1018,7 @@ class TestRetryReadsTheRecord:
         monkeypatch.setattr(source_acquisition, "training_manager", self._Runner(None))
         assert "No job" in source_acquisition.retry("sources-x")["error"]
 
-    @pytest.mark.parametrize("choice", ["release", "a-choice-of-a-later-version"])
+    @pytest.mark.parametrize("choice", ["a-choice-of-a-later-version"])
     def test_a_choice_this_version_does_not_know_is_skipped_and_nothing_is_fetched(self, monkeypatch,
                                                                                    choice):
         """**What an in-place rollback's Retry does with a job a later version recorded** (KG K01 commit 1,
@@ -936,7 +1027,8 @@ class TestRetryReadsTheRecord:
         know matches no branch of `retry`: alone, Retry is refused with "no failed item" and nothing starts, so
         no latest file is fetched in a release's place; beside an item it knows, only that one is retried. K01
         commit 4 adds the choice ``release``: from then on this version knows it, the ``release`` case leaves
-        this test, and the older versions' Retry of it is checked on their own code (the old-reader check)."""
+        this test, and the older versions' Retry of it is checked on their own code (the old-reader check).
+        *2026-12-20, K01 commit 4:* the ``release`` case left it (`TestTheReleaseGetsPlanAndRetry`)."""
         status = self._status(inputs={"sources_dir": "/srv/sources", "allowed_hosts": [], "items": [
             {"role": "hpo", "choice": choice, "release": "2026-09-01",
              "urls": ["https://purl.example/hp/releases/2026-09-01/hp.obo"], "address": "configured"}]},
@@ -957,6 +1049,110 @@ class TestRetryReadsTheRecord:
         answer = source_acquisition.retry("sources-20261129-000000-abcdef")
         assert answer["success"] and started == [[RequestItem("mondo", "configured")]]
         assert "not_retried" not in answer
+
+
+class TestTheReleaseGetsPlanAndRetry:
+    """**The service's release Get** (K01 commit 4, BACKLOG 123, 2026-12-20; the K01-K03 design, revision 3, D1.6,
+    P2-3, §3.6): the plan resolves one address, the one given or the configured source's release address, records
+    it with how it was chosen, and passes ``--release``; Retry fetches from the recorded address, never through
+    the settings in effect, and its answer names it."""
+
+    LATEST = "https://purl.obolibrary.org/obo/hp.obo"
+    ADDRESS = "https://purl.obolibrary.org/obo/hp/releases/2026-09-01/hp.obo"
+
+    def test_a_release_of_the_configured_source(self, service, monkeypatch):
+        _with_settings(monkeypatch, _Settings({"hpo": (self.LATEST, "https://purl.obolibrary.org/obo/hp.owl")}))
+        plan = source_acquisition._plan([RequestItem("hpo", "release", release="2026-09-01")],
+                                        job_id="sources-20261220-000000-abcdef")
+        assert plan.args == ["--sources-dir", str(service["root"]), "--release", "hpo=2026-09-01",
+                             f"hpo={self.ADDRESS}"]
+        assert plan.inputs["items"] == [{"role": "hpo", "choice": "release", "release": "2026-09-01",
+                                         "urls": [self.ADDRESS], "address": "configured", "retry_of": None}]
+        json.dumps(plan.inputs)
+
+    def test_a_release_from_an_address_given(self, service, monkeypatch):
+        _with_settings(monkeypatch, _Settings({}))
+        given = "https://mirror.example/hp-2026-09-01.obo"
+        plan = source_acquisition._plan([RequestItem("hpo", "release", url=given, release="2026-09-01")],
+                                        job_id="sources-1")
+        assert plan.args[-3:] == ["--release", "hpo=2026-09-01", f"hpo={given}"]
+        assert plan.inputs["items"][0]["address"] == "given"
+
+    def test_a_configured_source_the_table_does_not_know_is_refused(self, service, monkeypatch):
+        """A mirror, or a URL changed in Settings: no release address; never the latest URL instead."""
+        _with_settings(monkeypatch, _Settings({"hpo": ("https://mirror.example/hp.obo",)}))
+        with pytest.raises(AcquisitionRefused) as caught:
+            source_acquisition._plan([RequestItem("hpo", "release", release="2026-09-01")], job_id="sources-1")
+        assert str(caught.value) == ("The configured HPO source names no release address. Give the "
+                                     "release's address.")
+        assert list(service["root"].iterdir()) == []
+
+    @pytest.mark.parametrize("release", ["2026-9-1", "../x", "2026-09-01/../", None])
+    def test_a_release_that_is_not_yyyy_mm_dd_is_refused_before_any_templating(self, service, monkeypatch,
+                                                                             release):
+        import src.ontology.settings as settings_module
+
+        _with_settings(monkeypatch, _Settings({"hpo": (self.LATEST,)}))
+        templated = []
+        monkeypatch.setattr(settings_module, "release_address", lambda *a: templated.append(a))
+        with pytest.raises(AcquisitionRefused, match="a release is written YYYY-MM-DD"):
+            source_acquisition._plan([RequestItem("hpo", "release", release=release)], job_id="sources-1")
+        assert templated == []
+
+    def test_a_get_after_the_address_changed_uses_the_address_in_effect_and_records_it(self, service,
+                                                                                      monkeypatch):
+        """Between the page and the click: the settings are read once, at the plan, and the address chosen
+        is recorded with the job."""
+        _with_settings(monkeypatch, _Settings({"hpo": (self.LATEST,)}))
+        first = source_acquisition._plan([RequestItem("hpo", "release", release="2026-09-01")], job_id="sources-1")
+        _with_settings(monkeypatch, _Settings({"hpo": ("https://purl.obolibrary.org/obo/hp.owl",)}))
+        second = source_acquisition._plan([RequestItem("hpo", "release", release="2026-09-01")], job_id="sources-2")
+        assert first.inputs["items"][0]["urls"] == [self.ADDRESS]
+        assert second.inputs["items"][0]["urls"] == [self.ADDRESS[:-3] + "owl"]
+
+    def _failed(self):
+        return {"job_id": "sources-20261220-000000-abcdef", "kind": "sources", "noun": "A source download",
+                "status": "failed",
+                "inputs": {"sources_dir": "/srv/sources", "allowed_hosts": [], "items": [
+                    {"role": "hpo", "choice": "release", "release": "2026-09-01", "urls": [self.ADDRESS],
+                     "address": "configured", "retry_of": None}]},
+                "progress": {"items": {"hpo": {"level": "none", "reason": "404"}}}}
+
+    def test_a_retry_after_the_configured_url_changed_uses_the_recorded_address_and_says_it(
+            self, service, monkeypatch):
+        monkeypatch.setattr(source_acquisition, "training_manager",
+                            TestRetryReadsTheRecord._Runner(self._failed()))
+        started = []
+        monkeypatch.setattr(source_acquisition, "start", lambda items: started.append(items) or {
+            "success": True, "job_id": "sources-20261220-010000-abcdef", "status": "running", "error": None})
+        answer = source_acquisition.retry("sources-20261220-000000-abcdef")
+        assert started == [[RequestItem("hpo", "release", url=self.ADDRESS, release="2026-09-01",
+                                        retry_of="sources-20261220-000000-abcdef")]]
+        assert answer["success"] and answer["release_addresses"] == {"hpo": self.ADDRESS}
+
+        # The settings in effect now name another source (either slot changed it): the plan of the retry
+        # takes the recorded address all the same.
+        _with_settings(monkeypatch, _Settings({"hpo": ("https://mirror.example/hp.obo",)}))
+        plan = source_acquisition._plan(started[0], job_id="sources-20261220-010000-abcdef")
+        assert plan.args[-3:] == ["--release", "hpo=2026-09-01", f"hpo={self.ADDRESS}"]
+        assert plan.inputs["items"] == [{"role": "hpo", "choice": "release", "release": "2026-09-01",
+                                         "urls": [self.ADDRESS], "address": "recorded",
+                                         "retry_of": "sources-20261220-000000-abcdef"}]
+
+    def test_a_retry_whose_record_holds_no_address_is_refused_never_resolved_again(self, service, monkeypatch):
+        status = self._failed()
+        status["inputs"]["items"][0]["urls"] = []
+
+        class _Runner(TestRetryReadsTheRecord._Runner):
+            def new_job_id(self, kind):
+                return "sources-20261220-010000-abcdef"
+
+        monkeypatch.setattr(source_acquisition, "training_manager", _Runner(status))
+        _with_settings(monkeypatch, _Settings({"hpo": (self.LATEST,)}))
+        monkeypatch.setattr(source_acquisition, "start_from_one_reading", lambda make: make())
+        answer = source_acquisition.retry("sources-20261220-000000-abcdef")
+        assert not answer["success"] and "recorded no address" in answer["error"]
+        assert list(service["root"].iterdir()) == []
 
 
 class TestAStoreThatCannotBeWritten:

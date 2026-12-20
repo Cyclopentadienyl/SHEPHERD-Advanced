@@ -31,7 +31,16 @@ A choice is one of `CHOICES`:
 - ``server_file``: a file in the import folder, by name
   (`server_lists.resolve_intake_file(kind=role)`), copied by the job;
 - ``adopted``: **Check**, a stored file with no receipt, by its digest: the
-  job re-verifies it and adds a receipt of unknown origin.
+  job re-verifies it and adds a receipt of unknown origin;
+- ``release`` (KG K01 commit 4, BACKLOG 123, 2026-12-20; the K01-K03 design,
+  D1.6): **one named release** (``YYYY-MM-DD``, checked before it names
+  anything), from **one address**, never a fallback: the one given ("given"),
+  or the configured source's release address (`src.ontology.settings.
+  release_address`, "configured"; a configured URL the table does not know is
+  refused at the plan). The child keeps the file only when it declares that
+  release or declares nothing (`src.kg.acquire`). The record keeps the release,
+  the address chosen and how (``address``), and the job a retry repeats
+  (``retry_of``).
 
 **No file comes from the browser** (the owner's rule of 2026-12-01: the client
 sees only the web interface, and every dataset and model exists only on the
@@ -43,7 +52,10 @@ The job's record keeps each item's choice beside the snapshot taken from it
 (`inputs`), as plain data. **Retry** is a new job, with a new id, for the
 failed items of an ended job: a configured item takes the URLs configured
 now, a one-off URL is reused as recorded, an import-folder file is resolved
-again by its name, and a Check is repeated on the same digest. **An item an
+again by its name, and a Check is repeated on the same digest. **A release
+item is retried from its recorded address** ("recorded"), never through the
+settings in effect: an address either slot changed since the first Get does
+not move it, and the answer names the address (P2-3). **An item an
 older record holds as ``upload``** (a file sent from the browser before the
 retirement) is read as before and never retried, never skipped unsaid: its
 words say that the browser upload no longer exists and to add the file from
@@ -70,7 +82,7 @@ __all__ = ["AcquisitionRefused", "CHOICES", "JOB_KIND", "RequestItem", "UPLOAD_R
 #: The runner's job type for a source batch (its `JOB_TYPES` row).
 JOB_KIND = "sources"
 #: How a role's file is chosen (module docstring).
-CHOICES: Tuple[str, ...] = ("configured", "url", "server_file", "adopted")
+CHOICES: Tuple[str, ...] = ("configured", "url", "server_file", "adopted", "release")
 #: **The way forward for an item an older record holds as a file sent from the browser**
 #: (choice ``upload``, retired 2026-12-02 by the owner's rule of 2026-12-01), instead of Retry.
 #: Until then: "Send the file again".
@@ -90,13 +102,17 @@ class AcquisitionRefused(ValueError):
 class RequestItem:
     """One role of a Get: its `method` (one of `CHOICES`) and what that choice
     needs: `url` for ``url``, `intake_name` for ``server_file``, `sha256` for
-    ``adopted`` (Check)."""
+    ``adopted`` (Check); for ``release``, the `release` and, when given, its
+    address (`url`), and the job a retry repeats (`retry_of`, whose recorded
+    address `url` then is; K01 commit 4)."""
 
     role: str
     method: str
     url: Optional[str] = None
     intake_name: Optional[str] = None
     sha256: Optional[str] = None
+    release: str | None = None
+    retry_of: str | None = None
 
 
 class _Plan(NamedTuple):
@@ -186,7 +202,7 @@ def _plan(items: Sequence[RequestItem], *, job_id: str,
     staging = root / _INCOMING / job_id
 
     settings = None
-    if any(item.method in ("configured", "url") for item in items):
+    if any(item.method in ("configured", "url", "release") for item in items):
         from src.ontology.settings import OntologySettingsError, load_ontology_settings
 
         try:
@@ -202,7 +218,13 @@ def _plan(items: Sequence[RequestItem], *, job_id: str,
     recorded: List[Dict[str, Any]] = []
     for item in sorted(items, key=lambda i: SOURCE_ROLES.index(i.role)):
         role = item.role
-        if item.method == "configured":
+        if item.method == "release":
+            url, address, release = _release_item(item, settings)
+            sources.append(f"{role}={url}")
+            args += ["--release", f"{role}={release}"]
+            recorded.append({"role": role, "choice": "release", "release": release, "urls": [url],
+                             "address": address, "retry_of": item.retry_of})
+        elif item.method == "configured":
             urls = _checked(role, settings.urls_for(role), "configured")
             if not urls:
                 raise AcquisitionRefused(f"No URL is configured for {role}.")
@@ -227,6 +249,42 @@ def _plan(items: Sequence[RequestItem], *, job_id: str,
             recorded.append({"role": role, "choice": "adopted", "sha256": item.sha256})
     inputs = {"sources_dir": str(root), "allowed_hosts": list(allowed), "items": recorded}
     return _Plan(args + sources, inputs, staging)
+
+
+def _release_item(item: RequestItem, settings: Any) -> tuple[str, str, str]:
+    """A ``release`` item's one address, how it was chosen (``given``,
+    ``configured`` or ``recorded``) and its release (K01 commit 4; the module
+    docstring). The release is checked as ``YYYY-MM-DD`` first, before it names
+    anything; the address then passes the URL rule as every URL does.
+
+    Raises:
+        AcquisitionRefused: a release that is not ``YYYY-MM-DD``; a retry whose
+            record holds no address; a configured source the release table does
+            not know.
+    """
+    from src.config.kg_sources import RELEASE_TEXT
+    from src.kg.acquire import ROLE_WORDS
+    from src.ontology.settings import release_address
+
+    role, release = item.role, item.release
+    if not isinstance(release, str) or not RELEASE_TEXT.fullmatch(release):
+        raise AcquisitionRefused(f"{str(release)[:40]!r} is not a release: a release is written "
+                                 "YYYY-MM-DD. Nothing was started.")
+    if item.retry_of is not None:
+        if not item.url:
+            raise AcquisitionRefused(f"Job {item.retry_of} recorded no address for the {role} "
+                                     f"release {release}, so it is not retried. Nothing was "
+                                     "started.")
+        return _checked(role, [item.url], "recorded")[0], "recorded", release
+    if item.url:
+        return _checked(role, [item.url], "given")[0], "given", release
+    configured = settings.urls_for(role)
+    url = release_address(role, configured[0], release) if configured else None
+    if url is None:
+        words = ROLE_WORDS[role]
+        raise AcquisitionRefused(f"The configured {words[:1].upper()}{words[1:]} source names no "
+                                 "release address. Give the release's address.")
+    return _checked(role, [url], "release")[0], "configured", release
 
 
 def _refused(error: str) -> Dict[str, Any]:
@@ -298,7 +356,8 @@ def retry(job_id: str) -> Dict[str, Any]:
     retried; the answer's ``not_retried`` maps its role to `UPLOAD_RETIRED`.
     Refused, with the job's words: a job that is not known, not a sources job,
     still running, or with no failed item (or only such sent ones, said by
-    role)."""
+    role). A ``release`` item is retried from its recorded address (K01
+    commit 4), and the answer's ``release_addresses`` maps its role to it."""
     status = training_manager.job_status(job_id)
     if status is None:
         return _refused(f"No job {str(job_id)[:80]} is known to this service; nothing was "
@@ -310,6 +369,7 @@ def retry(job_id: str) -> Dict[str, Any]:
                         "running; nothing was started.")
     failed = _failed_items(status)
     again: Dict[str, str] = {}
+    addresses: dict[str, str] = {}
     items: List[RequestItem] = []
     for item in failed:
         role, choice = item.get("role"), item.get("choice")
@@ -326,6 +386,14 @@ def retry(job_id: str) -> Dict[str, Any]:
             items.append(RequestItem(role, "server_file", intake_name=item.get("intake_name")))
         elif choice == "adopted":
             items.append(RequestItem(role, "adopted", sha256=item.get("sha256")))
+        elif choice == "release":
+            # From the address the record holds, never the settings in effect (K01 commit 4).
+            urls = item.get("urls") or []
+            url = urls[0] if urls and isinstance(urls[0], str) else None
+            items.append(RequestItem(role, "release", url=url, release=item.get("release"),
+                                     retry_of=job_id))
+            if url is not None:
+                addresses[role] = url
     if not items:
         if again:
             roles = ", ".join(sorted(again))
@@ -334,4 +402,7 @@ def retry(job_id: str) -> Dict[str, Any]:
                     "not_retried": again}
         return _refused(f"Job {job_id} has no failed item; nothing was started.")
     result = start(items)
+    if addresses:
+        # Where each release item is fetched from again: the address its record holds (P2-3).
+        result = {**result, "release_addresses": addresses}
     return {**result, "not_retried": again} if again else result
