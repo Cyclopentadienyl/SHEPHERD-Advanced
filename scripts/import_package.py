@@ -248,6 +248,10 @@ def _said(result) -> list:
     lines += [f"Run {name}: not added." for _layout, name, _state in not_added]
     lines += [f"{_WORDS.get(role, role)}: not kept. {why}" for role, state, why in result.sources
               if state == "not_kept"]
+    # A source kept here whose read the system refused (N3 fix round 4, P4-5): not added, in
+    # the store's words, never "not kept".
+    lines += [f"{_WORDS.get(role, role)}: not added. {why}" for role, state, why in result.sources
+              if state == "not_added"]
     if result.results:
         added = sum(1 for row in result.results if row[2] == "added")
         here = sum(1 for row in result.results if row[2] == "already_here")

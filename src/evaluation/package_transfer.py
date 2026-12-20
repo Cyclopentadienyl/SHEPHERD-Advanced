@@ -1337,7 +1337,8 @@ class ImportResult:
     its fixture (``added``, ``already_here`` or ``none``), each run as
     ``(layout, name, state)`` (``added``, ``already_here``, or ``not_added``
     when a run of its name appeared at the publish), each source as
-    ``(role, state, reason)`` (``added``, ``already_kept`` or ``not_kept``),
+    ``(role, state, reason)`` (``added``, ``already_kept`` or ``not_kept``, or
+    ``not_added``: kept here, its read refused by the system, in the store's words),
     and each test result the record carries as ``(label, run_id, state,
     why)`` (``added``, ``already_here`` or ``not_added``, I.3.6)."""
 
@@ -1548,11 +1549,17 @@ def _sources_apart(request: ImportRequest, roles: Sequence[str]) -> None:
                      "checking", _import_refused)
 
 
+#: **A source kept here whose read the system refused** (`SourceRefused.cause`, the read's
+#: class: `source_store.READ_REFUSED`; N3 fix round 4, P4-5, 2026-12-20): not one to add.
+_READ_REFUSED = frozenset(source_store.READ_REFUSED.values())
+
+
 def _sources_to_add(manifest: Manifest, request: ImportRequest) -> list[str]:
     """The roles of the package's source files the store here does not keep yet,
     in role order, as step 5 finds them; none when the source files folder is not
-    usable here (step 5 then keeps none). Reads the store's listing only: nothing
-    is hashed."""
+    usable here (step 5 then keeps none). A source kept here whose read the system
+    refused (`_READ_REFUSED`) is not one: step 5 writes nothing for it. Reads the
+    store's listing only: nothing is hashed."""
     root = Path(request.sources_dir) if request.sources_dir is not None else None
     if not manifest.sources or root is None or not root.is_absolute() or not root.is_dir():
         return []
@@ -1560,8 +1567,9 @@ def _sources_to_add(manifest: Manifest, request: ImportRequest) -> list[str]:
     for source in sorted(manifest.sources, key=lambda s: SOURCE_ROLES.index(s.role)):
         try:
             source_store.resolve(root, source.role, source.sha256)
-        except SourceRefused:
-            roles.append(source.role)
+        except SourceRefused as exc:
+            if exc.cause not in _READ_REFUSED:
+                roles.append(source.role)
     return roles
 
 
@@ -1585,6 +1593,16 @@ def _import_sources(manifest: Manifest, package: Path, request: ImportRequest,
     `import_package` compares the same places before either workspace step
     (`_sources_apart`; probe 3, F13); here they are compared again where written.
 
+    **A source kept here whose read the system refused is not acquired** (N3 fix
+    round 4, P4-5, 2026-12-20; `_READ_REFUSED`): it is ``not_added``, in the store's
+    words (the read's stage, its class, the administrator's step), as the import's
+    preview says it (`packages.preview_import`), its progress item with that refusal
+    as its cause, and the import goes on; the import's record keeps the format's
+    ``not_kept`` for it (`_import_record`). It had been taken for a file not kept and
+    acquired, so a role folder the service account cannot search ended in the
+    acquisition's write and the job said "HPO: not kept. The file could not be kept
+    (Permission denied).": the system's text, at another stage, for a kept file.
+
     Raises:
         TransferRefused: reason ``differs``, naming the source's path; reason
             ``kept_apart``, a place the write rule refuses."""
@@ -1603,7 +1621,13 @@ def _import_sources(manifest: Manifest, package: Path, request: ImportRequest,
             continue
         try:
             source_store.resolve(root, source.role, source.sha256)
-        except SourceRefused:
+        except SourceRefused as exc:
+            if exc.cause in _READ_REFUSED:
+                out.append((source.role, source.sha256, "not_added", str(exc)))
+                if progress is not None:
+                    progress.item(source.role, NOT_RECEIVED, reason=str(exc),
+                                  sha256=source.sha256, cause=exc.cause)
+                continue
             items.append(AcquireItem(
                 role=source.role, method="server_file",
                 path=package / _SOURCES / source.filename,
@@ -1922,7 +1946,10 @@ def _import_record(request: ImportRequest, package: Path, manifest: Manifest, *,
         "workspace": "new" if created else "reused", "fixture": fixture,
         "runs": [{"layout": layout, "name": name, "state": state}
                  for layout, name, state in runs if state in ("added", "already_here")],
-        "sources": [{"role": role, "sha256": sha256, "state": state}
+        # The format's three states (SPEC §C.6): a source kept here whose read the
+        # system refused (``not_added``, `_import_sources`) is one this import did not keep.
+        "sources": [{"role": role, "sha256": sha256,
+                     "state": "not_kept" if state == "not_added" else state}
                     for role, sha256, state, _why in sources],
         "lineage": import_lineage(manifest)})
 

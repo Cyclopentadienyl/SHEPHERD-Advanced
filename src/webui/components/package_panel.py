@@ -56,6 +56,7 @@ from src.config.kg_sources import ROLE_NAMES, SOURCE_ROLES
 from src.evaluation.caveats import TASK_NAMES
 from src.evaluation.package_transfer import REFUSAL_ITEM
 from src.kg.package_format import package_name_problem
+from src.kg.source_store import READ_REFUSED
 from src.utils.file_modes import size_words
 from src.webui.components import build_form as bf
 from src.webui.components import renderers as r
@@ -836,13 +837,18 @@ def added_runs(job: Optional[Mapping[str, Any]]) -> List[str]:
 
 def _import_counts(job: Mapping[str, Any]) -> Dict[str, Any]:
     """What an import's items say it did: the models (runs) and source files it added, the
-    test results added, not added and kept but not registered, with their reasons, and each
-    source not kept with why."""
+    test results added, not added and kept but not registered, with their reasons, each
+    source not kept with why, and each source kept here whose read the system refused
+    (`unread`: its item's cause the read's class, `source_store.READ_REFUSED`; N3 fix round
+    4, P4-5), which is not one not kept."""
     items = _items(job)
     models = len(added_runs(job))
     sources = _sources_added(job)
-    not_kept = [(key, item) for key, item in items.items()
-                if key in SOURCE_ROLES and item.get("level") not in ("buildable", "already_kept")]
+    refused = set(READ_REFUSED.values())
+    left = [(key, item) for key, item in items.items()
+            if key in SOURCE_ROLES and item.get("level") not in ("buildable", "already_kept")]
+    not_kept = [(key, item) for key, item in left if item.get("cause") not in refused]
+    unread = [(key, item) for key, item in left if item.get("cause") in refused]
     results = {"added": 0, "not_added": 0, "not_registered": 0}
     whys: List[Tuple[str, str]] = []
     for key, item in items.items():
@@ -853,8 +859,8 @@ def _import_counts(job: Mapping[str, Any]) -> Dict[str, Any]:
             results[state] += int(counts.get(state) or 0)
         if item.get("reason"):
             whys.append((key.partition(":")[2] or "Why", str(item["reason"])))
-    return {"models": models, "sources": sources, "not_kept": not_kept, "results": results,
-            "whys": whys}
+    return {"models": models, "sources": sources, "not_kept": not_kept, "unread": unread,
+            "results": results, "whys": whys}
 
 
 def import_done_html(job: Mapping[str, Any]) -> str:
@@ -864,7 +870,8 @@ def import_done_html(job: Mapping[str, Any]) -> str:
     …"), closed by "Show it in Models ›" when it added a model (``data-act="show-models"``, the
     page's to answer); then the duty line when test results were added, and a ▲ line with its
     Details › for each source file not kept, each test result not added (unless the box left
-    them out) and each kept but not registered."""
+    them out) and each kept but not registered; a ✕ line for each source kept here whose read
+    the system refused, by its role in the store's words (N3 fix round 4, P4-5)."""
     inputs = _inputs(job)
     name = str(inputs.get("package") or "")
     workspace = inputs.get("workspace") if isinstance(inputs.get("workspace"), Mapping) else {}
@@ -893,6 +900,12 @@ def import_done_html(job: Mapping[str, Any]) -> str:
         count = len(found["not_kept"])
         lines += r.marked_line("warn", f"{_plural(count, 'source file')} "
                                        f"{'was' if count == 1 else 'were'} not kept.", rows=rows)
+    # A source kept here whose read the system refused (N3 fix round 4, P4-5): a refusal by its
+    # role in the store's words, the source files folder as "<sources>", as the preview says it
+    # (`datasets_packages.sources_words`); it had been counted "not kept".
+    lines += "".join(r.marked_line("error", server_words(
+        f"{ROLE_NAMES.get(key, key)}: {item.get('reason') or r.UNKNOWN}", bf.form_roots()))
+        for key, item in found["unread"])
     left_out = inputs.get("results_cause") == packages.RESULTS_LEFT_OUT
     if results["not_added"] and not left_out:
         rows = [(label, r.e(_why(why))) for label, why in found["whys"]]

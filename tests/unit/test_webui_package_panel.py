@@ -540,6 +540,43 @@ def test_an_imports_done_says_each_thing_not_added_behind_its_details():
     assert "not added" not in left            # the operator's own choice, said on the form
 
 
+@pytest.mark.parametrize("refused", ["too_many_open_files", "permission", "other"])
+def test_an_imports_done_says_a_kept_source_whose_read_is_refused_never_not_kept(
+        tmp_path, monkeypatch, refused):
+    """**N3 fix round 4, P4-5** (BACKLOG 122; the probe of wt/n3's head 893de11f,
+    2026-12-20): a source kept here whose read the system refused is not added by the
+    import, its item the store's words with the read's class as its cause
+    (`source_store.READ_REFUSED`, `package_transfer._import_sources`). The import's end
+    said it as "▲ 1 source file was not kept." Now it is a refusal (✕), by its role, in the
+    store's words with the source files folder as "<sources>", as the import's preview says
+    it (`datasets_packages.sources_words`), and a source not kept for another reason keeps
+    its own line."""
+    from src.config import system_refusals
+    from src.kg.source_store import READ_REFUSED
+
+    sources = tmp_path / "sources"
+    sources.mkdir()
+    monkeypatch.setenv("SHEPHERD_SOURCES_DIR", str(sources))
+    digest = "ab" * 32
+    said = (f"({system_refusals.words(refused, 'check')}); "
+            f"{system_refusals.next_step(refused)}")
+    items = {"hpo": {"level": "none", "reason": f"{sources}/hpo/{digest} cannot be checked {said}",
+                     "sha256": digest, "size_bytes": None, "cause": READ_REFUSED[refused]},
+             "mondo": {"level": "buildable"},
+             "phenotype_hpoa": {"level": "none", "reason": "The file could not be kept."}}
+    job = _job("package_import", "completed", inputs={
+        "package": "p", "workspace": {"action": "reuse", "name": "demo"}},
+        progress={"items": items})
+    html = pp.import_done_html(job)
+    words = _plain(html)
+    assert (f"✕ HPO: <sources>/hpo/{digest} cannot be checked "
+            f"({system_refusals.words(refused, 'check')}). {system_refusals.next_step(refused)}"
+            in words), words
+    assert "▲ 1 source file was not kept. Details › Disease annotations The file could not " \
+           "be kept." in words, words
+    assert "HPO The" not in words and str(sources) not in html
+
+
 def test_an_import_failure_says_a_damaged_member_in_plain_words_and_its_one_next_step():
     """I.12 item 27, I.3.7: the member named, the check under Why; one step for a copy that is
     damaged, cut short or not readable; the results' own step."""

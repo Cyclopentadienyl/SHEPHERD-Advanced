@@ -375,6 +375,125 @@ def test_a_source_files_folder_that_cannot_be_written_keeps_no_source_and_import
     assert os.listdir(sources) == []
 
 
+@pytest.mark.parametrize("stage", ["receipt", "listing", "check", "digest_check"])
+@pytest.mark.parametrize("errno_name", ["EMFILE", "ENFILE", "EIO", "EACCES", "EPERM"])
+def test_a_kept_source_whose_read_the_system_refuses_is_not_added_in_the_store_s_words(
+        world, pkg, b, monkeypatch, caplog, stage, errno_name):
+    """**N3 fix round 4, P4-5** (BACKLOG 122; the probe of wt/n3's head 893de11f,
+    2026-12-20): the import job's own reads of the store (`_sources_to_add`,
+    `_import_sources`) took every refusal of `source_store.resolve` for a file not kept,
+    one whose read the system refused (`READ_REFUSED`) included, and acquired it. With the
+    HPO role folder unsearchable (its digest folder's check refused), the acquisition's write
+    then failed and the job said "HPO: not kept. The file could not be kept (Permission
+    denied).": the system's text, at the wrong stage, and "not kept" for a kept file, while
+    its preview said the check's refusal. Now such a source is not acquired: it is not added,
+    in the store's words (its stage, the class, the administrator's step), as the preview
+    says it, its progress item keeps that refusal as its cause, the job's line says "HPO: not
+    added." with those words, the import goes on, nothing is written for it, each refused
+    read is logged once, and the next import, the fault gone, finds it kept."""
+    import importlib.util
+    import logging
+
+    from src.config import system_refusals
+    from src.kg import source_store
+    from src.kg.acquire import NOT_RECEIVED
+    from src.kg.package_format import read_import_records
+    from tests.fixtures.refused_reads import CLASSES
+
+    root, sources = b
+    shutil.rmtree(sources)
+    shutil.copytree(world.sources, sources)
+    package = pkg()
+    digest = world.digests["hpo"]
+    directory = sources / "hpo" / digest
+    [receipt] = directory.glob("receipt-*.json")
+    [kept] = [p for p in directory.iterdir() if not p.name.startswith("receipt-")]
+    before = sorted(str(path.relative_to(sources)) for path in sources.rglob("*"))
+    marker = f"N3_FIX4_IMPORT_{stage}_{errno_name}"
+    code = getattr(errno, errno_name)
+    armed, refused = {"on": True}, []
+    under = str(sources / "hpo") + os.sep
+    real_open, real_iterdir, real_lstat = Path.open, Path.iterdir, Path.lstat
+    real_stat, real_mkdir = os.stat, os.mkdir
+
+    def refuse(path):
+        refused.append(path)
+        raise OSError(code, marker, os.fsdecode(path))
+
+    def opened(path, *args, **kwargs):
+        if armed["on"] and stage == "receipt" and path == receipt:
+            refuse(path)
+        return real_open(path, *args, **kwargs)
+
+    def listed(path):
+        if armed["on"] and stage == "listing" and path == directory:
+            refuse(path)
+        return real_iterdir(path)
+
+    def checked(path):
+        if armed["on"] and stage == "check" and path == kept:
+            refuse(path)
+        return real_lstat(path)
+
+    def in_role(path):
+        # The role folder without its search (x) bit, as the service account meets it:
+        # nothing under it can be checked or made.
+        return (armed["on"] and stage == "digest_check" and isinstance(path, (str, bytes, os.PathLike))
+                and os.fsdecode(path).startswith(under))
+
+    def stated(path, *args, **kwargs):
+        if in_role(path):
+            refuse(path)
+        return real_stat(path, *args, **kwargs)
+
+    def made(path, *args, **kwargs):
+        if in_role(path):
+            refuse(path)
+        return real_mkdir(path, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "open", opened)
+    monkeypatch.setattr(Path, "iterdir", listed)
+    monkeypatch.setattr(Path, "lstat", checked)
+    monkeypatch.setattr(os, "stat", stated)
+    monkeypatch.setattr(os, "mkdir", made)
+    refused_class = CLASSES[errno_name]
+    verb = {"receipt": "read", "listing": "list", "check": "check", "digest_check": "check"}[stage]
+    said = f"({system_refusals.words(refused_class, verb)}); {system_refusals.next_step(refused_class)}"
+    words = {"receipt": f"the receipt {receipt.name} cannot be read {said}",
+             "listing": f"{directory} cannot be listed {said}",
+             "check": f"{kept.name} cannot be checked {said}",
+             "digest_check": f"{directory} cannot be checked {said}"}[stage]
+    progress = _Said()
+    with caplog.at_level(logging.WARNING):
+        result = _import(package, b, progress=progress)
+    states = {role: (state, why) for role, state, why in result.sources}
+    assert states["hpo"] == ("not_added", words), states["hpo"]
+    assert {role: state for role, (state, _why) in states.items() if role != "hpo"} == \
+        dict.fromkeys(("mondo", "phenotype_hpoa", "genes_to_phenotype"), "already_kept")
+    assert result.created and {state for _l, _n, state in result.runs} == {"added"}
+    assert progress.items["hpo"] == NOT_RECEIVED
+    assert progress.said["hpo"] == {"reason": words, "sha256": digest,
+                                    "cause": source_store.READ_REFUSED[refused_class]}
+    spec = importlib.util.spec_from_file_location("import_package_cli", SCRIPT)
+    cli = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(cli)
+    lines = cli._said(result)
+    assert f"HPO: not added. {words}" in lines, lines
+    assert not [line for line in lines if "not kept" in line], lines
+    shown = json.dumps([states, lines, progress.said])
+    assert [text for text in (marker, "Errno", "OSError") if text in shown] == []
+    logged = [rec for rec in caplog.records if rec.exc_info and marker in str(rec.exc_info[1])]
+    assert refused and len(logged) == len(refused), "each refused read is logged once"
+    (record,) = read_import_records(root / "fixture")
+    assert {s["role"]: s["state"] for s in record["sources"]}["hpo"] == "not_kept"
+
+    armed["on"] = False
+    assert sorted(str(path.relative_to(sources)) for path in sources.rglob("*")) == before, \
+        "nothing was written in the source files folder"
+    again = _import(package, b, name=None, into="fixture", job_id=JOB.replace("f0f0f0", "f1f1f1"))
+    assert {role: state for role, state, _why in again.sources}["hpo"] == "already_kept"
+
+
 # ---------------------------------------------------------------------------
 # Into a workspace already here
 # ---------------------------------------------------------------------------
