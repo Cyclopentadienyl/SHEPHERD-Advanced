@@ -6053,7 +6053,7 @@ def test_explanations_off_paths_never_list_a_match_recorded_at_no_observed_frequ
     assert [dp.segment_choices(c)[-1] for c in rows] == [
         ("Paths 1", "paths")] * 3 + [("Paths 2", "paths")] * 2
     assert ";" not in "".join(_visible(dp.paths_html(c, r)) for c, r in zip(
-        rows, [result] * 3 + [mixed, both]))
+        rows, [result] * 3 + [mixed, both], strict=True))
 
 
 # R08 (Codex's R8 review, CHECKS 2): a row whose direct annotations could not
