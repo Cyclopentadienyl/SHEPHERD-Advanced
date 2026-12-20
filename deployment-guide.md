@@ -1487,6 +1487,9 @@ Markdown 報告會寫明所保存回應的版本。
   observed" 或 "Not requested · 1 Excluded or 0.5%"（其他列照舊為 null）。它只說明各類有幾個，
   不指出是哪一個；開啟說明後會逐一標出。回應形狀不變（`result_schema_version` 維持 3）。直接註記
   無法讀取的列，`paths_found` 為 null（未知），不會是 0。
+- *2026-12-20（BACKLOG 118，修正第 2 輪）：* `evidence_label` 的欄位說明寫明各註記記錄了什麼、
+  圖無法分辨什麼："not observed" 是記為頻率 0（0 of n 或 0%），圖不保留人數，因此分不出小樣本；
+  "Excluded or 0.5%" 是 Excluded、0.5% 與 1/200 共用的 0.005。回應形狀不變。
 - **拒絕條件。** 服務無法計算的模型分數（圖中有、但節點對應中沒有對應列的表型）或不是有限值的
   分數，會拒絕整個結果：HTTP 500，
   `error` 以代碼開頭（`MODEL_TERM_UNAVAILABLE: …`、`NON_FINITE_SCORE: …`）。在已驗證的
@@ -1685,7 +1688,9 @@ id，以 `; ` 連接）與 `phenotypes_not_used`（每個未使用的項目與�
 `matching_phenotypes` 留空（未知），`evidence_summary` 說明該列未查核。*2026-12-20（BACKLOG 118，
 修正第 1 輪）：* 說明關閉時，列出這類匹配的列，`evidence_label` 為 "Not requested · 1 not
 observed"（或 "… · 1 Excluded or 0.5%"），不再只是 "Not requested"；直接註記無法讀取的列，
-`num_direct_paths` 留空，不會是 0。`score` 與 `similarity` 是候選欄位，
+`num_direct_paths` 留空，不會是 0。*2026-12-20（BACKLOG 118，修正第 2 輪）：* 這類列的
+`evidence_summary` 原本留空，現在以報告的文字說明圖記錄了什麼、無法分辨什麼，並說明開啟說明才會
+指出是哪個表型。`score` 與 `similarity` 是候選欄位，
 不屬於下方的身分欄位。基因結果的 SP 上下界與 patients-like-me
 結果的參考 cohort 版本，每一列都相同。
 
@@ -3759,6 +3764,9 @@ fully checked, direct not read" 作答，Checked 為 "nothing"；Matching phenot
 顯示 "▲ Not requested · 1 not observed"（或 "… · 1 Excluded or 0.5%"），不再在 k/N 旁只寫
 "○ Not requested"；Evidence 與 Matching phenotypes 說明圖記錄了什麼、無法分辨什麼，並說明開啟說明
 才會指出是哪個表型；報告亦同。直接註記無法讀取的列，"Paths" 按鈕也不顯示數字。
+*2026-12-20（BACKLOG 118，修正第 2 輪）：* Paths 也在這類列的路徑下方說明：各類有幾個、圖無法
+分辨什麼，接著是 "Listed without relations, kinds or a total, so which phenotype is not
+named"。所有路徑仍照常列出。
 
 **身分抽屜**蓋在細節面板上，有兩個檢視。"Model in use" 是所服務模型的資料，每一節都展開（自 T06
 起：有警告時 Warnings 在最前，接著 Identity，附完整 digest 與 Copy；Data；Evidence；Uses 一節在
