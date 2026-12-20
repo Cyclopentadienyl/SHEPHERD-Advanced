@@ -20,12 +20,16 @@ Module: src/kg/artifacts.py
 from __future__ import annotations
 
 import json
+import logging
 import re
 from pathlib import Path
 from typing import Any, Dict, Mapping, NamedTuple, Optional, Tuple
 
+from src.config import system_refusals
 from src.config.plain_data import plain_data_problem
 from src.utils.fingerprint import ReadIdentity
+
+logger = logging.getLogger(__name__)
 
 #: Manifest role → filename, for the artifacts a graph consumer reads.
 #:
@@ -584,9 +588,14 @@ def verify_dataset_record(manifest: ManifestRead, kg_digest: str) -> DatasetReco
             "unverifiable",
         ) from None
     except OSError as exc:
+        # A read the system refused (N3 fix round 3, R2, 2026-12-20): by its class with
+        # the next step, never its text, which reached the workspace list and the Test
+        # and evaluation paths' refusals; the exception logged here, once.
+        said, step = system_refusals.refused_words(exc, system_refusals.READ)
+        logger.warning("The dataset record %s could not be read (%s).", path, said, exc_info=exc)
         raise DatasetRecordRefused(
-            f"{path} could not be read ({type(exc).__name__}: {exc}), so whether it is "
-            f"the record {manifest_path} binds cannot be established (unverifiable)",
+            f"{path} could not be read ({said}), so whether it is the record {manifest_path} "
+            f"binds cannot be established (unverifiable). {step}",
             "unverifiable",
         ) from exc
     identity = read.identity

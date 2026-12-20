@@ -525,13 +525,17 @@ def _is_workspace_entry(entry: Path) -> bool:
 
 
 def _workspace_entries(root: Path) -> List[Path]:
-    """The root's subdirectories, by name."""
+    """The root's subdirectories, by name. **A listing the system refused** is said
+    by its class with the next step, never its text, the exception logged here (N3
+    fix round 3, R1, 2026-12-20: "(OSError: [Errno 24] Too many open files: …)" was
+    in the list every page reads and in a start's refusal)."""
     try:
         entries = [p for p in root.iterdir() if _is_workspace_entry(p)]
     except OSError as exc:
+        said, step = system_refusals.refused_words(exc, system_refusals.LIST)
+        logger.warning("The workspaces root %s cannot be listed (%s).", root, said, exc_info=exc)
         raise ServerListRefused(
-            f"the workspaces root {root} cannot be listed ({type(exc).__name__}: {exc})"
-        ) from None
+            f"the workspaces root {root} cannot be listed ({said}). {step}") from None
     return sorted(entries, key=lambda p: p.name)
 
 
