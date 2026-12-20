@@ -3140,7 +3140,11 @@ def test_a_row_focused_under_the_tables_sticky_header_scrolls_clear_of_it():
     assert "addEventListener('focusin'" not in js and "'focusin'].forEach" in js
     room = SHELL_HEAD[SHELL_HEAD.index("function tables() {"):SHELL_HEAD.index("function layout() {")]
     assert "hs.position === 'sticky' && hs.top !== 'auto'" in room
-    assert "setVar(w, HEAD_H, (stuck ? t.tHead.offsetHeight : 0) + 'px');" in room
+    # Where the header ends once it sticks (BACKLOG 118, R12's finding A): under its region's
+    # padding and its own `top`, its height unrounded and the room rounded up.
+    assert ("setVar(w, HEAD_H, (stuck ? Math.ceil(at + t.tHead.getBoundingClientRect().height) : 0) + 'px');"
+            in room)
+    assert "if (stuck && form !== 'x') { at = stuckAt(th, parseFloat(hs.top) || 0); }" in room
     assert "var PIN_W = '--shep-tbl-pin-w', HEAD_H = '--shep-tbl-head-h';" in SHELL_HEAD
     assert "    tables();" in SHELL_HEAD[SHELL_HEAD.index("function layout() {"):]
     assert (".shep-tbl tbody tr[data-key] { cursor: pointer; "

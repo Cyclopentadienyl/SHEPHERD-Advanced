@@ -6033,6 +6033,150 @@ def test_twenty_long_named_results_fit_their_box_side_by_side_in_every_evidence_
         walks["states"][0]["extra"]["words"])
 
 
+#: **Shift+Tab up Diagnosis' results** (`test_a_row_shift_tab_brings_into_view_clears_the_sticky_header`):
+#: the tab answered with ``argv[3]``'s terms and Top-K, then at each size of ``argv[4]`` the last row
+#: focused and the real Shift+Tab pressed until the focus leaves the rows. At each row it reaches:
+#: what `document.elementsFromPoint` finds at the row's top (2 px in, 10 px from each side, and 1 px
+#: in at its middle) and at its centre, the row's top against its header's foot, and whether the
+#: press scrolled the row's region. With ``argv[5]``, a screenshot of each size where a press
+#: scrolled the region (deviceScaleFactor 1).
+_BACK_TAB_JS = r"""
+const { chromium } = require('playwright');
+(async () => {
+  const [url, asked, sizes, shots] = [process.argv[2], JSON.parse(process.argv[3]), JSON.parse(process.argv[4]),
+                                      process.argv[5] || null];
+  const browser = await chromium.launch();
+  const page = await (await browser.newContext({ viewport: { width: sizes[0][0], height: sizes[0][1] },
+                                                 deviceScaleFactor: 1 })).newPage();
+  await page.goto(url, { waitUntil: 'load' });
+  await page.waitForSelector('#shep-chips .shep-chip', { timeout: 60000 });
+  await page.waitForSelector('#dx_hpo_terms textarea', { state: 'visible', timeout: 60000 });
+  await page.fill('#dx_hpo_terms textarea', asked.hpo);
+  await page.fill('#dx_top_k input', String(asked.top_k));
+  await page.waitForSelector('#shep-dx-run-btn:not([disabled])', { timeout: 60000 });
+  await page.click('#shep-dx-run-btn', { force: true });
+  await page.waitForFunction((n) => document.querySelectorAll('#shep-dx-results-body tbody tr[data-key]').length >= n,
+                             asked.rows, { timeout: 120000 });
+  // Until the rows and the header, as drawn, hold still for three frames.
+  const still = () => page.evaluate(async () => {
+    let last = null, same = 0;
+    for (let i = 0; i < 120 && same < 3; i++) {
+      await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+      const t = document.querySelector('#shep-dx-results-body table');
+      const rows = t ? [...t.querySelectorAll('thead th, tbody tr[data-key]')] : [];
+      const now = JSON.stringify(rows.map((r) => { const b = r.getBoundingClientRect();
+        return [Math.round(b.top), Math.round(b.width)]; }));
+      same = now === last ? same + 1 : 0;
+      last = now;
+    }
+  });
+  const read = () => page.evaluate(() => {
+    const row = document.activeElement, t = document.querySelector('#shep-dx-results-body table');
+    if (!row || !t || !row.matches('tbody tr[data-key]') || !t.contains(row)) { return null; }
+    let region = row.parentElement;
+    while (region && !(/(auto|scroll)/.test(getComputedStyle(region).overflowY)
+                       && region.scrollHeight > region.clientHeight + 1)) { region = region.parentElement; }
+    const r = row.getBoundingClientRect(), head = t.querySelector('thead th').getBoundingClientRect();
+    const at = { 'top left': [r.left + 10, r.top + 2], 'top middle': [r.left + r.width / 2, r.top + 1],
+                 'top right': [r.right - 10, r.top + 2], centre: [r.left + r.width / 2, r.top + r.height / 2] };
+    const over = [];
+    for (const [where, [x, y]] of Object.entries(at)) {
+      const hit = document.elementsFromPoint(x, y)[0];
+      if (!hit || !row.contains(hit)) {
+        over.push(`${where}: ${hit ? hit.tagName.toLowerCase() + ' ' + (hit.textContent || '').trim().slice(0, 16) : 'nothing'}`);
+      }
+    }
+    return { key: row.getAttribute('data-key'), top: Math.round(r.top * 10) / 10,
+             head: Math.round(head.bottom * 10) / 10, scrolled: region ? region.scrollTop : 0, over };
+  });
+  const out = [];
+  for (const [w, h] of sizes) {
+    await page.setViewportSize({ width: w, height: h });
+    await still();
+    await page.mouse.move(1, 1);
+    await page.evaluate(() => { const rows = document.querySelectorAll('#shep-dx-results-body tbody tr[data-key]');
+      rows[rows.length - 1].focus(); });
+    await still();
+    const first = await read(), stops = [];
+    let was = first ? first.scrolled : 0, shot = false;
+    for (let i = 0; i < 40; i++) {
+      await page.keyboard.press('Shift+Tab');
+      await still();
+      const seen = await read();
+      if (!seen) { break; }
+      stops.push({ ...seen, moved: seen.scrolled !== was });
+      if (shots && !shot && seen.scrolled !== was) {
+        shot = true;
+        await page.screenshot({ path: `${shots}/shift_tab_${w}x${h}_row${seen.key}.png` });
+      }
+      was = seen.scrolled;
+    }
+    out.push({ size: `${w}x${h}`, first: first && first.key, stops });
+  }
+  console.log(JSON.stringify(out));
+  await browser.close();
+})().catch((e) => { console.error(e); process.exit(1); });
+"""
+
+
+def test_a_row_shift_tab_brings_into_view_clears_the_sticky_header(monkeypatch, tmp_path):
+    """Finding A of the R12 probe of BACKLOG 118 (2026-12-20): with Diagnosis
+    answered by 20 long-named results, a row the real Shift+Tab brought into
+    view from above lay 14 px under the table's sticky header, at 1850 x 960,
+    1440 x 900, 1366 x 768 and 1280 x 720 (`document.elementsFromPoint` at
+    its top found the header's cells and its ⓘ). The header sticks at its
+    region's padding edge, 14 px under the region's top (`.shep-dx-scroll`),
+    while the row's scroll margin, the header's room (`--shep-tbl-head-h`,
+    the shell's `tables`), was the header's height alone, measured from the
+    region's top. The shared focus walk Tabs forwards, so rows came into view
+    at the region's foot and nothing found it. Served as the dashboard serves
+    the tab, in a real browser (Node and Playwright, skipped without): at
+    each size and back at the first, from the last row up to the first, every
+    row the focus reaches is the element at its top and its centre and starts
+    at or under the header's foot, and at each size a press scrolled the
+    region (a row was brought into view from above)."""
+    from src.utils.version_checker import NOTICE
+    from src.webui import app, shell
+    from src.webui.app import mount_options
+    from tests.fixtures.browser import node_with_playwright, run_node
+    from tests.fixtures.operator_access import operator_mode
+    from tests.fixtures.served_page import served
+
+    if node_with_playwright() is None:
+        pytest.skip("Node with Playwright is not installed")
+    operator_mode(monkeypatch)
+    monkeypatch.setattr(app, "probe_runtime", lambda: {"status": NOTICE, "issues": []})
+    monkeypatch.setattr(app, "format_runtime_line", lambda report=None: "Python 3.12 · torch 2.10.0")
+    monkeypatch.setattr(dp.card, "read_status_within", lambda *a, **k: (
+        {**_status_serving(_served_identity()),
+         "checkpoint_meta": {"epoch": 0, "completed_epochs": 1}}, None))
+    walk = _long_named_result(tmp_path)
+    monkeypatch.setattr(dp, "_call_diagnose", lambda *a, **k: {
+        key: value for key, value in walk.items() if not key.startswith("_")})
+    with gr.Blocks(analytics_enabled=False, fill_width=True) as demo:
+        shell.build_shell(demo, {**{page: (lambda ctx: None)
+                                    for page in (*shell.RESEARCH_PAGES, shell.SETTINGS)},
+                                 shell.CLINICAL: dp.create_diagnosis_tab})
+        shell.plain_html(app._runtime_footer(), elem_id="runtime_footer")
+    asked = {"hpo": "HP:0001250\nHP:0001263", "top_k": 20, "rows": 20}
+    sizes = [[1850, 960], [1440, 900], [1366, 768], [1280, 720], [1850, 960]]
+    shots = tmp_path / "shots"
+    shots.mkdir()
+    with served(demo, **mount_options()) as base:
+        seen = run_node(_BACK_TAB_JS, tmp_path, base[:-len("gradio_api")], json.dumps(asked),
+                        json.dumps(sizes), str(shots), timeout=600)
+    assert [s["size"] for s in seen] == [f"{w}x{h}" for w, h in sizes]
+    lines = []
+    for size in seen:
+        stops = size["stops"]
+        if len(stops) != 19 or not any(s["moved"] for s in stops):
+            lines.append(f"{size['size']}: {len(stops)} rows reached from row {size['first']}, "
+                         f"{sum(s['moved'] for s in stops)} brought into view")
+        lines += [f"{size['size']} row {s['key']}: {', '.join(s['over'])}; its top {s['top']}, "
+                  f"the header's foot {s['head']}" for s in stops if s["over"] or s["top"] < s["head"] - 0.5]
+    assert not lines, "\n".join(lines)
+
+
 # What an old graph recorded for a direct annotation (BACKLOG 118, K00 items 2
 # and 12; Codex's R9 review, 2026-12-20): a weight of 0.0 (0/n, 0%) or the
 # 0.005 Excluded shares with 0.5% and 1/200 read "○ Direct annotation" in every

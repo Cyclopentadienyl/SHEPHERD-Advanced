@@ -1578,7 +1578,7 @@ button.shep-row {
 .shep-mtree .shep-fold:hover { border-color: var(--shep-grey-500); }
 .shep-mtree .shep-fold:focus-visible { outline: 2px solid var(--shep-focus-ring); outline-offset: -2px; }
 /* A toggle focused under the table's sticky header scrolls clear of it, as a row does
-   (the shell's layout pass keeps the header's height on its frame in `--shep-tbl-head-h`). */
+   (the shell's layout pass keeps the header's room on its frame in `--shep-tbl-head-h`). */
 .shep-mtree .shep-fold { scroll-margin-top: calc(var(--shep-tbl-head-h, 0px) + 4px); }
 /* The fold toggle stands on a wrapped name's first line, not the middle of its lines: its glyph
    on that line's baseline, as it stands beside a name of one line. */

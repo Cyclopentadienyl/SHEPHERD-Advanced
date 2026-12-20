@@ -2271,11 +2271,24 @@ _SHELL_JS = r"""
   // is pinned (PIN) only while it takes less than half the frame (§2: a pinned column never
   // covers data or takes most of a narrow screen), its width given to the left cue (PIN_W: content passes under the
   // pinned column and fades there). The header's room (HEAD_H) is what a row or a fold toggle
-  // focused under a sticky header scrolls clear of (`style.py`'s scroll margins): the header's
-  // height where it sticks, 0 where it does not (R21: the model list's own script set it).
+  // focused under a sticky header scrolls clear of (`style.py`'s scroll margins): where the header
+  // ends once it sticks, 0 where it does not (R21: the model list's own script set it). A scroll
+  // margin counts from its region's top, while a sticky header sticks under the region's padding
+  // and its own `top` (`stuckAt`; BACKLOG 118, R12's finding A: Diagnosis' rows reached by
+  // Shift+Tab lay 14 px under it); a sideways frame's header is moved to the region's top
+  // (`heads`). Its height is read unrounded and the room rounded up, so a row clears it whole.
   var TBL = 'data-shep-tbl', PIN = 'data-shep-tbl-pin', TBL_STOP = 'data-shep-tbl-stop';
   var PIN_W = '--shep-tbl-pin-w', HEAD_H = '--shep-tbl-head-h';
   var FOCUS_STOP = 'a[href], button, input:not([type=hidden]), select, textarea, summary, [tabindex]';
+  function stuckAt(th, top) {
+    for (var p = th.parentElement; p && p !== document.body; p = p.parentElement) {
+      var ps = getComputedStyle(p);
+      if (!/^(visible|clip)$/.test(ps.overflowX) || !/^(visible|clip)$/.test(ps.overflowY)) {
+        return (parseFloat(ps.paddingTop) || 0) + top;
+      }
+    }
+    return top;
+  }
   function identityOf(row) {
     for (var i = 0; i < row.cells.length; i++) { if (row.cells[i].matches('th[scope=row]')) { return row.cells[i]; } }
     return row.cells[0] || null;
@@ -2318,9 +2331,13 @@ _SHELL_JS = r"""
       }
       if (w.hasAttribute(PIN) !== pin) { w.toggleAttribute(PIN, pin); }
       setVar(w, PIN_W, pinW + 'px');
-      var th = t.tHead ? t.tHead.querySelector('th') : null, stuck = false;
-      if (th) { var hs = getComputedStyle(th); stuck = form === 'x' || (hs.position === 'sticky' && hs.top !== 'auto'); }
-      setVar(w, HEAD_H, (stuck ? t.tHead.offsetHeight : 0) + 'px');
+      var th = t.tHead ? t.tHead.querySelector('th') : null, stuck = false, at = 0;
+      if (th) {
+        var hs = getComputedStyle(th);
+        stuck = form === 'x' || (hs.position === 'sticky' && hs.top !== 'auto');
+        if (stuck && form !== 'x') { at = stuckAt(th, parseFloat(hs.top) || 0); }
+      }
+      setVar(w, HEAD_H, (stuck ? Math.ceil(at + t.tHead.getBoundingClientRect().height) : 0) + 'px');
       var added = w.hasAttribute(TBL_STOP);
       var stop = sideways && (added || (!w.hasAttribute('tabindex') && !w.querySelector(FOCUS_STOP)));
       if (stop && !added) {
