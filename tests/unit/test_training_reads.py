@@ -550,3 +550,67 @@ def test_continue_from_reads_nothing(train_model, captured, workspace, tmp_path)
     assert trainer.state.epoch == 4
     for name, value in trainer.model.state_dict().items():
         assert torch.equal(value, weights[name])
+
+
+# ---------------------------------------------------------------------------
+# KG K03's guard: what every reader of a workspace sees of its relations
+# ---------------------------------------------------------------------------
+@pytest.fixture(scope="module")
+def default_workspaces(tmp_path_factory):
+    """The default build of the K00 fixture's store and of the annotation cases, side by side under one folder,
+    built once (`tests.fixtures.relations_today.build`)."""
+    pytest.importorskip("pronto")
+    from tests.fixtures.relations_today import FIXTURES, build, fixture_files
+
+    root = tmp_path_factory.mktemp("relations-today")
+    return {which: build(fixture_files(which), root / which) for which in FIXTURES}
+
+
+@pytest.mark.parametrize("which", ["k00", "cases"])
+def test_every_reader_of_a_default_build_sees_exactly_todays_relations(default_workspaces, which):
+    """**The head side of the old-reader check** (2026-12-20; the owner: "K03 必須確保舊版訓練及測量不會誤用新增
+    關係"). Of a default build, training's input read, measurement's input read (up to its checkpoint: every
+    workspace check passes), the graph view and `kg.json`'s parse see exactly today's relations, and the workspace
+    list offers it for training under its fingerprint. The same reads at `4f634d2`, `232fa6be` and `768e217f`
+    are the scripted check in tests/fixtures/annotation_cases/README.md, run on a workspace this version built;
+    K03 reruns both on a workspace its own default build wrote, and they must still pass."""
+    from tests.fixtures.relations_today import TODAY_RELATIONS, problems, read_relations
+
+    workspace = default_workspaces[which]
+    seen = read_relations(workspace)
+    assert problems(seen, fingerprint=_sha(workspace / "split_manifest.json")) == []
+    assert seen["training_input_read"] == seen["graph_view"] == sorted(TODAY_RELATIONS)
+    assert seen["measurement_input_read"] == {"reached_the_checkpoint": True,
+                                              "relations": sorted(TODAY_RELATIONS)}
+
+
+def test_a_relation_no_edge_type_names_bound_by_digest_is_trained_and_measured_on(default_workspaces,
+                                                                                    tmp_path):
+    """**Today's behaviour, pinned: why K03 must keep a new relation out of the tensors** (K00 §6.3, fix round
+    3; Codex R9 "新張量關係"). A copy of the cases' workspace with one ``not_phenotype_of_disease`` edge and its
+    ``rev_`` twin added to `edge_indices.pt`, and the manifest bound to the new tensors again, is read by training
+    and measurement, and taken by the graph view, as an ordinary relation, and listed as trainable; only
+    `kg.json`, untouched, still parses to today's relations. Older versions do the same (the scripted check).
+    The guard above sees it (`problems` is not empty), so the check is not vacuous."""
+    import shutil
+
+    from tests.fixtures.relations_today import (
+        TODAY_RELATIONS,
+        UNKNOWN_RELATION,
+        add_unknown_relation,
+        problems,
+        read_relations,
+    )
+
+    workspace = tmp_path / "with-a-negative-relation"
+    shutil.copytree(default_workspaces["cases"], workspace)
+    add_unknown_relation(workspace)
+
+    seen = read_relations(workspace)
+    expected = sorted(TODAY_RELATIONS | set(UNKNOWN_RELATION))
+    assert seen["training_input_read"] == seen["graph_view"] == expected
+    assert seen["measurement_input_read"] == {"reached_the_checkpoint": True, "relations": expected}
+    assert seen["workspace_list"]["trainable"] is True
+    assert seen["kg_json"] == sorted({key.split("|")[1] for key in TODAY_RELATIONS
+                                      if not key.split("|")[1].startswith("rev_")})
+    assert problems(seen) != []

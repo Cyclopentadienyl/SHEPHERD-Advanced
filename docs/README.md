@@ -162,6 +162,7 @@ and other documents.
 | [`../models/pretrained/README.md`](../models/pretrained/README.md) | What belongs in the pretrained-model directory |
 | [`../tests/fixtures/sources/README.md`](../tests/fixtures/sources/README.md) | The synthetic four-file source set (MONDO, HPO, phenotype.hpoa, genes_to_phenotype.txt) the Datasets round's acquisition and build tests use (2026-11-29): what each file holds and the sample budget it supports; it belongs with the fixture |
 | [`../tests/fixtures/history/4f634d2/README.md`](../tests/fixtures/history/4f634d2/README.md) | Files commit `4f634d2` wrote from that source set, for the historical-load regressions of KG K00 (2026-12-19): its source store with receipts, a workspace's manifest, dataset record, build record and graph, and a package record; how they were made, and that they are never regenerated; it belongs with the fixture |
+| [`../tests/fixtures/annotation_cases/README.md`](../tests/fixtures/annotation_cases/README.md) | Two synthetic annotation files, one row or pair of rows per kind of phenotype.hpoa evidence today's graph cannot tell apart (a NOT row, Excluded, 0/n, 0.5 % and 1/200, a low positive, missing, unparsable and a true 100 %, a conflict, one pair from two rows, a gene with no mapped disease), for the regressions ahead of KG K01–K03 (2026-12-20): what today's parser and build make of each, the digests its build gives, and the scripted old-reader check; it belongs with the fixture |
 
 ## Validation and diagnostic scripts
 

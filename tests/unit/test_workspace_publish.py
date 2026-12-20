@@ -534,6 +534,102 @@ def test_the_same_files_build_the_graph_recorded_at_f5f7f28(tmp_path, which):
 
 
 # ---------------------------------------------------------------------------
+# What KG K01-K03 must keep: a default build's graph, relations and dataset
+# ---------------------------------------------------------------------------
+HISTORY = REPO / "tests" / "fixtures" / "history" / "4f634d2" / "workspace"
+#: The annotation cases' default build (tests/fixtures/annotation_cases, the sources fixture's budget), written at
+#: 348575cb and the same at 4f634d2, 232fa6be and 768e217f (2026-12-20): `kg.json`'s digest, and the dataset
+#: fingerprint with `node_features.pt` as an x86_64 host draws it (its digest below; `_fingerprint_as_drawn_on`).
+CASES_KG_JSON = "e885711a9bcd2638c3788c5c54cff1f927a911ca6d0251a26db2405fd4a7436a"
+CASES_FINGERPRINT = "253ebeb48cd3cb2961296d38e5bea2700453e84e9d9b8ab015a484d15ed1a4a8"
+CASES_FEATURES_X86_64 = "dd1bb012eec5382d1c26183128d13f9a75ddfb4d7426fed3cb790cb9244cb8f8"
+
+
+@pytest.fixture(scope="module")
+def default_builds(tmp_path_factory) -> dict:
+    """The default build of the K00 fixture's store (the files `4f634d2` stored) and of the annotation cases,
+    each once, with the sources fixture's budget (`tests.fixtures.relations_today`)."""
+    from tests.fixtures.relations_today import FIXTURES, build, fixture_files
+
+    root = tmp_path_factory.mktemp("default-builds")
+    return {which: build(fixture_files(which), root / which) for which in FIXTURES}
+
+
+def _fingerprint_as_drawn_on(workspace: Path, features_digest: str) -> str:
+    """The dataset fingerprint (`split_manifest.json`'s SHA-256) the workspace has where `node_features.pt` is
+    drawn as `features_digest` records: the manifest's bytes with this host's features digest replaced by it.
+    The features are floats drawn through the CPU kernel torch picks on the host (DS-T1, above), so every other
+    byte of the manifest is compared on any host; the features themselves are compared with the f5f7f28 rule
+    drawn in this process."""
+    raw = (workspace / "split_manifest.json").read_bytes()
+    here = _sha(workspace / "node_features.pt").encode()
+    assert raw.count(here) == 1, "the manifest binds node_features.pt's digest once"
+    return hashlib.sha256(raw.replace(here, features_digest.encode())).hexdigest()
+
+
+def _features_by_rule(workspace: Path) -> bytes:
+    import json
+
+    from tests.fixtures.node_features import features_file_by_rule
+
+    counts = json.loads((workspace / "num_nodes.json").read_text(encoding="utf-8"))
+    return features_file_by_rule(counts, BUDGET["feature_dim"])
+
+
+def test_the_k00_store_still_builds_the_graph_and_dataset_4f634d2_wrote(default_builds):
+    """**An invariant for KG K01-K03** (2026-12-20). The four files `4f634d2` stored (the K00 fixture), built
+    with today's default build and the budget `4f634d2` built them with, give the `kg.json` and dataset record
+    `4f634d2` wrote, byte for byte, the dataset fingerprint it recorded (`fc3af7adba2b…`, its features digest
+    taken as recorded) and only today's ten relation keys in the tensors. K01 (source versions), K02 (mappings
+    as data) and K03 (raw relations kept apart) must leave all of it as it is: the raw evidence goes beside the
+    graph, never into its bytes or its tensors. A change here is a change of every such workspace's identity."""
+    import json
+
+    from tests.fixtures.relations_today import TODAY_RELATIONS, tensor_relations
+
+    workspace = default_builds["k00"]
+    for name in ("kg.json", "kg.provenance.json"):
+        assert (workspace / name).read_bytes() == (HISTORY / name).read_bytes(), name
+    recorded = (HISTORY / "split_manifest.json").read_bytes()
+    features = json.loads(recorded)["artifacts"]["node_features"]
+    assert _fingerprint_as_drawn_on(workspace, features) == hashlib.sha256(recorded).hexdigest() == (
+        "fc3af7adba2b7e0a0728150f003f546a62faf1a5221fcd9abe5c9c9d0c9a788b")
+    assert (workspace / "node_features.pt").read_bytes() == _features_by_rule(workspace)
+    assert set(tensor_relations(workspace)) == TODAY_RELATIONS
+
+
+def test_the_annotation_cases_build_the_pinned_graph_and_dataset(default_builds):
+    """**An invariant for KG K01-K03** (2026-12-20). The annotation cases, every kind of evidence today's graph
+    cannot tell apart (a NOT row, Excluded, 0/n, 0.5 % and 1/200, a low positive, missing, unparsable and a true
+    100 %, a conflict, one pair from two rows, a gene with no mapped disease), give the pinned `kg.json` and
+    dataset fingerprint and only today's ten relation keys. K03 keeps their raw rows apart from this graph; this
+    build must not move. (If K03 makes a duplicated pair independent of row order, the strict xfail in
+    test_data_pipeline.py, these digests move with it: a new, recorded build rule.)"""
+    from tests.fixtures.relations_today import TODAY_RELATIONS, tensor_relations
+
+    workspace = default_builds["cases"]
+    assert _sha(workspace / "kg.json") == CASES_KG_JSON
+    assert _fingerprint_as_drawn_on(workspace, CASES_FEATURES_X86_64) == CASES_FINGERPRINT
+    assert (workspace / "node_features.pt").read_bytes() == _features_by_rule(workspace)
+    assert set(tensor_relations(workspace)) == TODAY_RELATIONS
+
+
+@pytest.mark.parametrize("which", ["k00", "cases"])
+def test_no_relation_outside_todays_edge_types_is_in_the_tensors(default_builds, which):
+    """**An invariant for KG K03** (2026-12-20). Every relation key a default build writes to `edge_indices.pt`
+    is a relation `EdgeType` named at 348575cb, or its ``rev_`` twin, between today's three node types. Training,
+    measurement and the graph view take every relation in the tensors without checking it (K00 §6.3), at every
+    version since `4f634d2`: a negative or raw-evidence relation that reached them would be trained and measured
+    on as an ordinary neighbour by the older A/B slot."""
+    from tests.fixtures.relations_today import TODAY_EDGE_TYPES, tensor_relations
+
+    for key in tensor_relations(default_builds[which]):
+        source, relation, target = key.split("|")
+        assert {source, target} <= {"disease", "gene", "phenotype"}, key
+        assert relation.removeprefix("rev_") in TODAY_EDGE_TYPES, key
+
+
+# ---------------------------------------------------------------------------
 # The deployment probe's phase F
 # ---------------------------------------------------------------------------
 def _probe():

@@ -356,6 +356,211 @@ gene_id	gene_symbol	hpo_id	hpo_name	frequency	disease_id
 
 
 # =============================================================================
+# The evidence kinds today's graph cannot tell apart (KG K00 §7 items 2, 4, 12)
+# =============================================================================
+FIXTURES = Path(__file__).resolve().parents[1] / "fixtures"
+CASES = FIXTURES / "annotation_cases"
+#: The MONDO terms the annotation cases' diseases map to (tests/fixtures/sources/mondo.obo).
+DRAVET, RETT, TSC, ACHONDROPLASIA, CDKL5 = (
+    "MONDO:0011073", "MONDO:0010582", "MONDO:0010730", "MONDO:0007037", "MONDO:0012091")
+#: The two adjacent rows of one pair the swap tests exchange: a NOT and a positive row (a conflict), and two
+#: positive rows from two sources mapped to one MONDO term, 0/5 first (a duplicate).
+CONFLICT_ROWS = ("OMIM:100800\tAchondroplasia\tNOT\tHP:0000729\t",
+                 "OMIM:100800\tAchondroplasia\t\tHP:0000729\t")
+DUPLICATE_ROWS = ("OMIM:300672\tCDKL5 deficiency disorder\t\tHP:0002311\t",
+                  "ORPHA:1934\tCDKL5 deficiency disorder\t\tHP:0002311\t")
+
+
+def _swapped(directory: Path, rows) -> Path:
+    """A copy of the cases' phenotype.hpoa in `directory` with the two adjacent rows starting with `rows`
+    exchanged, every other byte as it was."""
+    lines = (CASES / "phenotype.hpoa").read_text(encoding="utf-8").splitlines(keepends=True)
+    at = [next(i for i, line in enumerate(lines) if line.startswith(row)) for row in rows]
+    assert at[1] == at[0] + 1, "the swap tests exchange two adjacent rows"
+    lines[at[0]], lines[at[1]] = lines[at[1]], lines[at[0]]
+    directory.mkdir(parents=True, exist_ok=True)
+    (directory / "phenotype.hpoa").write_text("".join(lines), encoding="utf-8", newline="")
+    return directory / "phenotype.hpoa"
+
+
+def _pairs(annotations, phenotype, disease):
+    return [a["frequency"] for a in annotations
+            if a["phenotype_id"] == phenotype and a["disease_id"] == disease]
+
+
+def _weights(graph, phenotype, disease):
+    return [e["weight"] for e in graph["edges"] if e["edge_type"] == "phenotype_of_disease"
+            and e["source_lid"] == phenotype and e["target_lid"] == disease]
+
+
+@pytest.fixture(scope="module")
+def cases_world(tmp_path_factory):
+    """The annotation cases (tests/fixtures/annotation_cases) parsed once with the sources fixture's MONDO, and
+    built by the default build, graph only, as they are and with each swap: the parse, the counters, `kg.json`'s
+    bytes and data, and the dataset record's counters, by variant."""
+    pytest.importorskip("pronto")
+    pytest.importorskip("torch")
+    from src.ontology.loader import OntologyLoader
+    from tests.fixtures.relations_today import build, fixture_files
+
+    base = tmp_path_factory.mktemp("annotation-cases")
+    mondo = OntologyLoader(cache_dir=base / "cache").load(FIXTURES / "sources" / "mondo.obo", expect="mondo")
+    files = fixture_files("cases")
+    variants = {"as written": files["phenotype_hpoa"],
+                "conflict swapped": _swapped(base / "conflict", CONFLICT_ROWS),
+                "duplicate swapped": _swapped(base / "duplicate", DUPLICATE_ROWS)}
+    world = {}
+    for name, hpoa in variants.items():
+        parser = HPOAnnotationParser(mondo)
+        annotations = parser.parse_phenotype_hpoa(hpoa)
+        gene_pheno, gene_disease = parser.parse_genes_to_phenotype(files["genes_to_phenotype"])
+        target = build({**files, "phenotype_hpoa": hpoa}, base / name.replace(" ", "-") / "ws",
+                       generate_samples=False, num_train=None, num_val=None)
+        kg_bytes = (target / "kg.json").read_bytes()
+        world[name] = {
+            "annotations": annotations, "counts": dict(parser.last_hpoa_counts),
+            "gene_pheno": gene_pheno, "gene_disease": gene_disease, "kg_bytes": kg_bytes,
+            "graph": json.loads(kg_bytes),
+            "record_counters": json.loads((target / "kg.provenance.json").read_text())["counters"]}
+    return world
+
+
+class TestTheEvidenceKindsTodaysGraphCannotTellApart:
+    """**What the parser and the default build do today with each kind of phenotype.hpoa evidence** (2026-12-20,
+    ahead of KG K03; `docs/working/KG_K00_INVENTORY.md` §7 items 2, 4 and 12, Codex's R9 review: "分開保存明示 NOT、
+    Excluded、0/n、正值、未提供、無法解析及相互衝突"). One pin per case, at the parser (`parse_phenotype_hpoa`'s
+    annotations and counters) and at the build (`kg.json`, the graph every reader binds), from the annotation
+    cases (tests/fixtures/annotation_cases/README.md). They pass today by design.
+
+    **Why they matter: an old graph cannot tell these apart.** A built graph keeps one `phenotype_of_disease` edge
+    per pair and its weight, nothing of the row: a NOT row leaves no trace, Excluded and 0/n are positive edges
+    like any other, Excluded, 0.5 % and 1/200 share one weight, and missing, unparsable and a true 100 % share
+    another. So a workspace built today can never be re-read for them; K03 keeps the raw rows beside the graph.
+    A pin that fails means the default build changed what it writes, which changes the graph's identity
+    (`kg.json`'s bytes, the dataset fingerprint: `test_workspace_publish.py`), and is made only as a new,
+    recorded rule (Codex R9: "任何新建圖規則另立版本")."""
+
+    def test_an_explicit_not_row_is_dropped_leaving_only_a_count(self, cases_world):
+        """A NOT row (Dravet, HP:0000256, with no positive row) gives no annotation and no edge; the parse counts
+        it (`rows_skipped_negated`, the three NOT rows of the cases). The graph then says the same as for a pair
+        nobody annotated: an explicit "not seen" is lost, and nothing downstream can keep it from a candidate."""
+        world = cases_world["as written"]
+        assert _pairs(world["annotations"], "HP:0000256", DRAVET) == []
+        assert _weights(world["graph"], "HP:0000256", DRAVET) == []
+        assert world["counts"]["rows_skipped_negated"] == 3
+        assert world["record_counters"]["rows_skipped_negated"] == 3
+
+    def test_excluded_hp_0040285_is_a_positive_edge_of_weight_0_005(self, cases_world):
+        """An Excluded annotation (HP:0040285, 0 %) becomes an ordinary `phenotype_of_disease` edge of weight
+        0.005: a positive relation, served as direct evidence (K00 §7 item 2) and a synthesis candidate."""
+        world = cases_world["as written"]
+        assert _pairs(world["annotations"], "HP:0002069", RETT) == [0.005]
+        assert _weights(world["graph"], "HP:0002069", RETT) == [0.005]
+
+    def test_zero_observations_0_of_n_and_0_percent_are_positive_edges_of_weight_0(self, cases_world):
+        """0/7 and 0 % (zero observations in that record) each become a positive edge of weight 0.0. Codex R9:
+        0/n alone does not show the phenotype never occurs, but must not stand alone as unqualified positive
+        support; today it does."""
+        world = cases_world["as written"]
+        for phenotype in ("HP:0002311", "HP:0000486"):  # 0/7, 0%
+            assert _pairs(world["annotations"], phenotype, RETT) == [0.0]
+            assert _weights(world["graph"], phenotype, RETT) == [0.0]
+
+    def test_half_a_percent_and_1_in_200_get_the_weight_excluded_gets(self, cases_world):
+        """0.5 % and 1/200 (a rare but observed phenotype) parse to 0.005, the weight Excluded gets: the graph
+        cannot tell a rare positive from an exclusion (Codex R9: "勿按邊權重直接刪除")."""
+        world = cases_world["as written"]
+        excluded = _weights(world["graph"], "HP:0002069", RETT)
+        for phenotype in ("HP:0001290", "HP:0000256"):  # 0.5%, 1/200
+            assert _pairs(world["annotations"], phenotype, RETT) == [0.005]
+            assert _weights(world["graph"], phenotype, RETT) == excluded == [0.005]
+
+    def test_a_low_positive_1_in_50_and_very_rare_are_edges_of_weight_0_02(self, cases_world):
+        """1/50 and Very rare (HP:0040284) are positive edges of weight 0.02: a low positive is kept as one, apart
+        from Excluded only by its weight."""
+        world = cases_world["as written"]
+        for phenotype in ("HP:0002069", "HP:0002311"):  # 1/50, HP:0040284
+            assert _pairs(world["annotations"], phenotype, TSC) == [0.02]
+            assert _weights(world["graph"], phenotype, TSC) == [0.02]
+
+    def test_a_missing_and_an_unparsable_frequency_are_edges_of_weight_1(self, cases_world):
+        """An empty frequency and one that does not parse ("Frequent", a word) both become weight 1.0
+        (`parse_frequency`'s fallback): "not said" and "unreadable" look like an obligate phenotype."""
+        world = cases_world["as written"]
+        for phenotype in ("HP:0000486", "HP:0001290"):  # empty, "Frequent"
+            assert _pairs(world["annotations"], phenotype, TSC) == [1.0]
+            assert _weights(world["graph"], phenotype, TSC) == [1.0]
+
+    def test_a_true_100_percent_and_12_of_12_are_weight_1_as_a_missing_one_is(self, cases_world):
+        """100 % (TSC, HP:0002360) and 12/12 (Achondroplasia, HP:0002069) give weight 1.0, the weight a missing
+        or unparsable frequency gets: a real 100 % cannot be told from no frequency at all."""
+        world = cases_world["as written"]
+        missing = _weights(world["graph"], "HP:0000486", TSC)
+        assert _pairs(world["annotations"], "HP:0002360", TSC) == [1.0]
+        assert _pairs(world["annotations"], "HP:0002069", ACHONDROPLASIA) == [1.0]
+        assert (_weights(world["graph"], "HP:0002360", TSC)
+                == _weights(world["graph"], "HP:0002069", ACHONDROPLASIA) == missing == [1.0])
+
+    def test_a_not_and_a_positive_row_for_one_pair_leave_only_the_positive_edge_in_either_order(
+            self, cases_world):
+        """A pair with a NOT row and a positive row (a conflict) keeps the positive row's edge and drops the NOT
+        row, NOT first (HP:0000729, Frequent, 0.55) or second (HP:0000486, Occasional, 0.1); swapping the first
+        pair's two rows gives the same `kg.json`, byte for byte. Today's graph does not depend on a conflict's
+        row order, but it shows a contested pair as uncontested positive evidence."""
+        world, swapped = cases_world["as written"], cases_world["conflict swapped"]
+        for case in (world, swapped):
+            assert _pairs(case["annotations"], "HP:0000729", ACHONDROPLASIA) == [0.55]
+            assert _weights(case["graph"], "HP:0000729", ACHONDROPLASIA) == [0.55]
+        assert _pairs(world["annotations"], "HP:0000486", ACHONDROPLASIA) == [0.1]
+        assert _weights(world["graph"], "HP:0000486", ACHONDROPLASIA) == [0.1]
+        assert swapped["kg_bytes"] == world["kg_bytes"]
+
+    def test_one_pair_from_two_source_rows_keeps_the_first_rows_frequency_and_drops_the_other_uncounted(
+            self, cases_world):
+        """**A defect, pinned.** Two rows for one pair after mapping (CDKL5, HP:0002311: OMIM:300672 with 0/5,
+        then ORPHA:1934 with Very frequent) give one annotation, the first row's (0.0), and one edge of weight
+        0.0; the second row is dropped by the parse's first-seen dedup and counted nowhere (17 annotations from
+        18 positive rows; no counter of the parse or the dataset record names it). With the two rows swapped the
+        edge is 0.9 and `kg.json` differs: today's graph depends on the source rows' order (Codex R9: 67 pairs of
+        weight 0 with other non-NOT records). Desired: the same graph in either order, the strict xfail below
+        (K03)."""
+        world, swapped = cases_world["as written"], cases_world["duplicate swapped"]
+        assert _pairs(world["annotations"], "HP:0002311", CDKL5) == [0.0]
+        assert _weights(world["graph"], "HP:0002311", CDKL5) == [0.0]
+        assert world["counts"] == {"rows_parsed": 17, "rows_skipped_negated": 3,
+                                   "rows_skipped_unresolved_disease_id": 0}
+        assert world["record_counters"] == world["counts"]
+        assert _pairs(swapped["annotations"], "HP:0002311", CDKL5) == [0.9]
+        assert _weights(swapped["graph"], "HP:0002311", CDKL5) == [0.9]
+        assert swapped["kg_bytes"] != world["kg_bytes"]
+
+    @pytest.mark.xfail(strict=True, reason=(
+        "K03: today the first source row of a pair wins (parse_phenotype_hpoa's first-seen dedup), so the graph "
+        "depends on row order; Codex R9: duplicates and conflicts handled by their raw rows, the same result in "
+        "either order. Making the default build order-independent also moves the annotation cases' pinned kg.json "
+        "and fingerprint (test_workspace_publish.py): a new, recorded build rule, K03's design decides"))
+    def test_swapping_two_source_rows_of_one_pair_gives_the_same_graph(self, cases_world):
+        """Desired (K03): the same rows in another order give the same annotations and the same `kg.json`."""
+        world, swapped = cases_world["as written"], cases_world["duplicate swapped"]
+        assert _pairs(swapped["annotations"], "HP:0002311", CDKL5) == _pairs(
+            world["annotations"], "HP:0002311", CDKL5)
+        assert swapped["kg_bytes"] == world["kg_bytes"]
+
+    def test_a_gene_with_no_mapped_disease_loses_its_phenotype_rows_uncounted(self, cases_world):
+        """A genes_to_phenotype row of a gene whose only disease does not map (NOMAPGENE, OMIM:999999) is parsed
+        as a gene-phenotype link but gives no gene-disease link, so the gene gets no node and its
+        `gene_has_phenotype` edge is dropped by the builder, with no count in the parse or the dataset record
+        (K00 §7 item 4). The graph cannot say a gene's rows were lost."""
+        world = cases_world["as written"]
+        assert {"gene_id": "NOMAPGENE", "phenotype_id": "HP:0002360"} in world["gene_pheno"]
+        assert not [link for link in world["gene_disease"] if link["gene_id"] == "NOMAPGENE"]
+        assert not [n for n in world["graph"]["nodes"] if n["local_id"] == "NOMAPGENE"]
+        assert not [e for e in world["graph"]["edges"] if "NOMAPGENE" in (e["source_lid"], e["target_lid"])]
+        assert sorted(world["record_counters"]) == [
+            "rows_parsed", "rows_skipped_negated", "rows_skipped_unresolved_disease_id"]
+
+
+# =============================================================================
 # Sample Generator Tests
 # =============================================================================
 class TestSampleGenerator:

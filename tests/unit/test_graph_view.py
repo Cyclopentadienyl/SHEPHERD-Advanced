@@ -198,6 +198,27 @@ def test_excluding_a_relation_removes_its_twin():
                                        "exclude_relations": ["gene|nope|gene"]})
 
 
+def test_the_view_takes_a_relation_no_edge_type_names_as_an_ordinary_one():
+    """**Today's behaviour, pinned: why KG K03 keeps a new relation out of the tensors** (2026-12-20; K00
+    §6.3; Codex R9 "新張量關係", five copies from 232fa6be on; 4f634d2 too, the negative control of
+    tests/fixtures/annotation_cases/README.md). The view checks no relation key against `EdgeType`: a
+    ``not_phenotype_of_disease`` relation and its twin are taken like any other, edges, facts and reverse
+    twin, and the default rule (a Base's spec) excludes nothing. Every version since `4f634d2` builds its
+    training, measurement and serving view this way, so the older A/B slot would read a negative relation as
+    a neighbour; a refusal added here later would protect only the versions after it.
+    The relations a default build exports are pinned in `test_workspace_publish.py` and
+    `test_training_reads.py` (`tests.fixtures.relations_today`)."""
+    one = _ei([(0, 0)])
+    view = build_graph_view({
+        "num_nodes_dict": {"phenotype": 1, "disease": 1},
+        "edge_index_dict": {("phenotype", "not_phenotype_of_disease", "disease"): one,
+                            ("disease", "rev_not_phenotype_of_disease", "phenotype"): one.flip(0)}})
+    assert view.relations == ["disease|rev_not_phenotype_of_disease|phenotype",
+                              "phenotype|not_phenotype_of_disease|disease"]
+    assert (view.num_edges, view.num_facts) == (2, 1)
+    assert view.reverse_relation.tolist() == [1, 0]
+
+
 def test_unknown_rule_refused():
     with pytest.raises(GraphViewError, match="unknown graph view rule"):
         build_graph_view(_toy(), rule={"rule": "legacy"})
