@@ -58,8 +58,9 @@ one version's code and reads it with another's: training's input read (`scripts/
 read: nothing is trained), `build_graph_view`, the workspace list and `kg.json`'s parse. It exits 1 when any of them
 sees other relations than today's ten, or refuses the workspace, or when the list gives another fingerprint than the
 workspace's own (its `split_manifest.json`'s SHA-256; 2026-12-20, the first probe's F6). Its head side is
-`test_training_reads.py::test_every_reader_of_a_default_build_sees_exactly_todays_relations`. It does not cover a
-package import or Load (Codex R9's triage row 5, the first probe's F5): K03's old-reader and rollback check adds them.
+`test_training_reads.py::test_every_reader_of_a_default_build_sees_exactly_todays_relations`. It does not cover import
+or load, which Codex R9's triage row 5 also names (the first probe's F5): they are left to K03's acceptance (BACKLOG
+125).
 
 From an empty scratch folder `<S>`, outside the repository, with the project's interpreter, `HOME` and
 `SHEPHERD_SETTINGS_FILE` in `<S>`, and `<R>` this checkout:
