@@ -526,16 +526,17 @@ class TestTheEvidenceKindsTodaysGraphCannotTellApart:
         """**A defect, pinned.** Two rows for one pair after mapping (CDKL5, HP:0002311: OMIM:300672 with 0/5,
         then ORPHA:1934 with Very frequent) give one annotation, the first row's (0.0), and one edge of weight
         0.0; the second row is dropped by the parse's first-seen dedup and counted nowhere (17 annotations from
-        18 positive rows; no counter of the parse or the dataset record names it). With the two rows swapped the
-        edge is 0.9 and `kg.json` differs: today's graph depends on the source rows' order (Codex R9: 67 pairs of
-        weight 0 with other non-NOT records). Desired: the pair's edge the same in either order of its two rows,
-        the strict xfail below (K03)."""
+        18 positive rows; the parse counts only today's three, and the dataset record carries them as they are).
+        A counter of another file in the record leaves this pin (the test after the gene pin). With the two rows
+        swapped the edge is 0.9 and `kg.json` differs: today's graph depends on the source rows' order (Codex R9:
+        67 pairs of weight 0 with other non-NOT records). Desired: the pair's edge the same in either order of its
+        two rows, the strict xfail below (K03)."""
         world, swapped = cases_world["as written"], cases_world["duplicate swapped"]
         assert _pairs(world["annotations"], "HP:0002311", CDKL5) == [0.0]
         assert _weights(world["graph"], "HP:0002311", CDKL5) == [0.0]
         assert world["counts"] == {"rows_parsed": 17, "rows_skipped_negated": 3,
                                    "rows_skipped_unresolved_disease_id": 0}
-        assert world["record_counters"] == world["counts"]
+        assert world["record_counters"].items() >= world["counts"].items()
         assert _pairs(swapped["annotations"], "HP:0002311", CDKL5) == [0.9]
         assert _weights(swapped["graph"], "HP:0002311", CDKL5) == [0.9]
         assert swapped["kg_bytes"] != world["kg_bytes"]
@@ -563,7 +564,8 @@ class TestTheEvidenceKindsTodaysGraphCannotTellApart:
         (K00 §7 item 4). The graph cannot say a gene's rows were lost. The count is looked for in the record's
         `counters` (where K00 §6.2 puts counts by reason): they are exactly what the phenotype.hpoa parse counted
         before the gene file was read, so a counter K03 adds to that parse leaves this pin, and a count of the
-        gene file's rows fails it."""
+        gene file's rows fails it. So does any other counter the build itself adds to the record (the coupling
+        left): the failure names it."""
         world = cases_world["as written"]
         assert {"gene_id": "NOMAPGENE", "phenotype_id": "HP:0002360"} in world["gene_pheno"]
         assert not [link for link in world["gene_disease"] if link["gene_id"] == "NOMAPGENE"]
@@ -571,26 +573,35 @@ class TestTheEvidenceKindsTodaysGraphCannotTellApart:
         assert not [e for e in world["graph"]["edges"] if "NOMAPGENE" in (e["source_lid"], e["target_lid"])]
         assert world["record_counters"] == world["counts"]
 
-    @pytest.mark.parametrize("pin_holds", [True, False], ids=[
-        "a phenotype.hpoa counter (K03: the duplicate rows it drops)", "a count of the gene file's rows (K02)"])
-    def test_the_gene_pin_fails_for_a_count_of_the_gene_rows_only(self, cases_world, pin_holds):
-        """**The probe of `296595f2`, F3** (2026-12-20). The pin above fails when the gene file's rows gain a count
-        in the dataset record, and not when the phenotype.hpoa parse gains one, such as a count of the duplicate
-        rows it drops (K03's and K02's work; the counters' names here are made up). At `296595f2` it compared the
-        record's counter names with today's three, so a new phenotype.hpoa counter failed it."""
+    @pytest.mark.parametrize("pin, count, holds", [
+        ("gene", "phenotype.hpoa", True), ("gene", "gene file", False),
+        ("duplicate", "gene file", True), ("duplicate", "phenotype.hpoa", False),
+    ], ids=["gene pin, a phenotype.hpoa count", "gene pin, a gene-file count",
+            "duplicate pin, a gene-file count", "duplicate pin, a phenotype.hpoa count"])
+    def test_each_counter_pin_fails_for_a_count_of_its_own_rows_only(self, cases_world, pin, count, holds):
+        """**The probe of `296595f2`, F3** (2026-12-20). The gene pin fails when the dataset record gains a count of
+        the gene file's rows (K02), and not when the phenotype.hpoa parse gains one, such as a count of the
+        duplicate rows it drops (K03); the duplicate pin the other way round. The counters' names here are made
+        up: K02 and K03 name them. At `296595f2` both pins compared the whole counter set, so either count failed
+        both."""
         world = cases_world["as written"]
-        if pin_holds:
+        if count == "phenotype.hpoa":
             world = {**world, "counts": {**world["counts"], "rows_skipped_duplicate_pair": 1},
                      "record_counters": {**world["record_counters"], "rows_skipped_duplicate_pair": 1}}
         else:
             world = {**world, "record_counters": {
                 **world["record_counters"], "genes_to_phenotype_rows_skipped_no_mapped_disease": 1}}
-        pin = self.test_a_gene_with_no_mapped_disease_loses_its_phenotype_rows_uncounted
-        if pin_holds:
-            pin({"as written": world})
+        check = getattr(self, {
+            "gene": "test_a_gene_with_no_mapped_disease_loses_its_phenotype_rows_uncounted",
+            "duplicate": ("test_one_pair_from_two_source_rows_keeps_the_first_rows_frequency_and_drops_"
+                          "the_other_uncounted"),
+        }[pin])
+        changed = {**cases_world, "as written": world}
+        if holds:
+            check(changed)
         else:
             with pytest.raises(AssertionError):
-                pin({"as written": world})
+                check(changed)
 
     def test_rows_of_two_different_pairs_swapped_move_kg_json_bytes_but_no_edge(self, cases_world):
         """**Where row order matters today, and where the swap the strict xfail asks for stops** (2026-12-20, the
