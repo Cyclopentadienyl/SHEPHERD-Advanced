@@ -52,7 +52,7 @@ from __future__ import annotations
 
 import re
 import urllib.parse
-from typing import Any, Dict, Iterable, Mapping, Optional, Tuple
+from typing import Any, Dict, Iterable, Mapping, Tuple
 
 #: The roles loaded as ontologies, in the order a build loads them.
 ONTOLOGY_ROLES: Tuple[str, ...] = ("mondo", "hpo")
@@ -108,7 +108,7 @@ RELEASE_RULE = "release-of/1"
 #: read it in the file), ``requested`` (the file declares nothing at all and a release
 #: Get asked for it), ``unreadable`` (the file declares a version the rule cannot read as
 #: a release; no release), ``none`` (nothing declared and nothing asked; no release).
-RELEASE_BASES: Tuple[str, ...] = ("declared", "requested", "unreadable", "none")
+RELEASE_BASES: tuple[str, ...] = ("declared", "requested", "unreadable", "none")
 #: A release as text: ``YYYY-MM-DD``, checked before it names anything (an address
 #: included: the release Get's templating, D1.6).
 RELEASE_TEXT = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
@@ -283,7 +283,7 @@ def normalise_source_urls(value: Any) -> Dict[str, Tuple[str, ...]]:
     return out
 
 
-def release_segment(declared: Any) -> Optional[str]:
+def release_segment(declared: Any) -> str | None:
     """The date of the ``releases/YYYY-MM-DD`` segment of `declared` (a
     ``data-version``, an ``#hpo-version:`` address), or None when it has none
     (`RELEASE_RULE`'s reading of one declaration, the one definition of a
@@ -294,7 +294,7 @@ def release_segment(declared: Any) -> Optional[str]:
     return found.group(1) if found else None
 
 
-def hpo_version_line(lines: Iterable[str]) -> Optional[str]:
+def hpo_version_line(lines: Iterable[str]) -> str | None:
     """phenotype.hpoa's ``#hpo-version:`` value, from its comment block at the
     top (`lines`: the file's first lines, as the annotation parser's head reader
     gives them; the block ends at the first line that is not a comment), or None
@@ -306,7 +306,7 @@ def hpo_version_line(lines: Iterable[str]) -> Optional[str]:
     return None
 
 
-def _comment_block(lines: Iterable[str]) -> Tuple[str, ...]:
+def _comment_block(lines: Iterable[str]) -> tuple[str, ...]:
     """The comment lines at the top of `lines`, at most `_HEAD_LINES`."""
     block = []
     for number, line in enumerate(lines):
@@ -316,8 +316,8 @@ def _comment_block(lines: Iterable[str]) -> Tuple[str, ...]:
     return tuple(block)
 
 
-def release_of(role: str, declared_version: Optional[str], *,
-               hpo_version: Optional[str] = None) -> Tuple[Optional[str], str]:
+def release_of(role: str, declared_version: str | None, *,
+               hpo_version: str | None = None) -> tuple[str | None, str]:
     """**`RELEASE_RULE` on what a file declares**: its release and how it is
     known (`RELEASE_BASES`), ``declared``, ``unreadable`` or ``none`` (a release
     Get turns ``none`` into ``requested``, never this rule). `declared_version`
@@ -340,8 +340,8 @@ def release_of(role: str, declared_version: Optional[str], *,
     return (release, "declared") if release is not None else (None, "unreadable")
 
 
-def release_now(role: str, *, declared_version: Optional[str] = None,
-                head_lines: Optional[Iterable[str]] = None) -> Tuple[Optional[str], str]:
+def release_now(role: str, *, declared_version: str | None = None,
+                head_lines: Iterable[str] | None = None) -> tuple[str | None, str]:
     """**A release read now for a receipt that records none** (the K01-K03 design,
     D1.12): `RELEASE_RULE` applied at read time, **never written**. HPO and MONDO from
     the receipt's `declared_version` (no file read); phenotype.hpoa from `head_lines`,

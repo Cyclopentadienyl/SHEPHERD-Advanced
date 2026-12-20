@@ -1005,7 +1005,7 @@ def named_by(role: str, given: SourceInput | None) -> str:
     return "path" if given is not None and given.path is not None else "found"
 
 
-def hpo_trio(hpo_declared_version: Optional[str], hpoa_read: Any) -> dict[str, Any]:
+def hpo_trio(hpo_declared_version: str | None, hpoa_read: Any) -> dict[str, Any]:
     """**The HPO trio as this build parsed it** (the build record's ``hpo_trio``; KG
     K01, BACKLOG 123, 2026-12-20; the K01-K03 design, D1.9): the release of the HPO
     ontology, of phenotype.hpoa (its ``#hpo-version:``) and of the gene file (it

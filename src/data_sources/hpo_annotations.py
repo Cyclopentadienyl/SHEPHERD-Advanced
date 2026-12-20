@@ -110,7 +110,7 @@ class AnnotationRead(NamedTuple):
     sha256: str
     size_bytes: int
     declared_version: Optional[str]
-    hpo_version: Optional[str] = None
+    hpo_version: str | None = None
 
 
 class AnnotationScan(NamedTuple):
@@ -124,7 +124,7 @@ class AnnotationScan(NamedTuple):
     rows_with_hp_id: int
     declared_version: Optional[str]
     #: phenotype.hpoa's ``#hpo-version:`` as written (`AnnotationRead.hpo_version`).
-    hpo_version: Optional[str] = None
+    hpo_version: str | None = None
 
 
 def _markup(data: bytes) -> Optional[str]:

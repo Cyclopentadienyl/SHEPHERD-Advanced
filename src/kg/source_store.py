@@ -276,14 +276,14 @@ class Receipt:
     #: Get asked for, and what the file was got as (the delivering address's last part,
     #: or an import-folder or Check file's name; the method says which). None: not
     #: recorded (every receipt written before K01).
-    release: Optional[str] = None
-    release_basis: Optional[str] = None
-    release_request: Optional[str] = None
-    product: Optional[str] = None
-    release_rule: Optional[str] = None
+    release: str | None = None
+    release_basis: str | None = None
+    release_request: str | None = None
+    product: str | None = None
+    release_rule: str | None = None
     #: The release facts a receipt holds that this version cannot read (`read_receipt`),
     #: each None here: "not readable", never a reason the file is not usable.
-    unreadable: Tuple[str, ...] = ()
+    unreadable: tuple[str, ...] = ()
 
     def as_json(self) -> Dict[str, Any]:
         """The receipt as its file holds it: the 13 fields, then the release facts
@@ -341,7 +341,7 @@ class StoredSource:
         return self.receipts[-1].declared_version if self.receipts else None
 
 
-def _release_facts(data: Mapping[str, Any]) -> Dict[str, Any]:
+def _release_facts(data: Mapping[str, Any]) -> dict[str, Any]:
     """**A receipt's release facts as this version reads them** (`_RELEASE_FIELDS`;
     KG K01, BACKLOG 123, 2026-12-20; the K01-K03 design, D1.5, R6): each read only
     when present, a JSON string or null. One that is not (another type, empty text,
@@ -352,8 +352,8 @@ def _release_facts(data: Mapping[str, Any]) -> Dict[str, Any]:
     receipt is not read**: the file stays usable as before."""
     from src.config.kg_sources import RELEASE_BASES, RELEASE_RULE, RELEASE_TEXT
 
-    facts: Dict[str, Any] = {}
-    unreadable: List[str] = []
+    facts: dict[str, Any] = {}
+    unreadable: list[str] = []
     for name in _RELEASE_FIELDS:
         value = data.get(name)
         if value is not None and not (isinstance(value, str) and value and len(value) <= 4096):

@@ -168,7 +168,7 @@ class Verified:
     declared_version: Optional[str]
     counts: Mapping[str, int] = field(default_factory=dict)
     level: str = "buildable"
-    release: Optional[str] = None
+    release: str | None = None
     release_basis: str = "none"
 
 
@@ -418,7 +418,7 @@ def _copy_in(item: AcquireItem, staging: Path, progress: Optional[Any]) -> _Obta
     return staged, sink.sha256, copied, (), locator
 
 
-def _product(item: AcquireItem, locator: Optional[str]) -> Optional[str]:
+def _product(item: AcquireItem, locator: str | None) -> str | None:
     """**What the file was got as** (a receipt's ``product``; KG K01, BACKLOG 123,
     2026-12-20; the K01-K03 design, D1.5, P2-13): a download's, the last part of
     the address that delivered it as asked (`locator`, never a redirect hop), so
