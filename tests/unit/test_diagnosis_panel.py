@@ -5869,3 +5869,103 @@ def test_the_evidence_help_names_every_state_the_column_shows():
             words = dp._ev.short_label({"status": status, "support": support}).split(",")[0]
             assert words.lower() in text.lower(), words
     assert h.budget_problems(text, h.TEXT_BUDGET) == ()
+
+
+# What an old graph recorded for a direct annotation (BACKLOG 118, K00 items 2
+# and 12; Codex's R9 review, 2026-12-20): a weight of 0.0 (0/n, 0%) or the
+# 0.005 Excluded shares with 0.5% and 1/200 read "○ Direct annotation" in every
+# view, as for a phenotype seen in every patient.
+def _recorded_result(edges, used=("P1",), targets=("D1",), explanations=True):
+    """`targets` over `edges` as the API sends them, the evidence built by the
+    pipeline's own code (`test_reasoning.stub_ranked_pipeline`)."""
+    from src.api.routes.diagnose import _candidate_body
+    from tests.unit import test_reasoning as t
+
+    terms = [t._token_id(p).local_id for p in used]
+    rows = t._recorded(edges, used=used, targets=targets, explanations=explanations)
+    result = _sample_result()
+    result.update(phenotype_input={"received": len(terms), "unknown": [], "repeats_removed": 0,
+                                   "used": terms}, _query_phenotypes=terms,
+                  _explanations=explanations,
+                  candidates=[_candidate_body(c, explanations, True) for c in rows])
+    return result
+
+
+#: D1 recorded at 0/7, D2 at Excluded (0.005), D3 at 0.9: one phenotype used.
+_RECORDED = [("P1", "phenotype_of_disease", "D1", 0.0),
+             ("P1", "phenotype_of_disease", "D2", 0.005),
+             ("P1", "phenotype_of_disease", "D3", 0.9)]
+_ZERO_SAID = ("frequency 0 recorded (0 of n, or 0%); this graph keeps no count, so a small "
+              "series is not told apart")
+_EXCLUDED_SAID = "0.005 recorded, shared by Excluded, 0.5% and 1/200; this graph cannot tell which"
+
+
+def test_the_table_marks_a_direct_annotation_recorded_at_zero_or_as_excluded():
+    """The Evidence column read "○ Direct annotation" for each of the three.
+    A zero or the value Excluded shares is named beside it, marked ▲ to
+    watch; a positive one reads as before. Phenotypes k/N keeps its meaning."""
+    result = _recorded_result(_RECORDED, targets=("D1", "D2", "D3"))
+    body = dp.results_body_html(result, 1)
+    cells = [_visible(c) for c in re.findall(r'<td class="shep-dx-evcell">(.*?)</td>', body)]
+    assert cells == ["▲ Direct annotation · 1 not observed",
+                     "▲ Direct annotation · 1 Excluded or 0.5%", "○ Direct annotation"]
+    assert re.findall(r'<td class="shep-num" title="[^"]+">([^<]+)</td>', body) == [
+        "1\u2009/\u20091"] * 3
+
+
+def test_the_evidence_view_says_what_was_recorded_and_its_limit():
+    result = _recorded_result(_RECORDED, targets=("D1", "D2", "D3"))
+    zero, excluded, positive = (dp.evidence_html(c) for c in result["candidates"])
+    assert _visible(zero).startswith(
+        "▲ Direct annotation 1/1 · 1 not observed Direct annotation 1 of 1 phenotypes used "
+        f"Not observed 1 of 1: {_ZERO_SAID} Paths ")
+    assert _visible(excluded).startswith(
+        "▲ Direct annotation 1/1 · 1 Excluded or 0.5% Direct annotation 1 of 1 phenotypes used "
+        f"Excluded or 0.5% 1 of 1: {_EXCLUDED_SAID} Paths ")
+    assert _visible(positive).startswith(
+        "○ Direct annotation 1/1 Direct annotation 1 of 1 phenotypes used Paths ")
+    assert "recorded" not in _visible(positive)
+
+
+def test_matching_phenotypes_and_paths_name_the_recorded_value_of_each_match():
+    """The match is listed and its path drawn (no edge is hidden by its
+    weight), each with what was recorded; the view says the limit once."""
+    result = _recorded_result([("P1", "phenotype_of_disease", "D1", 0.9),
+                               ("P2", "phenotype_of_disease", "D1", 0.0)], used=("P1", "P2"))
+    candidate = result["candidates"][0]
+    phenotypes = _visible(dp.phenotypes_html(candidate, result))
+    assert phenotypes.startswith("Annotated to this disease (2) HP:0000001 HP:0000002 · "
+                                 f"not observed Not observed: {_ZERO_SAID}.")
+    paths = _visible(dp.paths_html(candidate, result))
+    assert paths.startswith("Direct annotation HP:0000001 phenotype of → MONDO:0000001 "
+                            "Direct annotation · not observed HP:0000002 phenotype of → "
+                            "MONDO:0000001")
+    assert dp.segment_choices(candidate)[2] == ("Matching phenotypes 2", "phenotypes")
+
+
+def test_the_report_names_the_recorded_value_wherever_the_row_is_said():
+    result = _recorded_result(_RECORDED, targets=("D1", "D2", "D3"))
+    md = dp._build_results_report_md(result)
+    table = md.split("## Ranked candidates")[1]
+    assert "| 1 | **D1** | -0.100 | 1 / 1 | ▲ Direct annotation · 1 not observed |" in table
+    assert "| 2 | **D2** | -0.200 | 1 / 1 | ▲ Direct annotation · 1 Excluded or 0.5% |" in table
+    assert "| 3 | **D3** | -0.300 | 1 / 1 | ○ Direct annotation |" in table
+    assert ("**Phenotypes annotated to this disease** (1 of 1 used): HP:0000001 · not observed"
+            in md)
+    detail = dp._format_evidence_detail(result["candidates"][0], {})
+    assert detail.startswith("### ▲ Direct annotation 1/1 · 1 not observed\n")
+    assert f"- **Not observed**: 1 of 1: {_ZERO_SAID}" in detail
+    assert ("1. Direct annotation · not observed: HP:0000001 —phenotype of→ MONDO:0000001"
+            in detail)
+    positive = dp._format_evidence_detail(result["candidates"][2], {})
+    assert positive.startswith("### ○ Direct annotation 1/1\n") and "recorded" not in positive
+
+
+def test_explanations_off_keep_the_count_and_say_no_evidence_words():
+    """Control: with explanations off the row says "Not requested" and its
+    k/N, as before; no package, so no recorded value is described."""
+    result = _recorded_result(_RECORDED, targets=("D1",), explanations=False)
+    body = dp.results_body_html(result, 1)
+    assert [_visible(c) for c in re.findall(r'<td class="shep-dx-evcell">(.*?)</td>', body)] == [
+        "○ Not requested"]
+    assert result["candidates"][0]["matching_phenotypes"] == ["HP:0000001"]

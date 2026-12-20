@@ -33,6 +33,12 @@
 # shortest path's length ("Strong path support", ...), is gone; its records
 # are read by it (`evidence_words.LEGACY_LABELS`).
 #
+# A direct match whose edge records no observed frequency (0.0 for 0/n and
+# 0%, or the 0.005 Excluded shares with 0.5% and 1/200; K00 items 2 and 12)
+# is counted and listed as before, and named: in the words ("Direct annotation
+# 1/1 · 1 not observed"), the summary (what was recorded, and what the graph
+# cannot tell), `qualified_matches` and its exact path's `recorded`.
+#
 # Dependencies:
 #   - Internal: src.core.types, src.kg, src.reasoning.path_reasoning,
 #               src.reasoning.candidate_evidence
@@ -120,6 +126,20 @@ class EvidencePackage:
     paths_found_complete: bool = False
     paths_by_kind: Dict[str, Dict[str, Any]] = field(default_factory=dict)
     coverage: Dict[str, Any] = field(default_factory=dict)
+    #: The direct matches whose edge records no observed frequency (K00 items
+    #: 2 and 12): {"phenotype", "weight", "recorded"} each, in match order;
+    #: each one's exact path carries its `recorded` too.
+    qualified_matches: list[dict[str, Any]] = field(default_factory=list)
+
+    def _path(self, path: ReasoningPath) -> dict[str, Any]:
+        """A listed path's record; a direct annotation's with what its edge
+        recorded, where that is no observed frequency."""
+        record = path_record(path)
+        if record["kind"] != words.EXACT_PATH:
+            return record
+        kind = next((m["recorded"] for m in self.qualified_matches
+                     if m["phenotype"] == path.nodes[0].local_id), None)
+        return {**record, "recorded": kind} if kind else record
 
     def to_dict(self) -> Dict[str, Any]:
         return {
@@ -136,11 +156,12 @@ class EvidencePackage:
             "direct_paths": [
                 [str(n) for n in p.nodes] for p in self.direct_paths[:5]
             ],
-            "paths": [path_record(p) for p in self.paths],
+            "paths": [self._path(p) for p in self.paths],
             "paths_found": self.paths_found,
             "paths_found_complete": self.paths_found_complete,
             "paths_by_kind": {kind: dict(count) for kind, count in self.paths_by_kind.items()},
             "coverage": dict(self.coverage),
+            "qualified_matches": [dict(match) for match in self.qualified_matches],
         }
 
 
@@ -177,16 +198,30 @@ def _are(count: int) -> str:
     return "is" if count == 1 else "are"
 
 
+def _recorded_counts(evidence: CandidateEvidence) -> dict[str, int]:
+    """How many of the row's direct matches record each kind of no observed
+    frequency (K00 items 2 and 12)."""
+    return words.recorded_counts([{"recorded": kind} for _, kind, _ in evidence.recorded])
+
+
+def _recorded_sentences(evidence: CandidateEvidence) -> str:
+    """What those matches recorded and its limit, after the count of them
+    (" 1 of them has frequency 0 recorded …"), or ""."""
+    said = words.recorded_sentences(_recorded_counts(evidence))
+    return f" {said}" if said else ""
+
+
 def _lead(status: str, evidence: CandidateEvidence) -> str:
     """The summary's first sentence: what was found."""
     x, y = len(evidence.matching), len(evidence.inputs)
     if status == words.INCOMPLETE:
         return (f"The graph's two-step relations could not be read, so this row was not "
                 f"fully checked; {x} of the {y} phenotypes used {_are(x)} annotated directly "
-                "to this disease.")
+                "to this disease." + _recorded_sentences(evidence))
     if status == words.DIRECT:
         apart = [k for k in evidence.kinds if k != words.EXACT_PATH]
         return (f"{x} of the {y} phenotypes used {_are(x)} annotated directly to this disease."
+                + _recorded_sentences(evidence)
                 + (" Indirect relations are listed apart and not counted." if apart else ""))
     if status == words.INDIRECT:
         via = " and ".join(w for k, w in ((words.GENE_PATH, "a gene"),
@@ -277,7 +312,8 @@ class EvidencePanel:
             status=status,
             evidence_label=words.evidence_label(
                 status, matched=len(evidence.matching), used=len(evidence.inputs),
-                kinds=evidence.kinds, shortest=evidence.shortest),
+                kinds=evidence.kinds, shortest=evidence.shortest,
+                recorded=_recorded_counts(evidence)),
             summary=summary,
             exact_matches=len(evidence.matching),
             inputs_used=len(evidence.inputs),
@@ -291,6 +327,8 @@ class EvidencePanel:
             paths_by_kind={kind: {"found": count, "complete": evidence.kind_complete(kind)}
                            for kind, count in evidence.found_by_kind.items()},
             coverage=coverage,
+            qualified_matches=[{"phenotype": term, "weight": weight, "recorded": kind}
+                               for term, kind, weight in evidence.recorded],
         )
 
 

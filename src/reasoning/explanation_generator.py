@@ -45,7 +45,17 @@ from src.core.types import (
     PatientPhenotypes,
     candidate_score,
 )
-from src.core.evidence_words import EXTENDED_PATH, GENE_PATH, PATH_KIND_WORDS, PATH_KINDS
+from src.core.evidence_words import (
+    EXACT_PATH,
+    EXTENDED_PATH,
+    GENE_PATH,
+    PATH_KIND_WORDS,
+    PATH_KINDS,
+    QUALIFIER_SEP,
+    RECORDED_KINDS,
+    RECORDED_WORDS,
+    recorded_line,
+)
 from src.reasoning.path_reasoning import ReasoningPath, path_kind
 
 if TYPE_CHECKING:
@@ -161,6 +171,7 @@ class ExplanationGenerator:
         score_label: Optional[str] = None,
         found_by_kind: Mapping[str, Mapping[str, Any]] | None = None,
         every_path: Sequence[ReasoningPath] | None = None,
+        recorded: Mapping[str, str] | None = None,
     ) -> str:
         """
         Generate a human-readable explanation for a diagnosis candidate.
@@ -180,6 +191,11 @@ class ExplanationGenerator:
             every_path: Every path found for the candidate (the one result's,
                 `CandidateEvidence.paths`), over which the genes are counted;
                 without it, `paths`
+            recorded: The direct matches whose edge records no observed
+                frequency, by id, with what it records
+                (`evidence_words.NOT_OBSERVED`, `EXCLUDED_OR_RARE`): each is
+                listed with those words, and what the graph recorded and
+                cannot tell is said once under the list (K00 items 2 and 12)
 
         Returns:
             Human-readable explanation string
@@ -203,16 +219,23 @@ class ExplanationGenerator:
         matching = self._find_matching_phenotypes(
             candidate.disease_id, phenotypes, kg
         )
+        recorded = recorded or {}
         if matching:
             sections.append("### Matching Phenotypes")
             for pheno_id, pheno_name in matching[: self.MATCHING_PHENOTYPES_LISTED]:
-                sections.append(f"- {pheno_name} ({pheno_id})")
+                sections.append(f"- {pheno_name} ({pheno_id})" + self._recorded(
+                    recorded.get(pheno_id)))
             # A cut list must say it was cut: the field, and the WebUI's CSV
             # from it, carry every match.
             unlisted = len(matching) - self.MATCHING_PHENOTYPES_LISTED
             if unlisted > 0:
                 sections.append(f"- …and {unlisted} more")
             sections.append("")
+            # What a match recorded at no observed frequency stands for, once
+            # each, its own paragraph (K00 items 2 and 12).
+            said = [kind for kind in RECORDED_KINDS if kind in recorded.values()]
+            if said:
+                sections += [recorded_line(kind) for kind in said] + [""]
 
         # The genes on the paths found (fix round 2 of BACKLOG 118): each
         # gene's paths counted over every path found, never over those listed,
@@ -250,7 +273,8 @@ class ExplanationGenerator:
                     continue
                 sections.append(f"**{PATH_KIND_WORDS[kind]}:**")
                 for path in of_kind[: self.PATHS_LISTED_PER_KIND]:
-                    sections.append(f"- {self._format_path(path, kg)}")
+                    sections.append(f"- {self._format_path(path, kg)}" + self._recorded(
+                        recorded.get(path.nodes[0].local_id) if kind == EXACT_PATH else None))
                 count = (found_by_kind or {}).get(kind) or {}
                 shown = len(of_kind[: self.PATHS_LISTED_PER_KIND])
                 unlisted = int(count.get("found") or len(of_kind)) - shown
@@ -265,6 +289,12 @@ class ExplanationGenerator:
         # report's identity section: `renderers.NOT_A_MEDICAL_DEVICE`); a note
         # in every candidate's text was a third wording, repeated per row.
         return "\n".join(sections)
+
+    @staticmethod
+    def _recorded(kind: str | None) -> str:
+        """A direct match's qualifier, where its edge records no observed
+        frequency: " · not observed", " · Excluded or 0.5%"; else ""."""
+        return f"{QUALIFIER_SEP}{RECORDED_WORDS[kind]}" if kind else ""
 
     def _find_matching_phenotypes(
         self,

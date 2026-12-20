@@ -346,3 +346,46 @@ def test_the_written_explanation_names_a_ranking_score_not_a_confidence_band(cli
     assert "(Score: " in summary and SCORE_MEANING in summary
     for text in (report, summary):
         assert "Confidence" not in text and not re.search(r"\b(HIGH|MEDIUM|LOW)\b", text)
+
+
+# ------------------------------------------------------------------ the recorded values
+def _set_weight(monkeypatch, pipeline, term, disease, weight):
+    """The served graph's `phenotype_of_disease` edge from `term` to `disease`
+    set to `weight` for one test (the edge object the graph holds)."""
+    edge, = pipeline.kg.get_edges(source_id=NodeID(source=DataSource.HPO, local_id=term),
+                                  target_id=NodeID(source=DataSource.MONDO,
+                                                   local_id=disease.split(":", 1)[1]),
+                                  edge_type=EdgeType.PHENOTYPE_OF_DISEASE)
+    monkeypatch.setattr(edge, "weight", weight)
+
+
+def _rows(body):
+    return [(c["rank"], c["disease_id"], c["score"], c["matching_phenotypes"])
+            for c in body["candidates"]]
+
+
+def test_the_api_names_a_direct_annotation_recorded_at_zero_or_as_excluded(
+        client, pipeline, monkeypatch):
+    """BACKLOG 118, K00 items 2 and 12 (Codex's R9 review): on the trained
+    demo child, Seizure → Dravet recorded at 0/7 (0.0) and delay → Rett at
+    Excluded (0.005) read "Direct annotation 1/2", as delay → CDKL5 at 0.7
+    does. The API's evidence names what was recorded (`evidence_label`, the
+    package's `qualified_matches`, the exact path's `recorded`), the matches
+    and every row's rank and unrounded score stay as they were, explanations
+    on and off (R06 on the trained child)."""
+    before = _post(client, phenotypes=[SEIZURE, DELAY])
+    _set_weight(monkeypatch, pipeline, SEIZURE, DRAVET, 0.0)
+    _set_weight(monkeypatch, pipeline, DELAY, RETT, 0.005)
+    body = _post(client, phenotypes=[SEIZURE, DELAY])
+    off = _post(client, phenotypes=[SEIZURE, DELAY], include_explanations=False)
+    assert _rows(body) == _rows(off) == _rows(before)
+    rows = {c["disease_id"]: c for c in body["candidates"]}
+    assert rows[DRAVET]["evidence_label"] == "Direct annotation 1/2 · 1 not observed"
+    assert rows[RETT]["evidence_label"] == "Direct annotation 1/2 · 1 Excluded or 0.5%"
+    assert rows[CDKL5]["evidence_label"] == "Direct annotation 1/2"
+    assert rows[DRAVET]["evidence_package"]["qualified_matches"] == [
+        {"phenotype": SEIZURE, "weight": 0.0, "recorded": "not_observed"}]
+    assert rows[CDKL5]["evidence_package"]["qualified_matches"] == []
+    exact = [p for p in rows[RETT]["evidence_package"]["paths"] if p["kind"] == "exact"]
+    assert [p.get("recorded") for p in exact] == ["excluded_or_rare"]
+    assert all(c["evidence_label"] is None for c in off["candidates"])

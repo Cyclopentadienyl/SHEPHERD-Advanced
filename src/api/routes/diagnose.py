@@ -295,7 +295,10 @@ _MATCHING_PHENOTYPES_DESCRIPTION = (
     "annotates directly to this disease by a phenotype_of_disease edge "
     "on the exact term; not ontology ancestors or descendants, not "
     "gene-mediated. An empty list does not mean no clinical overlap. "
-    "Filled whether or not explanations are requested."
+    "Filled whether or not explanations are requested. An annotation whose "
+    "recorded frequency is 0 (0/n, 0%) or the 0.005 Excluded shares with 0.5% "
+    "and 1/200 is a match too; the evidence package names it "
+    "(qualified_matches)."
 )
 
 
@@ -341,13 +344,19 @@ class _ServedCandidate(_Candidate):
         "list cut with the exact ones first, then the first path of each other kind found), "
         "how many were found "
         "(paths_found, a lower bound unless paths_found_complete; paths_by_kind, per kind, "
-        "counted over every path found) and how far the check went (coverage)")
+        "counted over every path found) and how far the check went (coverage); "
+        "qualified_matches, the direct matches whose edge records no observed frequency "
+        "(phenotype, weight, recorded: not_observed for 0, from 0/n or 0%; excluded_or_rare "
+        "for 0.005, which Excluded, 0.5% and 1/200 share), each still counted and listed, "
+        "its exact path carrying the same recorded")
     evidence_label: Optional[str] = Field(
         None, description="Describes the evidence, never a strength or a confidence in the "
         "diagnosis: 'Direct annotation x/y', 'Via gene, direct 0/y', 'Extended relation, "
         "shortest n steps', 'Search limited, nothing found yet', 'Nothing found within the "
         "checked scope' or 'Could not be fully checked, direct x/y'; null when explanations "
-        "were not requested. A record of the earlier rule reads 'Strong path support', 'Weak "
+        "were not requested. Direct matches whose edge records no observed frequency are "
+        "named after a ' · ': 'Direct annotation 2/3 · 1 not observed', '… · 1 Excluded or "
+        "0.5%'. A record of the earlier rule reads 'Strong path support', 'Weak "
         "path support' or 'Insufficient evidence': a grouping by the shortest path's length")
 
 

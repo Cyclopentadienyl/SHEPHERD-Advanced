@@ -68,6 +68,38 @@ PATH_KIND_WORDS = {EXACT_PATH: "Direct annotation", GENE_PATH: "Via a gene",
 #: ever said; it is never inferred.
 SEARCH_LIMITED, MORE_NOT_SHOWN = "search_limited", "more_not_shown"
 
+# **What an old graph recorded for a direct annotation** (BACKLOG 118, K00
+# items 2 and 12; Codex's R9 review, 2026-12-20). A graph keeps one number per
+# `phenotype_of_disease` pair, the edge's weight, from the annotation's
+# frequency (`HPOAnnotationParser.parse_frequency`), and no source row: 0/n
+# and 0% are recorded as 0.0, and Excluded (HP:0040285), 0.5% and 1/200 alike
+# as 0.005. Such an edge is still a direct annotation (it matches and is
+# counted in x/y, and no edge is hidden by its weight), but it is never said
+# as unqualified support: wherever the row's evidence is said, the value
+# recorded and what the graph cannot tell are said with it. Any other weight
+# (a low positive such as 0.02, a missing or a true 100% frequency, both 1.0)
+# reads as before. Which source rows a value came from, NOT records and
+# conflicts are K03's (a raw evidence file), not this rule's.
+#: The weight 0/n and 0% are recorded as.
+NOT_OBSERVED_WEIGHT = 0.0
+#: The weight Excluded (HP:0040285) is recorded as, shared with 0.5% and 1/200.
+EXCLUDED_WEIGHT = 0.005
+#: What a match's recorded weight says (a qualified match's `recorded`).
+NOT_OBSERVED, EXCLUDED_OR_RARE = "not_observed", "excluded_or_rare"
+RECORDED_KINDS = (NOT_OBSERVED, EXCLUDED_OR_RARE)
+#: Each in a few words, after its count in the row's words ("1 not observed").
+RECORDED_WORDS = {NOT_OBSERVED: "not observed", EXCLUDED_OR_RARE: "Excluded or 0.5%"}
+#: What the graph recorded, then what it cannot tell.
+RECORDED_SAID = {
+    NOT_OBSERVED: ("frequency 0 recorded (0 of n, or 0%)",
+                   "this graph keeps no count, so a small series is not told apart"),
+    EXCLUDED_OR_RARE: ("0.005 recorded, shared by Excluded, 0.5% and 1/200",
+                       "this graph cannot tell which"),
+}
+#: Between a row's words and what qualifies them (plain text: the API's, the
+#: CSV's and the report's; the page draws its own separator).
+QUALIFIER_SEP = " · "
+
 #: The labels of the earlier rule, a shortest-distance grouping.
 LEGACY_LABELS = ("Strong path support", "Weak path support", "Insufficient evidence")
 #: What a reader is told beside a label of the earlier rule.
@@ -104,16 +136,67 @@ def _via(kinds: Sequence[str]) -> str:
     return " and ".join({GENE_PATH: "gene", HIERARCHY_PATH: "hierarchy"}[k] for k in named)
 
 
+def recorded_kind(weights: Sequence[float]) -> str | None:
+    """What the weights of a match's `phenotype_of_disease` edges say: not
+    observed where one records 0.0, Excluded or 0.5% where one records
+    0.005, else None (support as recorded). A pair the graph holds twice is
+    qualified by its lowest such record: one record of 0 is never hidden
+    behind another (graphs this build writes hold one edge per pair)."""
+    if NOT_OBSERVED_WEIGHT in weights:
+        return NOT_OBSERVED
+    if EXCLUDED_WEIGHT in weights:
+        return EXCLUDED_OR_RARE
+    return None
+
+
+def recorded_counts(qualified: Sequence[Mapping[str, Any]] | None) -> dict[str, int]:
+    """How many qualified matches (the package's `qualified_matches`) say
+    each recorded kind, in `RECORDED_KINDS` order, the kinds with none left out."""
+    said = [entry.get("recorded") for entry in qualified or [] if isinstance(entry, Mapping)]
+    return {kind: said.count(kind) for kind in RECORDED_KINDS if kind in said}
+
+
+def recorded_words(counts: Mapping[str, int]) -> str:
+    """The qualifier of a row's words: "1 not observed", "1 not observed, 1
+    Excluded or 0.5%" ("" for none)."""
+    return ", ".join(f"{n} {RECORDED_WORDS[kind]}" for kind, n in counts.items())
+
+
+def recorded_sentences(counts: Mapping[str, int]) -> str:
+    """What was recorded for the qualified matches and its limit, a
+    sentence a kind: "1 of them has frequency 0 recorded (0 of n, or 0%);
+    this graph keeps no count, so a small series is not told apart.\""""
+    return " ".join(
+        f"{n} of them {'has' if n == 1 else 'have'} {RECORDED_SAID[kind][0]}; "
+        f"{RECORDED_SAID[kind][1]}." for kind, n in counts.items())
+
+
+def recorded_line(kind: str) -> str:
+    """A kind's words and what it says, as a line of its own: "Not
+    observed: frequency 0 recorded (0 of n, or 0%); this graph keeps …\""""
+    what, limit = RECORDED_SAID[kind]
+    words = RECORDED_WORDS[kind]
+    return f"{words[0].upper()}{words[1:]}: {what}; {limit}."
+
+
+def _qualified(words: str, recorded: Mapping[str, int] | None) -> str:
+    said = recorded_words(recorded or {})
+    return f"{words}{QUALIFIER_SEP}{said}" if said else words
+
+
 def evidence_label(status: str, *, matched: int, used: int, kinds: Sequence[str] = (),
-                   shortest: int | None = None) -> str:
+                   shortest: int | None = None,
+                   recorded: Mapping[str, int] | None = None) -> str:
     """A row's evidence in a few words, its counts with it: "Direct annotation
-    2/3", "Via gene, direct 0/2", "Extended relation, shortest 3 steps"."""
+    2/3", "Via gene, direct 0/2", "Extended relation, shortest 3 steps".
+    `recorded` (`recorded_counts`) qualifies the direct annotations counted:
+    "Direct annotation 2/3 · 1 not observed"."""
     if status == NOT_REQUESTED:
         return "Not requested"
     if status == INCOMPLETE:
-        return f"Could not be fully checked, direct {matched}/{used}"
+        return _qualified(f"Could not be fully checked, direct {matched}/{used}", recorded)
     if status == DIRECT:
-        return f"Direct annotation {matched}/{used}"
+        return _qualified(f"Direct annotation {matched}/{used}", recorded)
     if status == INDIRECT:
         return f"Via {_via(kinds)}, direct 0/{used}"
     if status == EXTENDED:
@@ -136,12 +219,15 @@ def short_label(package: Mapping[str, Any]) -> str:
     """A described package's label without its numbers, where they are said
     beside it (the table's Phenotypes k/N, the row's details): "Direct
     annotation", "Via gene", "Extended relation", "Could not be fully
-    checked"; the states that found nothing keep their whole words."""
+    checked"; the states that found nothing keep their whole words. What
+    qualifies a direct annotation is kept, never said beside it: "Direct
+    annotation · 1 not observed"."""
     status = package["status"]
+    recorded = recorded_counts(package.get("qualified_matches"))
     if status == INCOMPLETE:
-        return "Could not be fully checked"
+        return _qualified("Could not be fully checked", recorded)
     if status == DIRECT:
-        return "Direct annotation"
+        return _qualified("Direct annotation", recorded)
     if status == INDIRECT:
         return f"Via {_via(package.get('support') or ())}"
     if status == EXTENDED:

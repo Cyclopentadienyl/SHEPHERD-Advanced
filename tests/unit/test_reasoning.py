@@ -513,17 +513,18 @@ def _token_id(token: str) -> NodeID:
 
 
 def _token_graph(edges) -> KnowledgeGraph:
-    """The graph of `edges` ((from, relation, to) tokens), its edges inserted in
-    the order given."""
+    """The graph of `edges` ((from, relation, to) tokens, or (from, relation,
+    to, weight) for an edge whose weight is not 1.0), its edges inserted in the
+    order given."""
     kg = KnowledgeGraph()
     kinds = {"P": NodeType.PHENOTYPE, "D": NodeType.DISEASE, "G": NodeType.GENE}
-    for token in sorted({t for left, _, right in edges for t in (left, right)}):
+    for token in sorted({t for left, _, right, *_ in edges for t in (left, right)}):
         node_id = _token_id(token)
         kg.add_node(Node(id=node_id, node_type=kinds[token[0]], name=token,
                          data_sources={node_id.source}))
-    for left, relation, right in edges:
+    for left, relation, right, *weight in edges:
         kg.add_edge(Edge(source_id=_token_id(left), target_id=_token_id(right),
-                         edge_type=EdgeType(relation), weight=1.0))
+                         edge_type=EdgeType(relation), weight=weight[0] if weight else 1.0))
     return kg
 
 
@@ -1034,3 +1035,157 @@ def test_paths_that_differ_only_by_a_relation_are_one_node_list():
     assert [p["relations"] for p in package["paths"]] == [[GHP, GAWD], [GHP, GCD]]
     assert (package["paths_found"], package["paths_by_kind"]) == (
         2, {"gene": {"found": 2, "complete": True}})
+
+
+# =============================================================================
+# What an old graph recorded for a direct annotation (BACKLOG 118, K00 items 2
+# and 12; Codex's R9 review, 2026-12-20)
+# =============================================================================
+# Every kg.json keeps one number per `phenotype_of_disease` pair, the edge's
+# weight (`HPOAnnotationParser.parse_frequency`): 0/n and 0% give 0.0;
+# Excluded (HP:0040285), 0.5% and 1/200 all give 0.005; a missing or
+# unparsable frequency, Obligate, 100% and 12/12 give 1.0. At 945d0d0a each
+# such edge was a direct annotation like any other: "Direct annotation 1/1",
+# its path listed as direct, for a phenotype the source records in none of
+# its patients (Codex's evidence-observed.json, seven one-edge graphs). The
+# edge is kept and counted (x/y keeps its meaning: annotated directly), and
+# every place the row's evidence is said names what was recorded and its
+# limit. These are the old-graph hint's cases, apart from R08's read failures.
+def _parsed(frequency):
+    """The weight the graph records for an HPOA frequency, by the real parser."""
+    from src.data_sources.hpo_annotations import HPOAnnotationParser
+
+    return HPOAnnotationParser.parse_frequency(frequency)
+
+
+def _recorded(edges, used=("P1",), targets=("D1",), explanations=True):
+    """`targets` as the pipeline returns them over `edges`."""
+    pipeline = stub_ranked_pipeline(_token_graph(edges), [_token_id(t) for t in targets])
+    return pipeline.run(PatientPhenotypes(patient_id="k00", phenotypes=[
+        _token_id(t).local_id for t in used]), top_k=len(targets),
+        include_explanations=explanations).candidates
+
+
+_P1 = str(_token_id("P1").local_id)
+#: The limit each recorded value is said with.
+_NOT_OBSERVED_SAID = ("frequency 0 recorded (0 of n, or 0%); this graph keeps no count, so a "
+                      "small series is not told apart")
+_EXCLUDED_SAID = "0.005 recorded, shared by Excluded, 0.5% and 1/200; this graph cannot tell which"
+
+
+def test_a_pair_recorded_as_observed_in_none_is_never_unqualified_support():
+    """K00 item 2: 0/7 is recorded as weight 0.0, and the row read "Direct
+    annotation 1/1" with its path listed as direct, as for a phenotype seen
+    in every patient. The edge stays (matched, counted, listed), and the row,
+    its path, its summary and the written explanation say it was not observed
+    and what the graph cannot tell."""
+    assert _parsed("0/7") == _parsed("0%") == 0.0
+    candidate, = _recorded([("P1", POD, "D1", _parsed("0/7"))])
+    package = candidate.evidence_package
+    assert candidate.matching_phenotypes == [_P1]
+    assert (package["status"], package["exact_matches"], package["inputs_used"]) == (
+        "direct", 1, 1)
+    assert candidate.evidence_label == "Direct annotation 1/1 · 1 not observed"
+    assert package["qualified_matches"] == [
+        {"phenotype": _P1, "weight": 0.0, "recorded": "not_observed"}]
+    exact, = package["paths"]
+    assert (exact["kind"], exact["recorded"]) == ("exact", "not_observed")
+    assert package["paths_by_kind"] == {"exact": {"found": 1, "complete": True}}
+    assert f"1 of them has {_NOT_OBSERVED_SAID}." in package["summary"]
+    explanation = candidate.explanation
+    assert f"- P1 ({_P1}) · not observed" in explanation
+    assert f"Not observed: {_NOT_OBSERVED_SAID}." in explanation
+    assert "- P1 --[phenotype of disease]--> D1 · not observed" in explanation
+
+
+@pytest.mark.parametrize("frequency", ["HP:0040285", "0.5%", "1/200"],
+                         ids=["excluded", "half-percent", "one-in-200"])
+def test_excluded_and_the_frequencies_it_shares_a_weight_with_are_said_as_such(frequency):
+    """K00 item 2: Excluded (HP:0040285), 0.5% and 1/200 are all recorded as
+    0.005, so the graph cannot tell an exclusion from a rare finding; each
+    read "Direct annotation 1/1". The row names the value recorded and that
+    limit, never one of the three, and the edge is not hidden."""
+    assert _parsed(frequency) == 0.005
+    candidate, = _recorded([("P1", POD, "D1", _parsed(frequency))])
+    package = candidate.evidence_package
+    assert candidate.matching_phenotypes == [_P1]
+    assert candidate.evidence_label == "Direct annotation 1/1 · 1 Excluded or 0.5%"
+    assert package["qualified_matches"] == [
+        {"phenotype": _P1, "weight": 0.005, "recorded": "excluded_or_rare"}]
+    assert package["paths"][0]["recorded"] == "excluded_or_rare"
+    assert f"1 of them has {_EXCLUDED_SAID}." in package["summary"]
+    assert f"- P1 ({_P1}) · Excluded or 0.5%" in candidate.explanation
+    assert f"Excluded or 0.5%: {_EXCLUDED_SAID}." in candidate.explanation
+
+
+@pytest.mark.parametrize("frequency, weight", [
+    ("HP:0040284", 0.02), ("1/50", 0.02), ("", 1.0), ("12/12", 1.0), ("HP:0040281", 0.9)],
+    ids=["very-rare", "one-in-50", "missing", "twelve-of-twelve", "very-frequent"])
+def test_a_low_positive_a_missing_and_a_true_100_percent_read_as_before(frequency, weight):
+    """Controls: a low positive (Very rare, 1/50: 0.02), a missing frequency
+    and a true 100% (both 1.0: the graph cannot tell them apart either, and
+    neither says the phenotype is absent) read as at 945d0d0a, with no
+    qualifier anywhere."""
+    assert _parsed(frequency) == weight
+    candidate, = _recorded([("P1", POD, "D1", weight)])
+    package = candidate.evidence_package
+    assert candidate.evidence_label == "Direct annotation 1/1"
+    assert package.get("qualified_matches", []) == []
+    assert "recorded" not in package["paths"][0]
+    assert package["summary"].startswith(
+        "1 of the 1 phenotypes used is annotated directly to this disease. Checked completely")
+    assert f"- P1 ({_P1})\n" in candidate.explanation
+
+
+def test_a_row_mixing_positive_and_zero_matches_counts_both_and_names_the_zero():
+    """A row with P1 recorded at 0.9 and P2 at 0/7, P3 used and not annotated:
+    x/y keeps its meaning (2/3 annotated directly), and the zero is named,
+    in the order the phenotypes were used, whatever the edge order."""
+    edges = [("P1", POD, "D1", 0.9), ("P2", POD, "D1", 0.0), ("P3", POD, "D2")]
+    for order in (edges, edges[::-1]):
+        candidate, = _recorded(order, used=("P1", "P2", "P3"))
+        package = candidate.evidence_package
+        assert candidate.matching_phenotypes == [_P1, _token_id("P2").local_id]
+        assert candidate.evidence_label == "Direct annotation 2/3 · 1 not observed"
+        assert [m["phenotype"] for m in package["qualified_matches"]] == [
+            _token_id("P2").local_id]
+        assert [p.get("recorded") for p in package["paths"]] == [None, "not_observed"]
+
+
+def test_both_recorded_values_in_one_row_are_each_named():
+    candidate, = _recorded([("P1", POD, "D1", 0.005), ("P2", POD, "D1", 0.0)],
+                           used=("P1", "P2"))
+    assert candidate.evidence_label == "Direct annotation 2/2 · 1 not observed, 1 Excluded or 0.5%"
+
+
+def test_a_row_with_no_exact_edge_reads_as_before_beside_a_zero_elsewhere():
+    """Control: D1 is reached only through a gene; P1's 0/7 annotation is to
+    D2. D1 reads "Via gene, direct 0/1" as before, D2 names its zero."""
+    edges = [("G1", GHP, "P1"), ("G1", GAWD, "D1"), ("P1", POD, "D2", 0.0)]
+    via_gene, zero = _recorded(edges, targets=("D1", "D2"))
+    assert via_gene.evidence_label == "Via gene, direct 0/1"
+    assert via_gene.evidence_package.get("qualified_matches", []) == []
+    assert zero.evidence_label == "Direct annotation 1/1 · 1 not observed"
+
+
+def test_explanations_off_carry_the_match_and_no_words():
+    """Control: with explanations off a row carries its matches and no
+    evidence words (the API's contract); the zero is not dropped from them."""
+    candidate, = _recorded([("P1", POD, "D1", 0.0)], explanations=False)
+    assert candidate.matching_phenotypes == [_P1]
+    assert (candidate.evidence_package, candidate.evidence_label) == (None, None)
+
+
+def test_the_recorded_values_change_no_rank_or_score_with_explanations_on_or_off():
+    """R06 on a small graph with the recorded values above: the same rows,
+    ranks and unrounded scores with explanations on and off."""
+    edges = [("P1", POD, "D1", 0.0), ("P1", POD, "D2", 0.005), ("P1", POD, "D3", 0.02),
+             ("P2", POD, "D3", 1.0)]
+    rows = {}
+    for explanations in (True, False):
+        rows[explanations] = [(c.rank, str(c.disease_id), c.score, c.matching_phenotypes)
+                              for c in _recorded(edges, used=("P1", "P2"),
+                                                 targets=("D2", "D3", "D1"),
+                                                 explanations=explanations)]
+    assert rows[True] == rows[False]
+    assert [score for *_, score, _ in rows[True]] == [-0.1, -0.2, -0.30000000000000004]

@@ -1850,3 +1850,24 @@ def test_the_diagnosis_csv_describes_the_evidence_in_the_pinned_columns():
     assert {r["num_direct_paths"] + r["min_path_length"] + r["evidence_summary"]
             + r["evidence_mode"] for r in off} == {""}
     assert off[0]["matching_phenotypes"] == "HP:0000002"
+
+
+def test_the_diagnosis_csv_names_a_direct_annotation_recorded_at_zero_or_as_excluded():
+    """BACKLOG 118, K00 items 2 and 12 (Codex's R9 review): a weight of 0.0
+    (0/n, 0%) and the 0.005 Excluded shares with 0.5% and 1/200 read
+    "Direct annotation 1/1" in `evidence_label`, as a phenotype seen in every
+    patient does. The pinned columns stay; the label names what was recorded
+    and the summary its limit; the match stays in `matching_phenotypes`."""
+    pytest.importorskip("gradio")
+    from src.webui.components import diagnosis_panel as dp
+    from tests.unit import test_diagnosis_panel as t
+
+    result = t._recorded_result(t._RECORDED, targets=("D1", "D2", "D3"))
+    rows = list(csv.DictReader(io.StringIO(dp._build_results_csv(result))))
+    assert [r["evidence_label"] for r in rows] == [
+        "Direct annotation 1/1 · 1 not observed", "Direct annotation 1/1 · 1 Excluded or 0.5%",
+        "Direct annotation 1/1"]
+    assert [r["matching_phenotypes"] for r in rows] == ["HP:0000001"] * 3
+    assert f"1 of them has {t._ZERO_SAID}." in rows[0]["evidence_summary"]
+    assert f"1 of them has {t._EXCLUDED_SAID}." in rows[1]["evidence_summary"]
+    assert "recorded" not in rows[2]["evidence_summary"]

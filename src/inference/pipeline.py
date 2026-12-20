@@ -1624,6 +1624,7 @@ class DiagnosisPipeline:
                     paths=package.paths,
                     found_by_kind=package.paths_by_kind,
                     every_path=found.paths,
+                    recorded={term: kind for term, kind, _ in found.recorded},
                     score_label=label,
                 ),
                 "evidence_package": package.to_dict(),

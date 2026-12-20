@@ -341,6 +341,30 @@ EVIDENCE_MARKS = {
 NOT_REQUESTED_WORDS = _ev.evidence_label(_ev.NOT_REQUESTED, matched=0, used=0)
 
 
+def _recorded_of(candidate: Mapping[str, Any]) -> dict[str, str]:
+    """A package of the current rule's direct matches whose edge records no
+    observed frequency (its `qualified_matches`, K00 items 2 and 12), by id:
+    what each records (`evidence_words.NOT_OBSERVED`, `EXCLUDED_OR_RARE`)."""
+    pkg = candidate.get("evidence_package")
+    if not _ev.is_described(pkg):
+        return {}
+    return {str(m.get("phenotype")): str(m.get("recorded"))
+            for m in pkg.get("qualified_matches") or []
+            if isinstance(m, Mapping) and m.get("recorded") in _ev.RECORDED_WORDS}
+
+
+def _qualifier(kind: str | None) -> str:
+    """A match's or an exact path's qualifier in plain words: " · not
+    observed" (the report's; the page draws `_SEP`), or ""."""
+    return f"{_ev.QUALIFIER_SEP}{_ev.RECORDED_WORDS[kind]}" if kind in _ev.RECORDED_WORDS else ""
+
+
+def _words_html(words: str) -> str:
+    """A row's words, escaped, their qualifier after the page's separator
+    (`renderers.SEP`): "Direct annotation · 1 not observed"."""
+    return _SEP.join(_e(part) for part in str(words).split(_ev.QUALIFIER_SEP))
+
+
 def _evidence_state(candidate: Mapping[str, Any], *, short: bool = True
                     ) -> tuple[str | None, str, bool]:
     """A disease row's evidence as one status: (its mark's kind or None, its
@@ -352,7 +376,10 @@ def _evidence_state(candidate: Mapping[str, Any], *, short: bool = True
     if _ev.is_described(pkg):
         words = _ev.short_label(pkg) if short else str(
             candidate.get("evidence_label") or pkg.get("evidence_label") or "")
-        return EVIDENCE_STATUS_MARKS.get(pkg["status"]), words, False
+        # A direct annotation recorded at no observed frequency is to watch
+        # (K00 items 2 and 12): its words say what was recorded.
+        mark = "warn" if _recorded_of(candidate) else EVIDENCE_STATUS_MARKS.get(pkg["status"])
+        return mark, words, False
     label = candidate.get("evidence_label") or (pkg or {}).get("evidence_label")
     if not pkg and not label:
         return EVIDENCE_STATUS_MARKS[_ev.NOT_REQUESTED], NOT_REQUESTED_WORDS, False
@@ -378,7 +405,7 @@ def evidence_cell_html(candidate: Mapping[str, Any], *, strong: bool = False,
                        short: bool = True) -> str:
     """A disease row's evidence as its status mark and words (`_evidence_state`)."""
     kind, words, _ = _evidence_state(candidate, short=short)
-    html_words = f"<b>{_e(words)}</b>" if strong else _e(words)
+    html_words = f"<b>{_words_html(words)}</b>" if strong else _words_html(words)
     return _status_mark(kind, html_words, words_html=True) if kind else html_words
 
 
@@ -737,6 +764,13 @@ def _evidence_facts(pkg: Mapping[str, Any]) -> list[tuple[str, str]]:
 
     facts = [("Direct annotation",
               f"{pkg.get('exact_matches', 0)} of {pkg.get('inputs_used', 0)} phenotypes used")]
+    # What a direct match recorded at no observed frequency stands for, and
+    # what the graph cannot tell (K00 items 2 and 12), right under the count.
+    for kind, n in _ev.recorded_counts(pkg.get("qualified_matches")).items():
+        what, limit = _ev.RECORDED_SAID[kind]
+        words = _ev.RECORDED_WORDS[kind]
+        facts.append((f"{words[0].upper()}{words[1:]}",
+                      f"{n} of {pkg.get('exact_matches', 0)}: {what}; {limit}"))
     via = [f"{count(kind)} {words}" for kind, words in (
         (_ev.GENE_PATH, "via a gene"), (_ev.HIERARCHY_PATH, "via the hierarchy"))
         if counts.get(kind, (0, False))[0]]
@@ -776,6 +810,8 @@ def _md_path(path: Mapping[str, Any], names: Mapping[str, str]) -> str:
         back = i < len(directions) and directions[i] == "reverse"
         text += (f" ←{rel}— " if back else f" —{rel}→ ") + _md_term(node, names)
     kind = _ev.PATH_KIND_WORDS.get(path.get("kind"), "")
+    if kind:
+        kind += _qualifier(path.get("recorded") if path.get("kind") == _ev.EXACT_PATH else None)
     return f"{kind}: {text}" if kind else text
 
 
@@ -1615,7 +1651,9 @@ def _build_results_report_md(result: Dict[str, Any]) -> str:
         ]
         match = phenotype_match(result, c)
         if match:
-            found = [_md_term(t, names) for t in c.get("matching_phenotypes") or []]
+            recorded = _recorded_of(c)
+            found = [_md_term(t, names) + _qualifier(recorded.get(str(t)))
+                     for t in c.get("matching_phenotypes") or []]
             lines += [f"**Phenotypes annotated to this disease** ({match[0]} of {match[1]} "
                       f"used): {', '.join(found) or 'none'}", ""]
         lines += [
@@ -1806,7 +1844,7 @@ TOPIC_HELP = {
     "dx-evidence": (
         "Evidence",
         "What the graph links this disease to among the phenotypes used: words, not a grade.\n\n"
-        "- Direct annotation: a phenotype used is annotated to this disease\n"
+        "- Direct annotation: annotated to it, ▲ if not observed or Excluded or 0.5%\n"
         "- Not a match: Via gene, Via hierarchy (two steps), Extended relation (longer)\n"
         "- Searched in full: Nothing found within the checked scope\n"
         "- Absence unproven: Search limited, Could not be fully checked, Not requested",
@@ -2524,14 +2562,20 @@ def phenotypes_html(candidate: Mapping[str, Any],
     found = [str(p) for p in candidate.get("matching_phenotypes") or []]
     used = used_terms(result) if isinstance(result, Mapping) else None
     rest = [t for t in used if t not in set(found)] if used is not None else None
+    # A match whose edge records no observed frequency is named as such, and
+    # what that stands for said once under the list (K00 items 2 and 12).
+    recorded = _recorded_of(candidate)
 
     def listed(terms: List[str]) -> str:
-        return ('<ul class="shep-dx-list">'
-                + "".join(f"<li>{term_html(t, names)}</li>" for t in terms) + "</ul>")
+        return ('<ul class="shep-dx-list">' + "".join(
+            f"<li>{term_html(t, names)}{_words_html(_qualifier(recorded.get(t)))}</li>"
+            for t in terms) + "</ul>")
 
     if found:
         body = (f'<p class="shep-dx-sub-h"><b>Annotated to this disease ({len(found)})</b></p>'
-                + listed(found))
+                + listed(found) + "".join(
+                    f'<p class="shep-note">{_e(_ev.recorded_line(kind))}</p>'
+                    for kind in _ev.RECORDED_KINDS if kind in recorded.values()))
     else:
         body = ('<p class="shep-muted">None of the query\'s phenotypes is annotated directly to '
                 'this disease.</p>')
@@ -2576,7 +2620,9 @@ def _listed_path_html(path: Mapping[str, Any], names: Mapping[str, str]) -> str:
         parts.append(f'<span class="shep-dx-rel" aria-label="{_e(said)}">{rel}</span>')
         parts.append(f'<span class="shep-dx-step">{term_html(node, names)}</span>')
     kind = _ev.PATH_KIND_WORDS.get(path.get("kind"), "")
-    lead = f'<span class="shep-dx-path-kind">{_e(kind)}</span> ' if kind else ""
+    if kind:
+        kind += _qualifier(path.get("recorded") if path.get("kind") == _ev.EXACT_PATH else None)
+    lead = f'<span class="shep-dx-path-kind">{_words_html(kind)}</span> ' if kind else ""
     return f'<li class="shep-dx-path">{lead}{" ".join(parts)}</li>'
 
 

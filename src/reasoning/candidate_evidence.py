@@ -45,6 +45,13 @@
 # the five-path lists are node lists, so paths that differ only by a relation
 # are one entry there (`listed_by_nodes`), while the package's paths keep them
 # apart; and the written explanation's genes are counted over every path found.
+#
+# **What a direct annotation recorded** (2026-12-20, K00 items 2 and 12): the
+# exact check also reads each match's edge weight, the one number a graph
+# keeps of its annotation's frequency. A match recorded at 0.0 (0/n, 0%) or
+# at the 0.005 Excluded shares with 0.5% and 1/200 stays a match, counted and
+# listed (no edge is dropped by its weight), and is named in `recorded`, so
+# every output says what was recorded beside it (`evidence_words`).
 # ==============================================================================
 """
 from __future__ import annotations
@@ -117,7 +124,11 @@ class CandidateEvidence:
     when the two-step relations could not be read: `failed`); `search_depth`
     how long a path the bounded search looked for, and `limits` the budgets
     it reached. The search keeps one path per node and length, so the paths
-    found are all of them only when the disease has none (`paths_complete`)."""
+    found are all of them only when the disease has none (`paths_complete`).
+    `recorded` holds each match whose edge records no observed frequency
+    (`evidence_words.recorded_kind`: 0.0, or the 0.005 Excluded shares), by
+    its id: (that kind, the weight recorded), in the order of `matching`;
+    the match itself is kept (K00 items 2 and 12)."""
 
     target: NodeID
     inputs: tuple[str, ...]
@@ -127,6 +138,7 @@ class CandidateEvidence:
     search_depth: int
     limits: tuple[str, ...] = ()
     failed: str | None = None
+    recorded: tuple[tuple[str, str, float], ...] = ()
 
     @property
     def kinds(self) -> list[str]:
@@ -234,6 +246,7 @@ class EvidenceFinder:
             if key in evidence:
                 continue
             matching = tuple(find_matching_phenotypes(target, inputs, kg))
+            recorded = _recorded(kg, target, matching)
             paths = [ReasoningPath(nodes=[NodeID(source=DataSource.HPO, local_id=t), target],
                                    edges=[_POD], directions=[FORWARD]) for t in matching]
             complete_depth, failed = CHECKED_DEPTH, None
@@ -247,7 +260,7 @@ class EvidenceFinder:
                 target=target, inputs=inputs, matching=matching,
                 paths=tuple(self._ordered(paths, position)),
                 complete_depth=complete_depth, search_depth=depth, limits=limits,
-                failed=failed)
+                failed=failed, recorded=recorded)
         return evidence
 
     def _ordered(self, paths: list[ReasoningPath],
@@ -265,6 +278,29 @@ class EvidenceFinder:
                     path_key(path))
 
         return sorted(kept, key=order)
+
+
+def _recorded(kg: KnowledgeGraph, target: NodeID,
+              matching: Sequence[str]) -> tuple[tuple[str, str, float], ...]:
+    """The matches of `target` whose `phenotype_of_disease` edge records no
+    observed frequency (`evidence_words.recorded_kind`), each as (its id, that
+    kind, the lowest such weight), in the order of `matching`: one read of
+    the disease's incoming annotations, the edges the match was read from.
+    Part of the exact check (K00 items 2 and 12)."""
+    if not matching:
+        return ()
+    weights: dict[str, list[float]] = {}
+    for edge in kg.get_edges(target_id=target, edge_type=_POD):
+        weights.setdefault(str(edge.source_id), []).append(edge.weight)
+    recorded = []
+    for term in matching:
+        found = weights.get(str(NodeID(source=DataSource.HPO, local_id=term)), [])
+        kind = words.recorded_kind(found)
+        if kind is not None:
+            weight = (words.NOT_OBSERVED_WEIGHT if kind == words.NOT_OBSERVED
+                      else words.EXCLUDED_WEIGHT)
+            recorded.append((term, kind, weight))
+    return tuple(recorded)
 
 
 class _Neighbours:
