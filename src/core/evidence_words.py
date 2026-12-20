@@ -170,21 +170,28 @@ def recorded_words(counts: Mapping[str, int]) -> str:
     return ", ".join(f"{n} {RECORDED_WORDS[kind]}" for kind, n in counts.items())
 
 
+def recorded_said(kind: str) -> str:
+    """What the graph recorded for a kind and what it cannot tell, as one
+    clause with no semicolon (the page's own sentences hold none): "frequency
+    0 recorded (0 of n, or 0%), and this graph keeps no count, so a small
+    series is not told apart"."""
+    what, limit = RECORDED_SAID[kind]
+    return f"{what}, and {limit}"
+
+
 def recorded_sentences(counts: Mapping[str, int]) -> str:
     """What was recorded for the qualified matches and its limit, a
-    sentence a kind: "1 of them has frequency 0 recorded (0 of n, or 0%);
-    this graph keeps no count, so a small series is not told apart.\""""
-    return " ".join(
-        f"{n} of them {'has' if n == 1 else 'have'} {RECORDED_SAID[kind][0]}; "
-        f"{RECORDED_SAID[kind][1]}." for kind, n in counts.items())
+    sentence a kind: "1 of them has frequency 0 recorded (0 of n, or 0%),
+    and this graph keeps no count, so a small series is not told apart."."""
+    return " ".join(f"{n} of them {'has' if n == 1 else 'have'} {recorded_said(kind)}."
+                    for kind, n in counts.items())
 
 
 def recorded_line(kind: str) -> str:
     """A kind's words and what it says, as a line of its own: "Not
-    observed: frequency 0 recorded (0 of n, or 0%); this graph keeps …\""""
-    what, limit = RECORDED_SAID[kind]
+    observed: frequency 0 recorded (0 of n, or 0%), and this graph …"."""
     words = RECORDED_WORDS[kind]
-    return f"{words[0].upper()}{words[1:]}: {what}; {limit}."
+    return f"{words[0].upper()}{words[1:]}: {recorded_said(kind)}."
 
 
 def _qualified(words: str, recorded: Mapping[str, int] | None) -> str:

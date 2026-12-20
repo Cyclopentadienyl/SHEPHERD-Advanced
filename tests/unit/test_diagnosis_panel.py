@@ -5895,9 +5895,10 @@ def _recorded_result(edges, used=("P1",), targets=("D1",), explanations=True):
 _RECORDED = [("P1", "phenotype_of_disease", "D1", 0.0),
              ("P1", "phenotype_of_disease", "D2", 0.005),
              ("P1", "phenotype_of_disease", "D3", 0.9)]
-_ZERO_SAID = ("frequency 0 recorded (0 of n, or 0%); this graph keeps no count, so a small "
+_ZERO_SAID = ("frequency 0 recorded (0 of n, or 0%), and this graph keeps no count, so a small "
               "series is not told apart")
-_EXCLUDED_SAID = "0.005 recorded, shared by Excluded, 0.5% and 1/200; this graph cannot tell which"
+_EXCLUDED_SAID = ("0.005 recorded, shared by Excluded, 0.5% and 1/200, and this graph cannot tell "
+                  "which")
 
 
 def test_the_table_marks_a_direct_annotation_recorded_at_zero_or_as_excluded():
@@ -5925,6 +5926,10 @@ def test_the_evidence_view_says_what_was_recorded_and_its_limit():
     assert _visible(positive).startswith(
         "○ Direct annotation 1/1 Direct annotation 1 of 1 phenotypes used Paths ")
     assert "recorded" not in _visible(positive)
+    # The page's own sentences hold no semicolon (the copy review's rule).
+    assert ";" not in _visible(zero) + _visible(excluded)
+    assert ";" not in _visible(dp.phenotypes_html(result["candidates"][0], result)).replace(
+        dp.MATCHING_NOTE, "")
 
 
 def test_matching_phenotypes_and_paths_name_the_recorded_value_of_each_match():

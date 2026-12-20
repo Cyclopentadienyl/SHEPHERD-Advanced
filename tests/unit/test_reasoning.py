@@ -1068,9 +1068,10 @@ def _recorded(edges, used=("P1",), targets=("D1",), explanations=True):
 
 _P1 = str(_token_id("P1").local_id)
 #: The limit each recorded value is said with.
-_NOT_OBSERVED_SAID = ("frequency 0 recorded (0 of n, or 0%); this graph keeps no count, so a "
+_NOT_OBSERVED_SAID = ("frequency 0 recorded (0 of n, or 0%), and this graph keeps no count, so a "
                       "small series is not told apart")
-_EXCLUDED_SAID = "0.005 recorded, shared by Excluded, 0.5% and 1/200; this graph cannot tell which"
+_EXCLUDED_SAID = ("0.005 recorded, shared by Excluded, 0.5% and 1/200, and this graph cannot tell "
+                  "which")
 
 
 def test_a_pair_recorded_as_observed_in_none_is_never_unqualified_support():

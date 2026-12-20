@@ -775,10 +775,9 @@ def _evidence_facts(pkg: Mapping[str, Any]) -> list[tuple[str, str]]:
     # What a direct match recorded at no observed frequency stands for, and
     # what the graph cannot tell (K00 items 2 and 12), right under the count.
     for kind, n in _ev.recorded_counts(pkg.get("qualified_matches")).items():
-        what, limit = _ev.RECORDED_SAID[kind]
         words = _ev.RECORDED_WORDS[kind]
         facts.append((f"{words[0].upper()}{words[1:]}",
-                      f"{n} of {pkg.get('exact_matches', 0)}: {what}; {limit}"))
+                      f"{n} of {pkg.get('exact_matches', 0)}: {_ev.recorded_said(kind)}"))
     via = [f"{count(kind)} {words}" for kind, words in (
         (_ev.GENE_PATH, "via a gene"), (_ev.HIERARCHY_PATH, "via the hierarchy"))
         if counts.get(kind, (0, False))[0]]
