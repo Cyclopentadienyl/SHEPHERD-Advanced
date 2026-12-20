@@ -238,25 +238,37 @@ def read_job() -> Optional[Dict[str, Any]]:
     return job
 
 
-def read_source_files() -> Tuple[List[Dict[str, Any]], Any]:
+def read_source_files() -> tuple[list[dict[str, Any]], Any, dict[str, str]]:
     """**The source store's files**, as plain data (`server_lists.list_sources`: stats and
-    receipts, nothing hashed), and the source files folder's notice (None while it is
-    usable: `workspaces.setting_notice`): the form's choices, and the details' Sources
-    joined by digest (`datasets_page.read_datasets`). A file's problem is not shown on this
-    view (its words are the Sources view's), so none is kept here. **Read again wherever
-    the form is drawn from a fresh read** (`fresh_files`): a file kept while Datasets stays
-    open is offered at once."""
+    receipts, nothing hashed), the source files folder's notice (None while it is
+    usable: `workspaces.setting_notice`), and **each role whose files are not known**, with
+    why, in the service's words without a server path (`workspaces.server_words`, the root
+    as "<sources>", as Datasets › Sources says it): a role whose folder the system refused
+    to list or check (`Listing.unread`), or every role while the store cannot be listed (its
+    problem). The form's choices, and the details' Sources joined by digest
+    (`datasets_page.read_datasets`). A file's problem is not shown on this view (its words
+    are the Sources view's), so none is kept here. **Read again wherever the form is drawn
+    from a fresh read** (`fresh_files`): a file kept while Datasets stays open is offered at
+    once. *N3 fix round 2, N2 (2026-12-20):* the roles not known were dropped, so such a role
+    read "No … file is ready. Get one in Sources." and its kept files "Not kept here"."""
     from src.api.services.server_lists import list_sources
 
     setting = server_settings.sources_directory()
     if not setting.available:
-        return [], setting_notice(setting)
+        return [], setting_notice(setting), {}
+    listing = list_sources()
     files = []
-    for item in list_sources().items:
+    for item in listing.items:
         found = asdict(item)
         found["problem"] = bool(found.get("problem"))
         files.append(found)
-    return files, None
+    # The folder as read here (`form_roots` reads the setting again).
+    roots = sorted([*path_roots(), (str(setting.value), "<sources>")],
+                   key=lambda pair: -len(pair[0]))
+    unread = {role: server_words(words, roots) for role, words in listing.unread}
+    if listing.problem and not listing.items:
+        unread = {role: server_words(listing.problem, roots) for role in SOURCE_ROLES}
+    return files, None, unread
 
 
 def fresh_files(data: Mapping[str, Any]) -> Dict[str, Any]:
@@ -265,8 +277,9 @@ def fresh_files(data: Mapping[str, Any]) -> Dict[str, Any]:
     workspace…) offers and writes back to the page. Read only at the page's opening (G2),
     files got while Datasets stayed open were offered by no select ("No MONDO file is
     ready.") until a reload (the fix stage's F5, 2026-11-29)."""
-    files, notice = read_source_files()
-    return {**dict(data or {}), "source_files": files, "sources_notice": notice}
+    files, notice, unread = read_source_files()
+    return {**dict(data or {}), "source_files": files, "sources_notice": notice,
+            "sources_unread": unread}
 
 
 def form_roots() -> List[Tuple[str, str]]:
@@ -376,9 +389,15 @@ def name_note_html(values: Mapping[str, Any], problems: Mapping[str, str],
 def pick_note_html(role: str, values: Mapping[str, Any], problems: Mapping[str, str],
                    touched: Sequence[str], data: Mapping[str, Any]) -> str:
     """Under a role's select: that no file of it is ready (and where to get one), that
-    several are and the reader chooses, or, once chosen, why the service refuses it."""
+    several are and the reader chooses, or, once chosen, why the service refuses it. **A
+    role whose files are not known** (`read_source_files`: its folder the system refused;
+    N3 fix round 2, N2, 2026-12-20) says why with the administrator's step, never "No …
+    file is ready. Get one in Sources.", where a Get of it is refused too."""
     name = r.SOURCE_ROLE_NAMES[role]
     ready = ready_files(data, role)
+    unread = (data.get("sources_unread") or {}).get(role)
+    if not ready and unread:
+        return r.marked_line("error", unread)
     if not ready:
         return r.marked_line("neutral", f"No {name} file is ready. Get one in Sources.")
     if role in problems and role in touched and values.get(role):
@@ -407,8 +426,12 @@ def _need(key: str, values: Mapping[str, Any], data: Mapping[str, Any]) -> str:
                             else "correct the name first")
     if key in SOURCE_ROLES:
         name = r.SOURCE_ROLE_NAMES[key]
-        return r.need_words(f"choose a {name} file first" if ready_files(data, key)
-                            else f"get a {name} file in Sources first")
+        if ready_files(data, key):
+            return r.need_words(f"choose a {name} file first")
+        # Its files not known (N3 fix round 2, N2): its note says why and who can act.
+        if (data.get("sources_unread") or {}).get(key):
+            return r.need_words(f"the {name} files cannot be read now")
+        return r.need_words(f"get a {name} file in Sources first")
     if key in LABELS:
         what = LABELS[key].lower()
         return r.need_words(f"set the {what} first" if value is None

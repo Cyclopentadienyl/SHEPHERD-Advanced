@@ -1786,6 +1786,11 @@ FROM_A_PACKAGE = "From a package"
 #: "Unknown"): the store, read now, lists no file of its role and digest, so how it was acquired
 #: is said nowhere on this server.
 NOT_KEPT_HERE = "Not kept here"
+#: **A role's files the system refused to list** (N3 fix rounds 1 and 2, F2 and N2,
+#: 2026-12-20): its folder could not be listed or checked, so whether a file is kept there is
+#: not known: Datasets › Sources' Ready to build cell (`sources_view.FOLDER_UNREAD`) and a
+#: workspace's Sources group (`source_row_html`), never "Not kept here".
+FOLDER_UNREAD = "Cannot be read"
 #: A file that names no release inside itself (§4.4: never "—").
 NOT_DECLARED = "Not declared"
 #: **Where the import folder is**, said under a pick of its files: Evaluation data's case
@@ -1825,15 +1830,18 @@ def acquired_words(receipts: Any) -> Optional[str]:
 
 
 def source_row_html(role: Any, digest: Any, version_html: str, acquired: Optional[str], *,
-                    kept: bool = True) -> str:
+                    kept: bool = True, unread: bool = False) -> str:
     """**One source file as a table row** (a workspace's Sources (n), each file joined by its
     digest to the source store's receipts, INTERFACE_SPEC §2.6): the role by its GUI name
     (`SOURCE_ROLE_NAMES`), its declared version (`source_version_html`), its 12-hex digest
     (no Copy: the full value is its title) and how it was acquired, "○ Unknown" with no
     receipt (`acquired_words`), "○ Not kept here" for a file the store does not keep
-    (`kept` False, `NOT_KEPT_HERE`: absent, not unknown)."""
+    (`kept` False, `NOT_KEPT_HERE`: absent, not unknown), "✕ Cannot be read" while the
+    system refuses to list its role's folder (`unread`, `FOLDER_UNREAD`; N3 fix round 2,
+    N2: whether it is kept is not known)."""
     name = SOURCE_ROLE_NAMES.get(str(role), str(role))
-    how = (status_mark("neutral", NOT_KEPT_HERE) if not kept
+    how = (status_mark("error", FOLDER_UNREAD) if unread
+           else status_mark("neutral", NOT_KEPT_HERE) if not kept
            else e(acquired) if acquired else status_mark("neutral", UNKNOWN))
     return (f'<tr><td class="shep-w600">{e(name)}</td><td class="shep-nowrap">{version_html}</td>'
             f'<td class="shep-nowrap">{fingerprint_value(digest, what=f"{name} digest", copy=False)}'
@@ -4543,6 +4551,7 @@ __all__ = [
     "ACQUIRED_WORDS",
     "FROM_A_PACKAGE",
     "NOT_KEPT_HERE",
+    "FOLDER_UNREAD",
     "MEASURED_ELSEWHERE",
     "ON_ANOTHER_SERVER",
     "ON_THIS_SERVER",

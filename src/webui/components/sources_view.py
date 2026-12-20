@@ -208,7 +208,7 @@ LEAD_BY_CAUSE = {KEPT_RECEIPT_UNUSABLE: RECEIPT_IN_THE_WAY, **READ_REFUSED_LEAD}
 #: fix round 1, F2, 2026-12-20; `server_lists.Listing.unread`): the condition, short (the
 #: skill's §6), its stage, class and next step under the role's Files. One role's folder had
 #: emptied the whole list, every role's files gone, and named the source files folder.
-FOLDER_UNREAD = "Cannot be read"
+FOLDER_UNREAD = r.FOLDER_UNREAD
 #: §5.6.1 item 1: why the next address was not tried after a whole file failed its check.
 NOT_TRIED = ("Not tried: the first address answered with a whole file, and a file that fails "
              "its check is not followed by the next address.")

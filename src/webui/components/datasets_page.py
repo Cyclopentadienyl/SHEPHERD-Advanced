@@ -276,12 +276,13 @@ def read_datasets() -> Dict[str, Any]:
     versions, registry_problem, registry_notice = _read_versions(root)
     for row in rows:
         row["versions"] = _bound_versions(row, versions, directories)
-    source_files, sources_notice = bf.read_source_files()
+    source_files, sources_notice, sources_unread = bf.read_source_files()
     return {"rows": rows, "serving": serving, "problem": listed["problem"],
             "notice": listed["notice"], "status_read": status is not None,
             "versions": versions, "registry_problem": registry_problem,
             "registry_notice": registry_notice, "source_files": source_files,
-            "sources_notice": sources_notice, "transfer_notice": dp.transfer_notice()}
+            "sources_notice": sources_notice, "sources_unread": sources_unread,
+            "transfer_notice": dp.transfer_notice()}
 
 
 def _read_versions(root: Any) -> tuple:
@@ -673,7 +674,12 @@ def sources_group_html(data: Mapping[str, Any], row: Mapping[str, Any]) -> str:
     review UX-5: absent, not unknown), with, for a workspace a package brought,
     the one way to keep them (`SOURCES_NOT_KEPT_NEXT`). Nothing for a synthetic
     build, which names none (its table cell says so), or a record not verified
-    (its state is the header's)."""
+    (its state is the header's). **A file whose role's folder the system refused**
+    (`data["sources_unread"]`, `build_form.read_source_files`; N3 fix round 2, N2,
+    2026-12-20) reads "✕ Cannot be read" (`renderers.FOLDER_UNREAD`), and after the table
+    that folder's stage, class and the administrator's step, as Datasets › Sources says
+    them: whether it is kept is not known, so never "Not kept here" and no package import
+    offered for it."""
     entries = ((row.get("facts") or {}).get("sources")) or []
     if not entries:
         return ""
@@ -681,13 +687,18 @@ def sources_group_html(data: Mapping[str, Any], row: Mapping[str, Any]) -> str:
     # The store read (its folder usable): a file it does not list is not kept here (absent),
     # never "Unknown" (review UX-5).
     store_read = data.get("sources_notice") is None and "source_files" in data
+    unread_roles = data.get("sources_unread") or {}
     order = {role: place for place, role in enumerate(r.SOURCE_ROLE_NAMES)}
     body = []
     absent = 0
+    why: list[str] = []
     for entry in sorted(entries, key=lambda x: order.get(x.get("role"), len(order))):
         role, digest = entry.get("role"), entry.get("digest")
         receipts = (store.get((role, digest)) or {}).get("receipts") or ()
-        kept = not store_read or (role, digest) in store
+        unread = store_read and (role, digest) not in store and bool(unread_roles.get(role))
+        if unread and unread_roles[role] not in why:
+            why.append(unread_roles[role])
+        kept = not store_read or (role, digest) in store or unread
         absent += not kept
         if receipts:
             version = r.source_version_html(store[(role, digest)].get("declared_version"))
@@ -696,11 +707,12 @@ def sources_group_html(data: Mapping[str, Any], row: Mapping[str, Any]) -> str:
         else:
             version = r.source_version_html(entry.get("declared_version"))
         body.append(r.source_row_html(role, digest, version, r.acquired_words(receipts),
-                                      kept=kept))
+                                      kept=kept, unread=unread))
     # A workspace a package brought without its source files: the one way to keep them here.
     imported = isinstance(row.get("imported"), Mapping) and bool(row["imported"].get("imported_at"))
     after = (f'<p class="shep-ds-src-next">{r.e(SOURCES_NOT_KEPT_NEXT)}</p>'
              if absent and imported else "")
+    after += "".join(r.marked_line("error", words) for words in why)
     title = (f'<h3 class="shep-ds-vt shep-ds-src-gt">{SOURCES_TITLE} '
              f'<span class="shep-muted">({len(body)})</span></h3>')
     head = ('<thead><tr><th scope="col">Role</th>'

@@ -2346,6 +2346,92 @@ def test_new_workspace_waits_for_both_folders_beside_each_ones_phrase(tmp_path, 
     assert _text(note) == "○ No MONDO file is ready. Get one in Sources."
 
 
+@pytest.mark.parametrize("stage", ["folder", "folder_check"])
+@pytest.mark.parametrize("errno_name", sorted(["EMFILE", "ENFILE", "EIO", "EACCES", "EPERM"]))
+def test_a_kept_file_whose_role_folder_the_system_refuses_is_said_so_never_absent(
+        built, monkeypatch, caplog, stage, errno_name):
+    """**N3 fix round 2, N2** (BACKLOG 122; the probe of wt/n3's head 4f878690, 2026-12-20):
+    the build form's choices and a workspace's Sources group read the source store's list
+    by `build_form.read_source_files`, which kept its items only. A role whose folder the
+    system refused to list or check (`Listing.unread`, fix round 1, F2; before it, every
+    role, by the whole list's problem) was taken for one that holds nothing: the build form
+    said "○ No HPO file is ready. Get one in Sources." (and Build's line "Get a HPO file in
+    Sources first."), a Get of that role refused too, and the Sources group "○ Not kept
+    here" with, for a workspace a package brought, "Import its workspace package with the
+    source files to keep them here.", though the file is kept and a build resolves it. Now
+    each says the folder at its stage, in the class's words, with the administrator's step,
+    as Datasets › Sources says it (the root as "<sources>"): under the HPO select, Build's
+    line "The HPO files cannot be read now.", the group's HPO row "✕ Cannot be read" and the
+    words after the table, no package import offered; never the system's text or the root;
+    the service log has the read once, with the exception; the next drawing, the fault
+    gone, offers the file and reads its receipt."""
+    import errno
+    import logging
+    from html import unescape
+
+    from src.config.system_refusals import NEXT_STEP, words
+    from tests.fixtures.refused_reads import CLASSES
+
+    d, sources = built["digests"], built["sources"]
+    folder = sources / "hpo"
+    marker = f"N3_DATASETS_{stage}_{errno_name}"
+    code = getattr(errno, errno_name)
+    armed = {"on": True}
+    real_iterdir, real_stat = Path.iterdir, Path.stat
+
+    def listed(path):
+        if armed["on"] and stage == "folder" and path == folder:
+            raise OSError(code, marker, str(path))
+        return real_iterdir(path)
+
+    def stated(path, *args, **kwargs):
+        if armed["on"] and stage == "folder_check" and path == folder:
+            raise OSError(code, marker, str(path))
+        return real_stat(path, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "iterdir", listed)
+    monkeypatch.setattr(Path, "stat", stated)
+    verb, at = {"folder": ("list", "cannot be listed"),
+                "folder_check": ("check", "cannot be checked")}[stage]
+    said = (f"<sources>/hpo {at} ({words(CLASSES[errno_name], verb)}). "
+            f"{NEXT_STEP[CLASSES[errno_name]]}")
+    def drawn():
+        caplog.clear()
+        with caplog.at_level(logging.WARNING):
+            data = dsp.read_datasets()
+        logged = [rec for rec in caplog.records if rec.exc_info and marker in str(rec.exc_info[1])]
+        values = {**bf.fresh_values(data), "name": "fresh", "mondo": d["mondo"],
+                  "num_train": 200, "num_val": 50}
+        row = dict(next(x for x in data["rows"] if x["name"] == "fixture-2026-11"))
+        row["imported"] = {"imported_at": "2026-12-19T00:00:00Z"}
+        parts = {"hpo": bf.pick_note_html("hpo", values, {}, [], data),
+                 "mondo": bf.pick_note_html("mondo", bf.fresh_values(data), {}, [], data),
+                 "build": bf.build_state(values, bf.problems_of(values, bf.form_roots()), None,
+                                         data, OPERATOR_ACCESS)[1],
+                 "group": dsp.sources_group_html(data, row)}
+        shown = json.dumps({"unread": data.get("sources_unread"),
+                            "files": data["source_files"]}) + "".join(parts.values())
+        assert [text for text in (marker, "Errno", "OSError", str(sources)) if text in shown] == []
+        return {key: unescape(_text(html)) for key, html in parts.items()}, data, len(logged)
+
+    parts, data, logged = drawn()
+    assert parts["hpo"] == f"✕ {said}"
+    assert parts["mondo"] == "2 files are ready: choose one. A build never picks for you."
+    assert parts["build"] == "○ The HPO files cannot be read now."
+    group = parts["group"]
+    assert f"HPO 2026-09-01 {d['hpo'][:12]} ✕ {r.FOLDER_UNREAD}" in group, group
+    assert f"MONDO 2026-11-03 {d['mondo'][:12]} From the import folder" in group
+    assert r.NOT_KEPT_HERE not in group and dsp.SOURCES_NOT_KEPT_NEXT not in group, group
+    assert group.endswith(f"✕ {said}"), group
+    assert [f["role"] for f in data["source_files"]].count("hpo") == 0
+    assert logged == 1
+    armed["on"] = False
+    parts, data, logged = drawn()
+    assert parts["hpo"] == "" and parts["build"] == ""
+    assert f"HPO 2026-09-01 {d['hpo'][:12]} From the import folder" in parts["group"]
+    assert not data.get("sources_unread") and logged == 0
+
+
 def test_the_build_view_is_wired_in_the_selection_group_and_polls_off_the_queue(monkeypatch):
     """The build's writers of the page run in the Datasets selection group; Build and Cancel
     build in the data acts' one group (a start and a cancel never overlap, Get's included);
