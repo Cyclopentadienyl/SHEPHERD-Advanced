@@ -208,6 +208,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Dict, List, Mapping, NamedTuple, Optional, Sequence, Tuple
 
+from src.config import system_refusals
 from src.config.plain_data import plain_data_problem, refuse_duplicate_keys
 from src.config.server_settings import DirectoryRefused, check_registry_root
 from src.evaluation.caveats import version_words
@@ -2797,9 +2798,12 @@ def resolve_version(registry: Any, label: str, *,
             "Remove the directory and import again."
         ) from None
     except OSError as exc:
-        raise CohortVersionRefused(
-            f"{path} could not be read ({type(exc).__name__}: {exc})"
-        ) from exc
+        # A read the system refused: its class and the next step for the administrator,
+        # never its text, which every version list and a start's refusal showed; the file
+        # and the exception in the service log, once, here (N3, BACKLOG 122; K00 §7 item 8).
+        said, step = system_refusals.refused_words(exc, system_refusals.READ)
+        logger.warning("%s could not be read (%s).", path, said, exc_info=exc)
+        raise CohortVersionRefused(f"{path} could not be read ({said}). {step}") from None
     identity = read.identity
     if expected_sha256 is not None and identity.sha256 != expected_sha256:
         del read

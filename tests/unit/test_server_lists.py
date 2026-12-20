@@ -43,6 +43,18 @@ from src.config.model_types import WRITTEN_BEFORE_SPEC
 from src.utils.fingerprint import file_sha256
 
 
+#: N3 (BACKLOG 122): each errno a test injects, the class's words for the operation the
+#: system refused and its next step.
+N3_CLASSES = [
+    ("EMFILE", "the server has too many open files", "check the open-file limit"),
+    ("ENFILE", "the server has too many open files", "check the open-file limit"),
+    ("EIO", "the system could not {verb} it", "check the service log for the cause"),
+    ("EACCES", "permission to {verb} it is denied", "check the file's permissions"),
+    ("EPERM", "permission to {verb} it is denied", "check the file's permissions"),
+]
+N3_IDS = [errno_name for errno_name, _words, _step in N3_CLASSES]
+
+
 def _roots(root: Path, **more: str) -> dict:
     return {ss.ENV_WORKSPACES_ROOT: str(root), **more}
 
@@ -384,6 +396,54 @@ class TestWorkspaces:
         assert set(items) == {"good", "locked"} and items["good"].trainable
         assert not items["locked"].trainable
         assert "Permission denied" in items["locked"].not_trainable
+
+    @pytest.mark.parametrize("errno_name, words, step", N3_CLASSES, ids=N3_IDS)
+    def test_a_link_the_system_refuses_to_resolve_says_its_class_in_the_list_and_the_start(
+            self, demo_workspace, tmp_path, monkeypatch, caplog, errno_name, words, step):
+        """**N3, K00's §7 item 8, the second point** (BACKLOG 122; server_lists.py:581 at
+        `768e217f`, and its twin for one name, `_resolved_workspace`): a workspace entry
+        whose resolution the system refused (a link whose read fails: `Path.resolve` lets a
+        `readlink` error through, though it takes a missing or unreadable part as it is) was
+        "<name> cannot be resolved (OSError: [Errno 5] <the system's text>: '<path>')" in the
+        workspace list every page reads (Datasets › Workspaces, Training's, Fine-tune's and
+        Test's workspace choice, GET /workspaces) and in a start's refusal. Both say the class
+        in our words with the next step; the service log has the entry and the exception; the
+        next listing, the cause gone, resolves it."""
+        import errno
+        import logging
+        import os
+
+        words = words.format(verb="resolve")
+        root = tmp_path / "root"
+        _copy(demo_workspace, root / ".kept")
+        link = root / "linked"
+        link.symlink_to(root / ".kept", target_is_directory=True)
+        marker = f"N3_SYNTHETIC_RESOLVE_{errno_name}"
+        real = os.readlink
+        armed = {"on": True}
+
+        def readlink(path, *args, **kwargs):
+            if armed["on"] and Path(path) == link:
+                raise OSError(getattr(errno, errno_name), marker, str(path))
+            return real(path, *args, **kwargs)
+
+        monkeypatch.setattr(os, "readlink", readlink)
+        with caplog.at_level(logging.WARNING):
+            (item,) = sl.list_workspaces(environ=_roots(root)).items
+            with pytest.raises(sl.ServerListRefused) as refused:
+                sl.resolve_workspace("linked", environ=_roots(root))
+        said = json.dumps({"item": asdict(item), "refused": str(refused.value)}, default=str)
+        assert [text for text in (marker, "Errno", "OSError") if text in said] == []
+        assert (item.name, item.trainable, item.not_trainable) == (
+            "linked", False, f"linked cannot be resolved ({words}). Ask the administrator to "
+                             f"{step}, then try again.")
+        assert str(refused.value) == (f"the workspace 'linked' cannot be resolved ({words}). "
+                                      f"Ask the administrator to {step}, then try again.")
+        assert marker in caplog.text and str(link) in caplog.text
+        armed["on"] = False
+        (again,) = sl.list_workspaces(environ=_roots(root)).items
+        assert again.trainable and again.not_trainable is None
+        assert sl.resolve_workspace("linked", environ=_roots(root)) == (root / ".kept").resolve()
 
     def test_each_call_reads_the_setting_again(self, tmp_path, monkeypatch):
         first, second = tmp_path / "one", tmp_path / "two"
@@ -1297,6 +1357,53 @@ def _registry_copy(registered, tmp_path):
 
 
 class TestCohortVersions:
+
+    @pytest.mark.parametrize("errno_name, words, step", N3_CLASSES, ids=N3_IDS)
+    def test_a_version_manifest_the_system_refuses_says_its_class_in_the_list_and_the_start(
+            self, registered, tmp_path, monkeypatch, caplog, errno_name, words, step):
+        """**N3, K00's §7 item 8, the fourth point** (BACKLOG 122; cohort_registry.py:2800-2814
+        at `768e217f`): `resolve_version`'s read of a version's cohort.json that the system
+        refused raised "<file> could not be read (OSError: [Errno 24] <the system's text>:
+        '<file>')", which reaches the cohort version list every page reads (Test's and
+        Evaluation's version choice, Datasets' versions, GET /cohort-versions) and a start's
+        or a preview's refusal (`resolve_cohort_version`). It says the class in our words
+        with the next step; the service log has the file and the exception; the next listing
+        reads it. A cohort.json that is not JSON keeps the parser's own words (content)."""
+        import errno
+        import logging
+
+        words = words.format(verb="read")
+        cohort = _registry_copy(registered, tmp_path)
+        environ = {ss.ENV_REGISTRY: str(cohort.registry)}
+        (listed,) = sl.list_cohort_versions(environ=environ).items
+        manifest = cohort.registry / "versions" / listed.label / "cohort.json"
+        marker = f"N3_SYNTHETIC_VERSION_{errno_name}"
+        real = Path.open
+        armed = {"on": True}
+
+        def refused_open(path, *args, **kwargs):
+            if armed["on"] and Path(path) == manifest:
+                raise OSError(getattr(errno, errno_name), marker, str(path))
+            return real(path, *args, **kwargs)
+
+        monkeypatch.setattr(Path, "open", refused_open)
+        with caplog.at_level(logging.WARNING):
+            (item,) = sl.list_cohort_versions(environ=environ).items
+            with pytest.raises(sl.ServerListRefused) as refused:
+                sl.resolve_cohort_version(listed.label, environ=environ)
+        said = json.dumps({"item": asdict(item), "refused": str(refused.value)}, default=str)
+        assert [text for text in (marker, "Errno", "OSError") if text in said] == []
+        why = (f"{manifest} could not be read ({words}). Ask the administrator to {step}, "
+               "then try again.")
+        assert item.problem == str(refused.value) == why
+        assert marker in caplog.text and str(manifest) in caplog.text
+        armed["on"] = False
+        (again,) = sl.list_cohort_versions(environ=environ).items
+        assert again.problem is None and again.manifest_sha256 == listed.manifest_sha256
+        manifest.write_bytes(b"{not json")
+        (content,) = sl.list_cohort_versions(environ=environ).items
+        assert content.problem.startswith(f"{manifest} is not UTF-8 JSON (JSONDecodeError: "
+                                          "Expecting property name enclosed in double quotes")
 
     def test_no_registry_no_list_and_why(self):
         listing = sl.list_cohort_versions(environ={})

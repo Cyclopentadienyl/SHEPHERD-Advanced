@@ -473,6 +473,55 @@ def test_a_data_job_with_no_descriptor_free_says_the_open_file_words_then_goes(r
     assert manager.job_status(again["job_id"])["status"] == "completed"
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX processes")
+@pytest.mark.parametrize("errno_name", sorted(N3_CLASS))
+def test_a_data_job_s_progress_folder_the_system_refuses_says_its_class_then_goes(
+        monkeypatch, tmp_path, caplog, errno_name):
+    """**N3, K00's §7 item 8, the first point** (training_manager.py:2701-2703 at
+    `768e217f`): a data job run without records makes a folder of its own for its progress,
+    and one the system refused said "A directory for the job's progress could not be made
+    (<the system's text>). Nothing was started." It reaches a user: the service runs data
+    jobs without records when its startup cannot open them (`src.api.main._open_job_records`
+    logs that and calls `open_records(None)`), and the start's answer is what Datasets' Get,
+    a workspace build and a package's export or import show the operator. It says the class
+    in our words and the next step; the service log has the exception; the next start runs."""
+    import errno
+    import logging
+    import tempfile
+
+    install_probe(monkeypatch, tmp_path)
+    manager = tm.TrainingManager()
+    assert manager.open_records(None) == []          # as `_open_job_records` falls back
+    marker = f"N3_SYNTHETIC_PROGRESS_{errno_name}"
+    code = getattr(errno, errno_name)
+    real = tempfile.mkdtemp
+    armed = {"on": True}
+
+    def mkdtemp(*args, **kwargs):
+        if armed["on"] and kwargs.get("prefix") == "shepherd-data-job-":
+            raise OSError(code, marker, str(tmp_path / "shepherd-data-job-n3"))
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(tempfile, "mkdtemp", mkdtemp)
+    try:
+        with caplog.at_level(logging.WARNING):
+            reply = start_probe(manager, "publish")
+        assert [text for text in (marker, "Errno", "OSError", str(tmp_path))
+                if text in json.dumps(reply)] == []
+        words, step = _n3_words(errno_name, "create")
+        assert (reply["success"], reply["error"]) == (False, (
+            f"A directory for the job's progress could not be made ({words}). {step} "
+            "Nothing was started."))
+        assert marker in caplog.text and _logged_once(caplog, marker)
+        armed["on"] = False
+        again = start_probe(manager, "publish")
+        assert again["success"], again
+        assert manager._last[KIND].done.wait(30)
+        assert manager._last[KIND].status == "completed"
+    finally:
+        end_probe(manager)
+
+
 def test_a_job_id_is_used_once(runner, monkeypatch):
     """A start under an id a record holds is refused; its answer's status is
     that job's own, as `job_status` reads it (JOBS-R4), not whichever job of

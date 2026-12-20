@@ -558,6 +558,20 @@ NAME_NOT_TEXT = ("its folder name is not valid text, so nothing in it is read. T
                  "with backslash escapes. Rename the folder to use it.")
 
 
+def _unresolved(entry: Path, exc: BaseException) -> str:
+    """Why a workspace entry cannot be resolved, after "cannot be resolved": a
+    resolution the system refused (`Path.resolve` lets a link's ``readlink`` error
+    through) by its class and the next step for the administrator, "(<class>). <step>",
+    the entry and the exception logged here (N3, BACKLOG 122; K00 §7 item 8: "(OSError:
+    [Errno 5] <the system's text>: '<path>')" reached every workspace list and a start's
+    refusal); a link loop (`RuntimeError`) as before, "(<type>: <its words>)"."""
+    if not isinstance(exc, OSError):
+        return f"({type(exc).__name__}: {exc})"
+    said, step = system_refusals.refused_words(exc, system_refusals.RESOLVE)
+    logger.warning("The workspace entry %s cannot be resolved (%s).", entry, said, exc_info=exc)
+    return f"({said}). {step}"
+
+
 def _workspace_item(root: Path, entry: Path) -> WorkspaceItem:
     from src.kg.artifacts import (
         GRAPH_ARTIFACTS,
@@ -578,7 +592,7 @@ def _workspace_item(root: Path, entry: Path) -> WorkspaceItem:
     try:
         resolved = entry.resolve()
     except (OSError, RuntimeError) as exc:
-        problem = f"{name} cannot be resolved ({type(exc).__name__}: {exc})"
+        problem = f"{name} cannot be resolved {_unresolved(entry, exc)}"
         return WorkspaceItem(name, None, False, problem, _not_read(problem),
                              {"state": "not_recorded", "built_at": None,
                               "code_revision": None, "reason": problem})
@@ -707,8 +721,8 @@ def _resolved_workspace(entry: Path, root: Path) -> Path:
         resolved = entry.resolve()
     except (OSError, RuntimeError) as exc:
         raise ServerListRefused(
-            f"the workspace {entry.name!r} cannot be resolved "
-            f"({type(exc).__name__}: {exc})") from None
+            f"the workspace {entry.name!r} cannot be resolved {_unresolved(entry, exc)}"
+        ) from None
     if not _inside(resolved, root):
         raise ServerListRefused(
             f"the workspace {entry.name!r} resolves outside the workspaces root "

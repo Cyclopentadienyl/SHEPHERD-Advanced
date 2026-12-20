@@ -2844,8 +2844,14 @@ class TrainingManager:
             try:
                 own = Path(tempfile.mkdtemp(prefix="shepherd-data-job-"))
             except OSError as exc:
-                return (f"A directory for the job's progress could not be made ({exc}). "
-                        "Nothing was started.")
+                # Reached in the service when its records could not be opened at startup
+                # (`src.api.main._open_job_records`): its class, never its text (N3, K00 §7
+                # item 8).
+                said, step = refusal_logged(exc, system_refusals.CREATE,
+                                            f"A directory for the progress of job {job_id} "
+                                            "could not be made")
+                return (f"A directory for the job's progress could not be made ({said}). "
+                        f"{step} Nothing was started.")
             cleanup.append(own)
             progress = progress_file(own, job_id)
         argv = [sys.executable, str(PROJECT_ROOT / kind.script), *args,
