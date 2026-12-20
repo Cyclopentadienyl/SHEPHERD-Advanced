@@ -598,12 +598,12 @@ def test_the_k00_store_still_builds_the_graph_4f634d2_wrote(default_builds):
 def test_the_k00_store_still_builds_the_dataset_record_and_fingerprint_4f634d2_wrote(default_builds):
     """**A pin that detects change, not an invariant** (2026-12-20). The same build gives the dataset record
     (`kg.provenance.json`) `4f634d2` wrote, byte for byte, and the dataset fingerprint it recorded
-    (`fc3af7adba2b…`, its features digest taken as recorded). K00 and Codex R9 route changes that move both to
-    K01–K03: phenotype.hpoa's declared version in its source entry (K01; K00 §6.1 and §7 item 3; triage row 3),
-    and counters by reason, the gene file's and the phenotype.hpoa parse's (a count of the duplicate rows it
-    drops) among them (K02 and K03; K00 §6.2 and §7 item 4; triage row 4). Whichever item makes such a change
-    moves this pin only in a recorded change: the commit that makes it updates the pin and says why (Codex R9:
-    "重建位元組或指紋變動必須明示")."""
+    (`fc3af7adba2b…`, its features digest taken as recorded). K00 and Codex R9 name changes that move both:
+    phenotype.hpoa's declared version in its source entry (K09: K00 §7 item 3, "K09 decides"; triage row 3 keeps
+    the older records' null), which K01 leaves null (BACKLOG 123), and counters by reason, the gene file's and the
+    phenotype.hpoa parse's (a count of the duplicate rows it drops) among them (K02 and K03; K00 §6.2 and §7 item
+    4; triage row 4). Whichever item makes such a change moves this pin only in a recorded change: the commit that
+    makes it updates the pin and says why (Codex R9: "重建位元組或指紋變動必須明示")."""
     import json
 
     workspace = default_builds["k00"]
@@ -634,7 +634,7 @@ def test_the_annotation_cases_build_the_pinned_graph(default_builds):
 
 def test_the_annotation_cases_build_the_pinned_dataset_fingerprint(default_builds):
     """**A pin that detects change, not an invariant** (2026-12-20). The annotation cases' dataset fingerprint
-    binds their dataset record, which the changes routed to K01–K03 move (as the K00 store's above), and their
+    binds their dataset record, which the changes the K00 store's pin names move (above), and their
     `kg.json`, which K03's rule for a pair from two rows may move (above). Each moves it only in a recorded
     change that updates this pin and says why."""
     workspace = default_builds["cases"]
@@ -670,25 +670,26 @@ DETECT_A_RECORDED_CHANGE = (
 )
 #: A declared version neither fixture's phenotype.hpoa declares (the K00 store's says ``#version: 2026-09-02``,
 #: the cases' ``2026-12-20``), so a source entry that carries it differs from the build's own whether the build
-#: records none (today) or the file's own ``#version:`` line (K01).
+#: records none, as today and after K01 (BACKLOG 123), or a version a recorded change fills (K09).
 VERSION_NO_FIXTURE_DECLARES = "2000-01-01"
 
 
 @pytest.mark.parametrize("change", ["phenotype.hpoa's declared version", "a count of the gene file's rows",
                                     "a count of the phenotype.hpoa rows its parse drops"])
 def test_a_change_to_the_dataset_record_keeps_the_invariants_and_is_detected(tmp_path, monkeypatch, change):
-    """**The probes of `296595f2` (F1) and `d0f01b91` (G1, G3)** (2026-12-20). A change to the dataset record that
-    K00 and Codex R9 route to K01-K03, made by the default build itself (patched in here; the product is
-    untouched): phenotype.hpoa's declared version in its source entry (K01; K00 §7 item 3, triage row 3), a
+    """**The probes of `296595f2` (F1), `d0f01b91` (G1, G3) and `4cb55cc1` (K-1)** (2026-12-20). A change to the
+    dataset record that K00 and Codex R9 name, made by the default build itself (patched in here; the product is
+    untouched): phenotype.hpoa's declared version in its source entry (K09; K00 §7 item 3, triage row 3), a
     counter of the gene file's rows (K02) or of the phenotype.hpoa rows its parse drops, the duplicate rows among
     them (K03; both K00 §7 item 4, triage row 4). The counters' names are made up: K02 and K03 name them. Both
     fixtures built with it keep every invariant K01-K03 keep, and every pin that detects change catches it.
 
-    The version written is one neither fixture declares, so it is a change both before and after K01 records the
-    file's own ``#version:`` line and updates the pins in its recorded change. At `d0f01b91` it was written only
-    where the build gave none, so once K01 landed the case no longer changed the record and stopped raising (G3);
-    and the case of the parse's counter was missing, while the pins' words left K03 out (G1). At `296595f2` the
-    invariants held the record's bytes and the fingerprint, so such a change failed them (F1)."""
+    The version written is one neither fixture declares, so it is a change whether the build records none, as
+    today and after K01 (BACKLOG 123), or a version a recorded change fills and the pins take up (K09). At
+    `d0f01b91` it was written only where the build gave none, so once a build filled it the case no longer changed
+    the record and stopped raising (G3); and the case of the parse's counter was missing, while the pins' words
+    left K03 out (G1). At `296595f2` the invariants held the record's bytes and the fingerprint, so such a change
+    failed them (F1). At `4cb55cc1` these words gave the version to K01, which K00 gives to K09 (K-1)."""
     import src.kg.provenance as provenance
     import src.kg.workspace_build as workspace_build
     from src.data_sources.hpo_annotations import HPOAnnotationParser
@@ -698,7 +699,7 @@ def test_a_change_to_the_dataset_record_keeps_the_invariants_and_is_detected(tmp
         entry = provenance.source_entry
 
         def source_entry(role, path, digest, declared_version=None, **more):
-            if role == "phenotype_hpoa":  # whatever the build gives: none today, the file's own once K01 lands
+            if role == "phenotype_hpoa":  # whatever the build gives: none today, or a version K09 fills
                 declared_version = VERSION_NO_FIXTURE_DECLARES
             return entry(role=role, path=path, digest=digest, declared_version=declared_version, **more)
 
@@ -726,6 +727,27 @@ def test_a_change_to_the_dataset_record_keeps_the_invariants_and_is_detected(tmp
     for detector in DETECT_A_RECORDED_CHANGE:
         with pytest.raises(AssertionError):
             detector(changed)
+
+
+def test_the_record_pin_and_case_give_the_declared_version_to_the_item_k00_names():
+    """**The probe of `4cb55cc1` (K-1)** (2026-12-20). Whether phenotype.hpoa's declared version is filled in the
+    dataset record is decided by the item the K00 inventory's §7 item 3 names ("K09 decides"); K01 never changes
+    provenance (BACKLOG 123). So where the record pin, the record-change case and its version name an item in a
+    parenthesis after a mention of the version, they name that item and no other, and each of the three names it.
+    At `4cb55cc1` all three named K01 there, and two of them cited that same item for it."""
+    import re
+
+    inventory = (REPO / "docs" / "working" / "KG_K00_INVENTORY.md").read_text(encoding="utf-8")
+    item = re.search(r"^3\. \*\*phenotype\.hpoa's declared version.*?(?=^4\. )", inventory, re.M | re.S)
+    (decides,) = re.findall(r"\b(K\d\d) decides\.", item.group(0))
+    note = re.search(r"((?:^#:.*\n)+)VERSION_NO_FIXTURE_DECLARES = ", Path(__file__).read_text(encoding="utf-8"),
+                     re.M).group(1)
+    for words in (test_the_k00_store_still_builds_the_dataset_record_and_fingerprint_4f634d2_wrote.__doc__,
+                  test_a_change_to_the_dataset_record_keeps_the_invariants_and_is_detected.__doc__, note):
+        words = " ".join(words.replace("#:", " ").split())
+        named = [set(re.findall(r"\bK\d\d\b", group)) - {"K00"}
+                 for group in re.findall(r"version[^()]*\(([^()]*)\)", words)]
+        assert any(named) and all(items <= {decides} for items in named), (named, words)
 
 
 # ---------------------------------------------------------------------------
