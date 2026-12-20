@@ -251,6 +251,23 @@ class TestEachRoleArrivesAndIsKeptOnce:
             assert secret not in said, secret
         assert not (root / ".incoming" / JOB).exists()
 
+    def test_a_downloads_receipt_records_its_release_and_the_product_asked_for(self, http, root):
+        """K01 commit 3 (BACKLOG 123, 2026-12-20; the K01-K03 design, D1.5, P2-13): the release by
+        ``release-of/1`` from the bytes kept, and the product as the address asked names it (its last part,
+        ``mondo-base.obo`` here), never a redirect hop's or the asset's name; no release asked (a latest Get)."""
+        body = (FIXTURE / "mondo.obo").read_bytes()
+        http.routes["/obo/mondo-base.obo"] = ("redirect", f"{http.base}/blob/8a1f")
+        http.routes["/blob/8a1f"] = ("file", body)
+        done = _child(root, f"mondo={http.base}/obo/mondo-base.obo")
+
+        assert done.returncode == 0, done.stdout + done.stderr
+        [receipt] = _receipts(root)
+        assert {k: receipt[k] for k in ("release", "release_basis", "release_request", "product",
+                                        "release_rule")} == {
+            "release": "2026-11-03", "release_basis": "declared", "release_request": None,
+            "product": "mondo-base.obo", "release_rule": "release-of/1"}
+        assert receipt["filename"] == "mondo.obo", "stored under the role's canonical name, as before"
+
     def test_the_same_bytes_from_the_import_folder_are_the_same_file(self, http, root, tmp_path):
         name = "phenotype.hpoa"
         url = _chain(http, name, (FIXTURE / name).read_bytes())

@@ -97,6 +97,7 @@ __all__ = [
     "check_values",
     "field_words",
     "hold_cancel",
+    "hpo_trio",
     "named_by",
     "select_and_load",
     "sources_section",
@@ -938,7 +939,8 @@ def _build_into(request: WorkspaceBuildRequest, staging: Path, *,
     # build record's section, beside the four fields; never provenance, so the
     # bound files and the fingerprint stay those of the same files built before.
     build_sources = sources_section(request, {
-        entry["role"]: (entry["digest"], Path(str(entry["filename"])).name) for entry in sources})
+        entry["role"]: (entry["digest"], Path(str(entry["filename"])).name) for entry in sources},
+        trio=hpo_trio(ontologies["hpo"].declared_version, parser.last_reads.get("phenotype_hpoa")))
 
     kg = builder.build()
     statistics = kg.get_statistics()
@@ -1003,15 +1005,46 @@ def named_by(role: str, given: SourceInput | None) -> str:
     return "path" if given is not None and given.path is not None else "found"
 
 
+def hpo_trio(hpo_declared_version: Optional[str], hpoa_read: Any) -> dict[str, Any]:
+    """**The HPO trio as this build parsed it** (the build record's ``hpo_trio``; KG
+    K01, BACKLOG 123, 2026-12-20; the K01-K03 design, D1.9): the release of the HPO
+    ontology, of phenotype.hpoa (its ``#hpo-version:``) and of the gene file (it
+    declares none), each with how it is known, by `kg_sources.RELEASE_RULE` on the
+    bytes parsed (`hpo_declared_version`: the ontology's ``data-version``;
+    `hpoa_read`: the parser's `AnnotationRead` of phenotype.hpoa), and the verdict:
+    ``same`` (the ontology and phenotype.hpoa name one release, and the gene file none
+    or the same), ``differs`` (two known releases disagree) or ``not_known`` (the
+    ontology's or phenotype.hpoa's is not known). Recorded and said, never refused:
+    a mixed trio stays buildable (D1.9)."""
+    from src.config.kg_sources import RELEASE_RULE, release_of
+
+    parts = {
+        "ontology": release_of("hpo", hpo_declared_version),
+        "phenotype_hpoa": release_of("phenotype_hpoa", getattr(hpoa_read, "declared_version", None),
+                                     hpo_version=getattr(hpoa_read, "hpo_version", None)),
+        "genes_to_phenotype": release_of("genes_to_phenotype", None),
+    }
+    known = {release for release, _ in parts.values() if release is not None}
+    if parts["ontology"][0] is None or parts["phenotype_hpoa"][0] is None:
+        verdict = "not_known"
+    else:
+        verdict = "same" if len(known) == 1 else "differs"
+    return {"release_rule": RELEASE_RULE,
+            **{part: {"release": release, "basis": basis} for part, (release, basis) in parts.items()},
+            "verdict": verdict}
+
+
 def sources_section(request: WorkspaceBuildRequest,
-                    parsed: Mapping[str, tuple[str, str]]) -> dict[str, Any]:
+                    parsed: Mapping[str, tuple[str, str]], *,
+                    trio: Mapping[str, Any] | None = None) -> dict[str, Any]:
     """**The build record's ``sources`` section** (`artifacts.BUILD_SOURCES_RULE`;
     KG K01, BACKLOG 123, 2026-12-20; the K01-K03 design, D1.3, D1.4, §3.3): for
     each role, the SHA-256 of the bytes this build parsed and the file's name
     (`parsed`: role -> (digest, name)), how it was named (`named_by`) and, for a
     stored file, its receipts' facts (`artifacts.BUILD_RECEIPT_FACTS`; null when
     no receipt was consulted, a file named by path). **No path, locator or job
-    id**: the workspaces list answers anyone (routes/lists.py)."""
+    id**: the workspaces list answers anyone (routes/lists.py). `trio`, when
+    given, is the HPO trio the build parsed (`hpo_trio`, K01 commit 3)."""
     from src.kg.artifacts import BUILD_RECEIPT_FACTS, BUILD_SOURCES_RULE
 
     roles: dict[str, Any] = {}
@@ -1027,4 +1060,7 @@ def sources_section(request: WorkspaceBuildRequest,
                         for receipt in (given.receipts if given is not None else ())]
         roles[role] = {"sha256": digest, "filename": filename, "named_by": how,
                        "receipts": receipts}
-    return {"rule": BUILD_SOURCES_RULE, "roles": roles}
+    section: dict[str, Any] = {"rule": BUILD_SOURCES_RULE, "roles": roles}
+    if trio is not None:
+        section["hpo_trio"] = dict(trio)
+    return section

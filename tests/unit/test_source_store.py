@@ -535,6 +535,66 @@ class TestOlderSlotsStillRead:
             "mondo": "releases/2026-11-03", "hpo": "hp/releases/2026-09-01",
             "phenotype_hpoa": "2026-09-02", "genes_to_phenotype": None}
 
+    # -- K01 commit 3 (2026-12-20): the release facts as this version reads them -----------------------------
+    def test_a_receipt_written_before_k01_reads_as_its_file_holds_it(self, root):
+        """A receipt with no release fact (every receipt of a store an older version wrote) records none:
+        its five facts read None, nothing is "not readable", and it is given back as its file holds it, the
+        13 fields alone (never five nulls added, D1.12: a release is read now, never written)."""
+        shutil.copytree(HISTORY_4F634D2_DOWNLOAD / "sources", root, dirs_exist_ok=True)
+        for entry in source_store.list_store(root):
+            [receipt] = entry.receipts
+            [path] = entry.path.parent.glob("receipt-*.json")
+            assert receipt.as_json() == json.loads(path.read_text(encoding="utf-8"))
+            assert (receipt.release, receipt.release_basis, receipt.release_request, receipt.product,
+                    receipt.release_rule, receipt.unreadable) == (None, None, None, None, None, ())
+
+    def test_a_receipt_k01_writes_gives_back_its_five_facts_each_text_or_null(self, root):
+        """P3-6: a receipt with the release facts is the 13 fields, then the five, each a string or null,
+        and reads back as written."""
+        kept = source_store.publish(root, "phenotype_hpoa", _staged(root / ".incoming" / "j", b"OMIM:1\tx\t\tHP:1\n"),
+                                    Receipt(**{**_receipt(b"OMIM:1\tx\t\tHP:1\n").__dict__, **K01_RECEIPT_FIELDS}))
+        [path] = kept.path.parent.glob("receipt-*.json")
+        document = json.loads(path.read_text(encoding="utf-8"))
+        assert tuple(document) == source_store._RECEIPT_FIELDS + tuple(K01_RECEIPT_FIELDS)
+        assert all(document[k] is None or isinstance(document[k], str) for k in K01_RECEIPT_FIELDS)
+        [entry] = source_store.list_store(root)
+        assert entry.receipts[0].as_json() == document and entry.receipts[0].unreadable == ()
+
+    @pytest.mark.parametrize("facts,unreadable", [
+        # A release it cannot read leaves its basis ("declared") with no release: neither is read.
+        ({"release": 20260901}, ("release", "release_basis")),
+        ({"release": "v2026-09-01"}, ("release", "release_basis")),
+        ({"release_basis": "guessed"}, ("release_basis",)),
+        ({"release_request": "../x"}, ("release_request",)),
+        ({"product": ""}, ("product",)),
+        ({"product": ["hp.obo"]}, ("product",)),
+        ({"release_rule": "release-of/2"}, ("release", "release_basis")),
+        ({"release": None, "release_basis": "declared"}, ("release", "release_basis")),
+        ({"release_basis": "none"}, ("release", "release_basis")),
+    ], ids=["number", "not-a-date", "unknown-basis", "request-not-a-date", "empty-product", "list-product",
+            "another-rule", "declared-without-release", "none-with-release"])
+    def test_a_release_fact_it_cannot_read_is_not_readable_and_the_file_stays_buildable(
+            self, root, facts, unreadable):
+        """D1.5 and R6: a malformed optional fact, or the release of a rule this version does not know
+        ("written by another version: not read"), reads None and is named in ``unreadable``; the file stays
+        buildable and resolves, the other facts read as written."""
+        kept = self._kept(root)
+        [path] = kept.path.parent.glob("receipt-*.json")
+        document = json.loads(path.read_text(encoding="utf-8"))
+        path.write_text(json.dumps({**document, **K01_RECEIPT_FIELDS, **facts}), encoding="utf-8")
+
+        [entry] = source_store.list_store(root)
+        assert entry.problem is None and entry.buildable
+        assert source_store.resolve(root, "phenotype_hpoa", kept.sha256) == kept.path
+        [receipt] = entry.receipts
+        assert receipt.unreadable == unreadable
+        assert all(getattr(receipt, name) is None for name in unreadable)
+        given = receipt.as_json()
+        assert given["unreadable"] == list(unreadable)
+        for name, value in K01_RECEIPT_FIELDS.items():
+            if name not in unreadable and name not in facts:
+                assert given[name] == value, name
+
 
 class TestTheServerListers:
     """`list_sources` and `resolve_source` over the source files folder."""

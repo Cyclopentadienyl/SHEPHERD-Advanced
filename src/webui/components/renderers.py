@@ -36,7 +36,7 @@ from datetime import datetime, timezone
 from typing import (Any, Callable, Dict, Hashable, Iterable, List, Mapping, NamedTuple,
                     Optional, Sequence, Tuple)
 
-from src.config.kg_sources import ANNOTATION_ROLES, ROLE_NAMES
+from src.config.kg_sources import ANNOTATION_ROLES, ROLE_NAMES, release_segment
 from src.config.recipe import FROZEN_PARTS, unread_settings
 from src.config.server_settings import (
     GPU_LOCK_NOTICE,
@@ -765,8 +765,15 @@ def release_words(version: Any) -> str:
     """**A declared version as the GUI says it**: its release, the last part of a path-like
     ``data-version`` ("hp/releases/2026-09-01" and "releases/2026-11-03" read "2026-09-01"
     and "2026-11-03", as the CP0 mockups draw them), any other version as declared; the
-    whole declaration stays in the source store's receipt and the dataset record."""
+    whole declaration stays in the source store's receipt and the dataset record.
+    **The release rule first** (KG K01, BACKLOG 123, 2026-12-20; the K01-K03 design,
+    D1.5, P3-5): the date of a ``releases/YYYY-MM-DD`` segment
+    (`kg_sources.release_segment`, `release-of/1`'s one reading), so one definition of
+    a release; the last part otherwise, as before."""
     text = str(version or "")
+    release = release_segment(text)
+    if release is not None:
+        return release
     last = text.rstrip("/").rsplit("/", 1)[-1]
     return last if "/" in text and last else text
 

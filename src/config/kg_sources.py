@@ -24,7 +24,11 @@ import one answer:
 - `check_source_url`: one URL, by the rule below;
 - `normalise_source_urls`: the ``source_urls`` setting
   (``{role: [url, ...]}``) as the saved settings file holds it, each URL
-  checked.
+  checked;
+- `RELEASE_RULE` (``release-of/1``), `release_of` and `release_now`: **which
+  release a source file belongs to** (KG K01, BACKLOG 123, 2026-12-20; the
+  K01-K03 design, revision 3, D1.5, D1.12), the one definition a receipt, the
+  build record, the release Get and the GUI's words read (below).
 
 **A source URL carries no credentials.** It is http or https with a host, at
 most `MAX_URL_CHARS` characters, and carries no user name, no password, no
@@ -46,8 +50,9 @@ Module: src/config/kg_sources.py
 """
 from __future__ import annotations
 
+import re
 import urllib.parse
-from typing import Any, Dict, Mapping, Tuple
+from typing import Any, Dict, Iterable, Mapping, Optional, Tuple
 
 #: The roles loaded as ontologies, in the order a build loads them.
 ONTOLOGY_ROLES: Tuple[str, ...] = ("mondo", "hpo")
@@ -73,14 +78,46 @@ __all__ = [
     "MAX_URLS_PER_ROLE",
     "MAX_URL_CHARS",
     "ONTOLOGY_ROLES",
+    "RELEASE_BASES",
+    "RELEASE_RULE",
+    "RELEASE_TEXT",
     "ROLE_NAMES",
     "SOURCE_ROLES",
     "check_fetchable",
     "check_source_url",
     "check_url_scheme",
+    "hpo_version_line",
     "normalise_source_urls",
+    "release_now",
+    "release_of",
+    "release_segment",
     "strip_credentials",
 ]
+
+#: **The release rule** (KG K01, BACKLOG 123, 2026-12-20; the K01-K03 design, revision
+#: 3, D1.5): the name and version a receipt records beside the release it derived
+#: (``release_rule``), so a later rule never reinterprets an older record. Under
+#: ``release-of/1``: HPO and MONDO belong to the date of a ``releases/YYYY-MM-DD``
+#: segment of their ``data-version``; phenotype.hpoa to the date of that segment of its
+#: ``#hpo-version:`` line (the HPO release it was made with; its ``#version:`` stays its
+#: declared version); the gene file declares nothing. A declaration present without
+#: that segment (``v2026-09-01``, a bare date, a ``#version:`` with no
+#: ``#hpo-version:``) is not read as a release, never guessed.
+RELEASE_RULE = "release-of/1"
+#: **How a release is known** (a receipt's ``release_basis``): ``declared`` (the rule
+#: read it in the file), ``requested`` (the file declares nothing at all and a release
+#: Get asked for it), ``unreadable`` (the file declares a version the rule cannot read as
+#: a release; no release), ``none`` (nothing declared and nothing asked; no release).
+RELEASE_BASES: Tuple[str, ...] = ("declared", "requested", "unreadable", "none")
+#: A release as text: ``YYYY-MM-DD``, checked before it names anything (an address
+#: included: the release Get's templating, D1.6).
+RELEASE_TEXT = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
+#: The release segment of a declaration: ``releases/YYYY-MM-DD`` as a whole path part.
+_RELEASE_SEGMENT = re.compile(r"(?:^|/)releases/([0-9]{4}-[0-9]{2}-[0-9]{2})(?=/|$)")
+#: The comment key of phenotype.hpoa's HPO release, compared in lower case.
+_HPO_VERSION_KEY = "#hpo-version:"
+#: How many head lines `hpo_version_line` reads at most (the annotation parser's own).
+_HEAD_LINES = 64
 
 
 def strip_credentials(url: str) -> str:
@@ -244,3 +281,88 @@ def normalise_source_urls(value: Any) -> Dict[str, Tuple[str, ...]]:
         if checked:
             out[role] = tuple(checked)
     return out
+
+
+def release_segment(declared: Any) -> Optional[str]:
+    """The date of the ``releases/YYYY-MM-DD`` segment of `declared` (a
+    ``data-version``, an ``#hpo-version:`` address), or None when it has none
+    (`RELEASE_RULE`'s reading of one declaration, the one definition of a
+    release: the GUI's words read it first too)."""
+    if not isinstance(declared, str):
+        return None
+    found = _RELEASE_SEGMENT.search(declared.strip())
+    return found.group(1) if found else None
+
+
+def hpo_version_line(lines: Iterable[str]) -> Optional[str]:
+    """phenotype.hpoa's ``#hpo-version:`` value, from its comment block at the
+    top (`lines`: the file's first lines, as the annotation parser's head reader
+    gives them; the block ends at the first line that is not a comment), or None
+    when the block has no such line. The value is returned as written, so a
+    declaration the rule cannot read stays one (`release_of`)."""
+    for line in _comment_block(lines):
+        if line.lower().startswith(_HPO_VERSION_KEY):
+            return line[len(_HPO_VERSION_KEY):].strip()
+    return None
+
+
+def _comment_block(lines: Iterable[str]) -> Tuple[str, ...]:
+    """The comment lines at the top of `lines`, at most `_HEAD_LINES`."""
+    block = []
+    for number, line in enumerate(lines):
+        if number >= _HEAD_LINES or not line.startswith("#"):
+            break
+        block.append(line)
+    return tuple(block)
+
+
+def release_of(role: str, declared_version: Optional[str], *,
+               hpo_version: Optional[str] = None) -> Tuple[Optional[str], str]:
+    """**`RELEASE_RULE` on what a file declares**: its release and how it is
+    known (`RELEASE_BASES`), ``declared``, ``unreadable`` or ``none`` (a release
+    Get turns ``none`` into ``requested``, never this rule). `declared_version`
+    is what the file declares (an ontology's ``data-version``, phenotype.hpoa's
+    ``#version:``); `hpo_version` phenotype.hpoa's ``#hpo-version:``
+    (`hpo_version_line`).
+
+    Raises:
+        ValueError: `role` is not a source role.
+    """
+    if role not in SOURCE_ROLES:
+        raise ValueError(f"{role!r} is not a source role ({', '.join(SOURCE_ROLES)})")
+    if role == "genes_to_phenotype":
+        return None, "none"
+    declared = hpo_version if role == "phenotype_hpoa" else declared_version
+    if declared is None:
+        # phenotype.hpoa that declares a version but no HPO release: not read as one.
+        return (None, "unreadable") if declared_version is not None else (None, "none")
+    release = release_segment(declared)
+    return (release, "declared") if release is not None else (None, "unreadable")
+
+
+def release_now(role: str, *, declared_version: Optional[str] = None,
+                head_lines: Optional[Iterable[str]] = None) -> Tuple[Optional[str], str]:
+    """**A release read now for a receipt that records none** (the K01-K03 design,
+    D1.12): `RELEASE_RULE` applied at read time, **never written**. HPO and MONDO from
+    the receipt's `declared_version` (no file read); phenotype.hpoa from `head_lines`,
+    the stored file's first lines (its ``#hpo-version:``; a bounded head read its caller
+    makes); the gene file declares nothing. Returns the release and ``read_now``, or
+    None and ``unreadable`` (a declaration the rule cannot read) or ``none`` (nothing
+    declared).
+
+    Raises:
+        ValueError: `role` is not a source role, or phenotype.hpoa with no head lines.
+    """
+    if role == "phenotype_hpoa":
+        if head_lines is None:
+            raise ValueError("phenotype.hpoa's release is read from its head lines")
+        block = _comment_block(head_lines)
+        hpo_version = hpo_version_line(block)
+        if declared_version is None:
+            # A file that declares a version (``#version:``, ``#date:``) but no HPO release.
+            declared_version = next((line for line in block
+                                     if line.lower().startswith(("#version:", "#date:"))), None)
+        release, basis = release_of(role, declared_version, hpo_version=hpo_version)
+    else:
+        release, basis = release_of(role, declared_version)
+    return (release, "read_now") if release is not None else (None, basis)

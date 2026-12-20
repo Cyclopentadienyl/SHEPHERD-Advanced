@@ -58,13 +58,14 @@ import errno
 import os
 import shutil
 import stat
+import urllib.parse
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, List, Mapping, Optional, Sequence, Tuple
 
 from src.config.deployment_settings import utc_stamp
-from src.config.kg_sources import (ANNOTATION_ROLES, ONTOLOGY_ROLES, SOURCE_ROLES,
-                                   strip_credentials)
+from src.config.kg_sources import (ANNOTATION_ROLES, ONTOLOGY_ROLES, RELEASE_RULE, SOURCE_ROLES,
+                                   release_of, strip_credentials)
 from src.data_sources.hpo_annotations import AnnotationFormatError, HPOAnnotationParser
 from src.kg import source_store
 from src.kg.source_store import (
@@ -154,7 +155,10 @@ class Verified:
     """A file that reads as its role (`verify_source`): its form and store
     name, the SHA-256 and size of the bytes the check read, the version the
     file declares, and what the check counted (``terms``; ``rows`` and
-    ``rows_with_hp_id``)."""
+    ``rows_with_hp_id``). **Its release and how it is known** (KG K01, BACKLOG
+    123, 2026-12-20; the K01-K03 design, D1.5): `release` and `release_basis`
+    by `src.config.kg_sources.RELEASE_RULE` on what the bytes checked declare
+    (``declared``, ``unreadable`` or ``none``)."""
 
     role: str
     form: str
@@ -164,6 +168,8 @@ class Verified:
     declared_version: Optional[str]
     counts: Mapping[str, int] = field(default_factory=dict)
     level: str = "buildable"
+    release: Optional[str] = None
+    release_basis: str = "none"
 
 
 @dataclass(frozen=True)
@@ -251,10 +257,12 @@ def verify_source(role: str, path: Path) -> Verified:
             reached = "received" if exc.level == "format_ok" else "format_ok"
             raise SourceRefused(_received(size, exc.why), level_reached=reached) from None
         read = parser.last_reads[role]
+        release, basis = release_of(role, scan.declared_version, hpo_version=scan.hpo_version)
         return Verified(role=role, form=next(iter(source_store.CANONICAL_NAMES[role])),
                         filename=canonical_name(role), sha256=read.sha256,
                         size_bytes=read.size_bytes, declared_version=scan.declared_version,
-                        counts={"rows": scan.rows, "rows_with_hp_id": scan.rows_with_hp_id})
+                        counts={"rows": scan.rows, "rows_with_hp_id": scan.rows_with_hp_id},
+                        release=release, release_basis=basis)
 
     with path.open("rb") as handle:
         head = handle.read(4096)
@@ -285,9 +293,10 @@ def verify_source(role: str, path: Path) -> Verified:
     if not digest:  # pragma: no cover - the loader always takes one
         raise SourceRefused(_received(size, "its parse recorded no digest"),
                             level_reached="format_ok")
+    release, basis = release_of(role, ontology.declared_version)
     return Verified(role=role, form=form, filename=canonical_name(role, form), sha256=digest,
                     size_bytes=size, declared_version=ontology.declared_version,
-                    counts={"terms": ontology.num_terms})
+                    counts={"terms": ontology.num_terms}, release=release, release_basis=basis)
 
 
 def _fetch_words(attempts: Sequence[Any]) -> str:
@@ -409,6 +418,21 @@ def _copy_in(item: AcquireItem, staging: Path, progress: Optional[Any]) -> _Obta
     return staged, sink.sha256, copied, (), locator
 
 
+def _product(item: AcquireItem, locator: Optional[str]) -> Optional[str]:
+    """**What the file was got as** (a receipt's ``product``; KG K01, BACKLOG 123,
+    2026-12-20; the K01-K03 design, D1.5, P2-13): a download's, the last part of
+    the address that delivered it as asked (`locator`, never a redirect hop), so
+    ``hp.obo``, ``mondo-base.obo`` or ``phenotype.hpoa``; an import-folder,
+    package or Check file's, its own name. The receipt's method says which of the
+    two it is. None for an address whose path ends in no name."""
+    if item.method == "download":
+        if not locator:
+            return None
+        # As asked: the address passed the URL rule (no space or control character).
+        return urllib.parse.urlsplit(locator).path.rsplit("/", 1)[-1] or None
+    return Path(item.path).name if item.path is not None else None
+
+
 def _form_of(role: str, path: Path) -> Optional[str]:
     """The form a local file's name suggests, for its staging name only; the
     check decides the form from the content."""
@@ -464,7 +488,10 @@ def _acquire_one(root: Path, staging: Path, item: AcquireItem, *, job_id: str, p
         receipt = Receipt(role=role, sha256=sha256, size_bytes=size, filename=verified.filename,
                           declared_version=verified.declared_version, verification="buildable",
                           method=item.method, locator=locator, resolved=hops,
-                          counts=dict(verified.counts), acquired_at=utc_stamp(), job_id=job_id)
+                          counts=dict(verified.counts), acquired_at=utc_stamp(), job_id=job_id,
+                          release=verified.release, release_basis=verified.release_basis,
+                          release_request=None, product=_product(item, locator),
+                          release_rule=RELEASE_RULE)
         if progress is not None:
             # The service may have died since the check began: nothing is
             # published by an orphaned job (`JobOrphaned`).

@@ -304,8 +304,10 @@ class TestTheSourcesSection:
         (lambda s: s["roles"]["hpo"].update(receipts=[{"method": "download"}]),
          "roles.hpo.receipts is not a list of receipts"),
         (lambda s: s["roles"]["hpo"].update(filename="bad\ud800name"), "not plain data"),
+        (lambda s: s.update(hpo_trio={"verdict": "probably"}), "its hpo_trio is not an object whose verdict"),
+        (lambda s: s.update(hpo_trio=None), "its hpo_trio is not an object whose verdict"),
     ], ids=["another-rule", "roles-not-an-object", "not-a-role", "digest", "a-path", "named-by",
-            "receipt-without-name", "not-text"])
+            "receipt-without-name", "not-text", "trio-verdict", "trio-null"])
     def test_a_section_this_version_cannot_read_is_said_and_the_record_stays_recorded(
             self, tmp_path, change, fragment):
         record = json.loads(encode_workspace_build(
@@ -333,3 +335,52 @@ class TestTheSourcesSection:
                             samples=SampleBudget(num_train=20, num_val=5, val_disease_fraction=0.2),
                             build_sources={"rule": "build-sources/1", "roles": {"hp": {}}})
         assert not (tmp_path / "ws").exists()
+
+
+class TestTheHpoTrio:
+    """**The HPO trio as the build parsed it** (KG K01 commit 3, BACKLOG 123, 2026-12-20; the K01-K03 design,
+    revision 3, D1.9): the section's ``hpo_trio`` records the release of the HPO ontology, of phenotype.hpoa
+    (its ``#hpo-version:``) and of the gene file, each with how it is known by ``release-of/1``, and the
+    verdict; a mixed trio is recorded, never refused."""
+
+    @staticmethod
+    def _read(declared, hpo_version):
+        from src.data_sources.hpo_annotations import AnnotationRead
+
+        return AnnotationRead("a" * 64, 1, declared, hpo_version)
+
+    @pytest.mark.parametrize("ontology,hpoa,verdict", [
+        ("hp/releases/2026-09-01", ("2026-09-02", ".../hp/releases/2026-09-01/hp.json"), "same"),
+        ("hp/releases/2026-09-01", ("2026-09-02", ".../hp/releases/2026-08-01/hp.json"), "differs"),
+        ("hp/releases/2026-09-01", ("2026-09-02", None), "not_known"),
+        (None, ("2026-09-02", ".../hp/releases/2026-09-01/hp.json"), "not_known"),
+        ("v2026-09-01", ("2026-09-02", ".../hp/releases/2026-09-01/hp.json"), "not_known"),
+    ], ids=["same", "differs", "hpoa-no-hpo-version", "ontology-declares-none", "ontology-unreadable"])
+    def test_the_verdict(self, ontology, hpoa, verdict):
+        from src.kg.workspace_build import hpo_trio
+
+        trio = hpo_trio(ontology, self._read(*hpoa))
+        assert trio["verdict"] == verdict and trio["release_rule"] == "release-of/1"
+        assert trio["genes_to_phenotype"] == {"release": None, "basis": "none"}
+
+    def test_each_value_with_its_basis(self):
+        from src.kg.workspace_build import hpo_trio
+
+        assert hpo_trio("hp/releases/2026-09-01", self._read("2026-09-02", None)) == {
+            "release_rule": "release-of/1",
+            "ontology": {"release": "2026-09-01", "basis": "declared"},
+            "phenotype_hpoa": {"release": None, "basis": "unreadable"},
+            "genes_to_phenotype": {"release": None, "basis": "none"},
+            "verdict": "not_known"}
+
+    def test_written_and_read_back_in_the_section(self, tmp_path):
+        from src.kg.workspace_build import hpo_trio
+
+        section = {**_SECTION, "hpo_trio": hpo_trio(
+            "hp/releases/2026-09-01", self._read("2026-09-02", ".../hp/releases/2026-09-01/hp.json"))}
+        (tmp_path / WORKSPACE_BUILD_FILENAME).write_bytes(encode_workspace_build(
+            built_at="2026-10-20T00:00:00Z", code_revision=_REVISION, split_manifest_sha256="c" * 64,
+            sources=section))
+        read = read_workspace_build(tmp_path, "c" * 64)
+        assert (read.state, read.sources, read.sources_problem) == ("recorded", section, None)
+

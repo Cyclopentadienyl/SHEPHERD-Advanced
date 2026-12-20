@@ -710,7 +710,11 @@ NAMED_BY: tuple[str, ...] = ("store", "path", "external_dir", "found")
 #: receipt holds them). Never a locator, a job id or a path.
 BUILD_RECEIPT_FACTS: tuple[str, ...] = ("name", "method", "acquired_at", "declared_version",
                                          "release", "release_basis", "release_request",
-                                         "product", "release_rule")
+                                         "product", "release_rule", "unreadable")
+#: **The HPO trio's verdicts** (the section's ``hpo_trio``; K01 commit 3, 2026-12-20; the
+#: K01-K03 design, D1.9): one release for the ontology and phenotype.hpoa (``same``),
+#: two known releases that disagree (``differs``), or one of the two not known.
+HPO_TRIO_VERDICTS: tuple[str, ...] = ("same", "differs", "not_known")
 
 
 def build_sources_problem(section: Any) -> str | None:
@@ -748,6 +752,10 @@ def build_sources_problem(section: Any) -> str | None:
         if receipts is not None and not (isinstance(receipts, list) and all(
                 isinstance(r, dict) and isinstance(r.get("name"), str) for r in receipts)):
             return f"its roles.{role}.receipts is not a list of receipts, each with its name"
+    trio = section.get("hpo_trio")
+    if "hpo_trio" in section and not (isinstance(trio, dict)
+                                      and trio.get("verdict") in HPO_TRIO_VERDICTS):
+        return f"its hpo_trio is not an object whose verdict is one of {', '.join(HPO_TRIO_VERDICTS)}"
     return None
 
 
@@ -922,6 +930,7 @@ __all__ = [
     "WORKSPACE_BUILD_SCHEMA_VERSION",
     "WorkspaceBuild",
     "BUILD_RECEIPT_FACTS",
+    "HPO_TRIO_VERDICTS",
     "BUILD_SOURCES_RULE",
     "NAMED_BY",
     "build_sources_problem",

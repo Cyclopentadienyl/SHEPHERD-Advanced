@@ -156,6 +156,10 @@ _RECEIPT_MAX_BYTES = 64 * 1024
 _RECEIPT_FIELDS = ("format", "role", "sha256", "size_bytes", "filename", "declared_version",
                    "verification", "method", "locator", "resolved", "counts", "acquired_at",
                    "job_id")
+#: **A receipt's release facts** (KG K01, BACKLOG 123, 2026-12-20; the K01-K03 design,
+#: D1.5): optional, never required (`_RECEIPT_FIELDS` is unchanged, so every older
+#: version reads such a receipt), written after the 13 and read only when present.
+_RELEASE_FIELDS = ("release", "release_basis", "release_request", "product", "release_rule")
 
 
 #: Why `publish` refused a checked file, as a code a page chooses the way
@@ -266,13 +270,35 @@ class Receipt:
     acquired_at: str
     job_id: str
     format: str = RECEIPT_FORMAT
+    #: **The release facts** (`_RELEASE_FIELDS`; KG K01, BACKLOG 123, 2026-12-20; the
+    #: K01-K03 design, D1.5): the release (``YYYY-MM-DD``) by `release_rule`
+    #: (``release-of/1``), how it is known (`kg_sources.RELEASE_BASES`), what a release
+    #: Get asked for, and what the file was got as (the delivering address's last part,
+    #: or an import-folder or Check file's name; the method says which). None: not
+    #: recorded (every receipt written before K01).
+    release: Optional[str] = None
+    release_basis: Optional[str] = None
+    release_request: Optional[str] = None
+    product: Optional[str] = None
+    release_rule: Optional[str] = None
+    #: The release facts a receipt holds that this version cannot read (`read_receipt`),
+    #: each None here: "not readable", never a reason the file is not usable.
+    unreadable: Tuple[str, ...] = ()
 
     def as_json(self) -> Dict[str, Any]:
-        """The receipt as its file holds it."""
+        """The receipt as its file holds it: the 13 fields, then the release facts
+        when it records any (a receipt written before K01 records none, and reads as
+        its file holds it), and the facts it could not read named in ``unreadable``,
+        which no receipt written here holds."""
         data = asdict(self)
         data["resolved"] = list(self.resolved)
         data["counts"] = dict(self.counts)
-        return {name: data[name] for name in _RECEIPT_FIELDS}
+        out = {name: data[name] for name in _RECEIPT_FIELDS}
+        if self.unreadable or any(data[name] is not None for name in _RELEASE_FIELDS):
+            out.update({name: data[name] for name in _RELEASE_FIELDS})
+        if self.unreadable:
+            out["unreadable"] = list(self.unreadable)
+        return out
 
     def file_name(self) -> str:
         """``receipt-<YYYYmmddTHHMMSSZ>-<job_id>.json``, from `acquired_at`."""
@@ -313,6 +339,46 @@ class StoredSource:
         """The version the newest receipt says the file declares (None: none
         declared, or no receipt)."""
         return self.receipts[-1].declared_version if self.receipts else None
+
+
+def _release_facts(data: Mapping[str, Any]) -> Dict[str, Any]:
+    """**A receipt's release facts as this version reads them** (`_RELEASE_FIELDS`;
+    KG K01, BACKLOG 123, 2026-12-20; the K01-K03 design, D1.5, R6): each read only
+    when present, a JSON string or null. One that is not (another type, empty text,
+    a release or request that is not ``YYYY-MM-DD``, a basis that is not one of
+    `kg_sources.RELEASE_BASES`, a basis that disagrees with its release), and the
+    release and its basis of another `release_rule` ("written by another version:
+    not read"), read None and are named in ``unreadable``. **Never a reason the
+    receipt is not read**: the file stays usable as before."""
+    from src.config.kg_sources import RELEASE_BASES, RELEASE_RULE, RELEASE_TEXT
+
+    facts: Dict[str, Any] = {}
+    unreadable: List[str] = []
+    for name in _RELEASE_FIELDS:
+        value = data.get(name)
+        if value is not None and not (isinstance(value, str) and value and len(value) <= 4096):
+            unreadable.append(name)
+            value = None
+        facts[name] = value
+
+    def refuse(*names: str) -> None:
+        for name in names:
+            if name not in unreadable:
+                unreadable.append(name)
+            facts[name] = None
+
+    for name in ("release", "release_request"):
+        if facts[name] is not None and not RELEASE_TEXT.fullmatch(facts[name]):
+            refuse(name)
+    if facts["release_basis"] is not None and facts["release_basis"] not in RELEASE_BASES:
+        refuse("release_basis")
+    if facts["release_rule"] is not None and facts["release_rule"] != RELEASE_RULE:
+        refuse("release", "release_basis")
+    basis, release = facts["release_basis"], facts["release"]
+    if basis is not None and (release is not None) != (basis in ("declared", "requested")):
+        refuse("release", "release_basis")
+    facts["unreadable"] = tuple(name for name in _RELEASE_FIELDS if name in unreadable)
+    return facts
 
 
 def read_receipt(path: Path) -> Receipt:
@@ -391,8 +457,8 @@ def read_receipt(path: Path) -> Receipt:
             isinstance(k, str) and isinstance(v, int) and not isinstance(v, bool)
             for k, v in counts.items()):
         raise ValueError("counts is not a mapping of counts")
-    return Receipt(role=role, sha256=sha256, size_bytes=size, filename=text("filename"),
-                   declared_version=text("declared_version", optional=True),
+    return Receipt(**_release_facts(data), role=role, sha256=sha256, size_bytes=size,
+                   filename=text("filename"), declared_version=text("declared_version", optional=True),
                    verification=verification, method=method,
                    locator=text("locator", optional=True), resolved=tuple(resolved),
                    counts=dict(counts), acquired_at=text("acquired_at"), job_id=text("job_id"))

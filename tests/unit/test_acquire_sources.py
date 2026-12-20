@@ -172,6 +172,104 @@ class TestVerifySourceByLevel:
 
 
 # ---------------------------------------------------------------------------
+def _declaring(path: Path, role: str, declaration) -> Path:
+    """A copy of `role`'s fixture file at `path` whose declaration is `declaration`: an ontology's
+    ``data-version`` (None: the line removed), or phenotype.hpoa's head lines (``#version:`` and
+    ``#hpo-version:``; a mapping of those keys to a value, None removing the line)."""
+    text = (FIXTURE / FILES[role]).read_text(encoding="utf-8")
+    lines = text.split("\n")
+    if role in ("hpo", "mondo"):
+        lines = [line for line in lines if not line.startswith("data-version:")]
+        if declaration is not None:
+            lines.insert(1, f"data-version: {declaration}")
+    else:
+        for key, value in declaration.items():
+            lines = [line for line in lines if not line.startswith(key)]
+            if value is not None:
+                lines.insert(1, f"{key} {value}")
+    path.write_text("\n".join(lines), encoding="utf-8")
+    return path
+
+
+class TestReleaseFactsInReceipts:
+    """**K01 commit 3** (BACKLOG 123, 2026-12-20; the K01-K03 design, revision 3, D1.5, §3.6): every receipt an
+    acquisition writes now ends with five optional facts, after the 13 an older slot reads: the release by
+    ``release-of/1``, how it is known, what a release Get asked for (none here: commit 4), what the file was got
+    as, and the rule. A declaration the rule cannot read keeps the file (a latest Get), with no release."""
+
+    def _kept(self, root, items):
+        results = acquire(root, items, job_id="sources-20261220-000000-c3c3c3", policy=POLICY)
+        assert all(r.kept for r in results), results
+        return {r.role: json.loads(next(r.stored.path.parent.glob("receipt-*.json")).read_text())
+                for r in results}
+
+    def test_the_four_fixture_files_record_their_releases_after_the_13_fields(self, root, tmp_path):
+        intake = tmp_path / "intake"
+        intake.mkdir()
+        items = []
+        for role, name in FILES.items():
+            (intake / name).write_bytes((FIXTURE / name).read_bytes())
+            items.append(AcquireItem(role, "server_file", path=intake / name, locator=name))
+        receipts = self._kept(root, items)
+
+        for role, receipt in receipts.items():
+            assert tuple(receipt)[:13] == source_store._RECEIPT_FIELDS, role
+            assert tuple(receipt)[13:] == ("release", "release_basis", "release_request", "product",
+                                           "release_rule"), role
+            assert all(receipt[k] is None or isinstance(receipt[k], str) for k in tuple(receipt)[13:])
+        assert {role: (r["release"], r["release_basis"], r["release_request"], r["product"],
+                       r["release_rule"]) for role, r in receipts.items()} == {
+            "mondo": ("2026-11-03", "declared", None, "mondo.obo", "release-of/1"),
+            "hpo": ("2026-09-01", "declared", None, "hp.obo", "release-of/1"),
+            # From its ``#hpo-version:``, the HPO release it was made with; ``#version:`` stays its
+            # declared version.
+            "phenotype_hpoa": ("2026-09-01", "declared", None, "phenotype.hpoa", "release-of/1"),
+            "genes_to_phenotype": (None, "none", None, "genes_to_phenotype.txt", "release-of/1")}
+        assert receipts["phenotype_hpoa"]["declared_version"] == "2026-09-02"
+
+    def test_an_import_folder_files_product_is_its_own_name(self, root, tmp_path):
+        """The product of a file the import folder holds is the name it has there (the method says which of
+        the two a product is); a package file's is its own name, never the package's."""
+        intake = tmp_path / "intake"
+        (intake / "pkg" / "sources").mkdir(parents=True)
+        (intake / "my-hp-2026-09.obo").write_bytes((FIXTURE / "hp.obo").read_bytes())
+        (intake / "pkg" / "sources" / "mondo.obo").write_bytes((FIXTURE / "mondo.obo").read_bytes())
+        receipts = self._kept(root, [
+            AcquireItem("hpo", "server_file", path=intake / "my-hp-2026-09.obo", locator="my-hp-2026-09.obo"),
+            AcquireItem("mondo", "server_file", path=intake / "pkg" / "sources" / "mondo.obo",
+                        locator="pkg/sources/mondo.obo")])
+        assert receipts["hpo"]["product"] == "my-hp-2026-09.obo"
+        assert receipts["mondo"]["product"] == "mondo.obo"
+
+    @pytest.mark.parametrize("role,declaration,basis", [
+        ("hpo", "v2026-09-01", "unreadable"),
+        ("hpo", "2026-09-01", "unreadable"),
+        ("mondo", "releases/2026-11", "unreadable"),
+        ("hpo", None, "none"),
+        ("phenotype_hpoa", {"#hpo-version:": None}, "unreadable"),
+        ("phenotype_hpoa", {"#hpo-version:": "v2026-09-01"}, "unreadable"),
+        ("phenotype_hpoa", {"#hpo-version:": None, "#version:": None}, "none"),
+    ], ids=["v-prefix", "bare-date", "no-day", "no-data-version", "version-without-hpo-version",
+            "hpo-version-without-segment", "declares-nothing"])
+    def test_a_latest_get_of_a_declaration_the_rule_cannot_read_keeps_the_file_with_no_release(
+            self, root, tmp_path, role, declaration, basis):
+        """P2-4: a declaration present but without a ``releases/YYYY-MM-DD`` segment is ``unreadable``, never
+        guessed; a file that declares nothing is ``none``. A latest Get keeps either (a release Get refuses the
+        first, commit 4)."""
+        path = _declaring(tmp_path / FILES[role], role, declaration)
+        receipts = self._kept(root, [AcquireItem(role, "server_file", path=path, locator=path.name)])
+        assert (receipts[role]["release"], receipts[role]["release_basis"]) == (None, basis)
+        assert receipts[role]["release_rule"] == "release-of/1"
+
+    def test_the_check_reads_the_release_from_the_bytes_it_checked(self, tmp_path):
+        verified = verify_source("phenotype_hpoa", _declaring(
+            tmp_path / "phenotype.hpoa", "phenotype_hpoa",
+            {"#hpo-version:": "http://purl.obolibrary.org/obo/hp/releases/2026-08-01/hp.json"}))
+        assert (verified.release, verified.release_basis) == ("2026-08-01", "declared")
+        assert verified.declared_version == "2026-09-02"
+
+
+# ---------------------------------------------------------------------------
 class TestABatch:
 
     def test_import_folder_files_are_copied_and_kept(self, root, tmp_path):

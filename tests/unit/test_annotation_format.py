@@ -319,3 +319,105 @@ class TestTheScan:
     def test_another_role_is_not_scanned(self, tmp_path):
         with pytest.raises(ValueError, match="not an annotation role"):
             HPOAnnotationParser().scan("hpo", FIXTURE / "hp.obo")
+
+
+class TestTheReleaseRule:
+    """**KG K01 commit 3** (BACKLOG 123, 2026-12-20; the K01-K03 design, revision 3, D1.5, D1.12, §3.6): `scan`
+    reads phenotype.hpoa's ``#hpo-version:`` through the one head reader, its ``#version:`` stays the declared
+    version, and ``release-of/1`` (`src.config.kg_sources`) reads a release from either, at acquisition
+    (`release_of`) or now for a receipt that records none (`release_now`), never guessing one."""
+
+    HPO_VERSION = "#hpo-version: http://purl.obolibrary.org/obo/hp/releases/2026-09-01/hp.json\n"
+
+    def test_scan_reads_the_hpo_version_and_keeps_the_declared_version(self, tmp_path):
+        body = HPOA.split("\n", 2)[2]
+        path = _write(tmp_path / "phenotype.hpoa", "#version: 2026-09-02\n" + self.HPO_VERSION + body)
+        parser = HPOAnnotationParser()
+        scan = parser.scan("phenotype_hpoa", path)
+        assert scan.declared_version == "2026-09-02"
+        assert scan.hpo_version == "http://purl.obolibrary.org/obo/hp/releases/2026-09-01/hp.json"
+        assert parser.last_reads["phenotype_hpoa"].hpo_version == scan.hpo_version
+        assert HPOAnnotationParser().scan("genes_to_phenotype",
+                                          FIXTURE / "genes_to_phenotype.txt").hpo_version is None
+
+    def test_a_line_below_the_comment_block_is_not_read(self, tmp_path):
+        body = HPOA.split("\n", 2)[2]
+        path = _write(tmp_path / "phenotype.hpoa", "#version: 2026-09-02\n" + body + self.HPO_VERSION)
+        assert HPOAnnotationParser().scan("phenotype_hpoa", path).hpo_version is None
+
+    @pytest.mark.parametrize("role,declared,hpo_version,expected", [
+        ("hpo", "hp/releases/2026-09-01", None, ("2026-09-01", "declared")),
+        ("mondo", "releases/2026-11-03", None, ("2026-11-03", "declared")),
+        ("mondo", "http://purl.obolibrary.org/obo/mondo/releases/2026-11-03/mondo.owl", None,
+         ("2026-11-03", "declared")),
+        ("hpo", "v2026-09-01", None, (None, "unreadable")),
+        ("hpo", "2026-09-01", None, (None, "unreadable")),
+        ("hpo", "hp/releases/2026-9-1", None, (None, "unreadable")),
+        ("hpo", "hp/prereleases/2026-09-01", None, (None, "unreadable")),
+        ("hpo", None, None, (None, "none")),
+        ("phenotype_hpoa", "2026-09-02", "http://purl.obolibrary.org/obo/hp/releases/2026-09-01/hp.json",
+         ("2026-09-01", "declared")),
+        ("phenotype_hpoa", "2026-09-02", None, (None, "unreadable")),
+        ("phenotype_hpoa", None, "v2026-09-01", (None, "unreadable")),
+        ("phenotype_hpoa", None, None, (None, "none")),
+        ("genes_to_phenotype", None, None, (None, "none")),
+    ])
+    def test_release_of(self, role, declared, hpo_version, expected):
+        from src.config.kg_sources import release_of
+
+        assert release_of(role, declared, hpo_version=hpo_version) == expected
+
+    @pytest.mark.parametrize("role,declared,head,expected", [
+        ("hpo", "hp/releases/2026-09-01", None, ("2026-09-01", "read_now")),
+        ("mondo", "releases/2026-11-03", None, ("2026-11-03", "read_now")),
+        ("hpo", "v2026-09-01", None, (None, "unreadable")),
+        ("genes_to_phenotype", None, None, (None, "none")),
+        ("phenotype_hpoa", "2026-09-02",
+         ["#version: 2026-09-02", HPO_VERSION.strip(), "database_id\tx"], ("2026-09-01", "read_now")),
+        ("phenotype_hpoa", None, ["#version: 2026-09-02", "database_id\tx"], (None, "unreadable")),
+        ("phenotype_hpoa", None, ["#description: x", "database_id\tx"], (None, "none")),
+    ], ids=["hpo", "mondo", "hpo-unreadable", "genes", "hpoa", "hpoa-version-only", "hpoa-nothing"])
+    def test_release_now_reads_the_rule_at_read_time(self, role, declared, head, expected):
+        """D1.12: an older receipt's release, read now, labelled ``read_now`` and never written. HPO and MONDO
+        from the receipt's declared version; phenotype.hpoa from its head lines (the stored file's first lines,
+        which the caller reads); the gene file declares nothing."""
+        from src.config.kg_sources import release_now
+
+        assert release_now(role, declared_version=declared, head_lines=head) == expected
+
+    def test_release_now_needs_phenotype_hpoas_head_lines(self):
+        from src.config.kg_sources import release_now
+
+        with pytest.raises(ValueError, match="head lines"):
+            release_now("phenotype_hpoa", declared_version="2026-09-02")
+        with pytest.raises(ValueError, match="not a source role"):
+            release_now("hpoa", declared_version="2026-09-02")
+
+    def test_the_fixture_store_s_releases_read_now(self):
+        """The releases an existing store gets (every receipt predates K01): the K00 history fixture's four
+        receipts' declared versions and its phenotype.hpoa's head."""
+        from src.config.kg_sources import release_now
+        from src.data_sources.hpo_annotations import _head_lines
+
+        hpoa = FIXTURE / "phenotype.hpoa"
+        assert release_now("phenotype_hpoa", head_lines=_head_lines(hpoa.read_bytes())) == \
+            ("2026-09-01", "read_now")
+        assert release_now("hpo", declared_version="hp/releases/2026-09-01") == ("2026-09-01", "read_now")
+
+    @pytest.mark.parametrize("declared,words", [
+        ("hp/releases/2026-09-01", "2026-09-01"),
+        ("releases/2026-11-03", "2026-11-03"),
+        ("2026-09-02", "2026-09-02"),
+        (None, ""),
+        ("v2026-09-01", "v2026-09-01"),
+        ("hp/v2026-09-01", "v2026-09-01"),
+        ("http://purl.obolibrary.org/obo/mondo/releases/2026-11-03/mondo.owl", "2026-11-03"),
+    ])
+    def test_the_guis_release_words_read_the_rule_first(self, declared, words):
+        """P3-5, one definition of a release: `renderers.release_words` reads ``release-of/1``'s segment
+        first, so today's Version cells read as before (the fixtures' three forms and none), and a
+        declaration with no segment keeps its last part as before; a release address now reads its release,
+        never its file name."""
+        from src.webui.components import renderers
+
+        assert renderers.release_words(declared) == words

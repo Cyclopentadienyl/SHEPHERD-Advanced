@@ -14,8 +14,9 @@ naming each stored file by its digest (``--source``), as an operator or the serv
 - **K01's column** is `xfail(strict=True, raises=AssertionError)` until the commit that makes it pass, which removes
   that mark: the build record's ``sources`` section and the package carrying it (commit 2, which removed their
   marks and the two cells of today's column they replace, 2026-12-20), each receipt's release and the HPO trio
-  (commit 3), the warning mark for another phenotype.hpoa file of one release (part 2, the Sources page), and a
-  refused receipt said by its class, with no system text (N3's words, at integration).
+  (commit 3, which removed their marks, and made today's 13 fields the receipt's first 13, 2026-12-20), the
+  warning mark for another phenotype.hpoa file of one release (part 2, the Sources page), and a refused receipt
+  said by its class, with no system text (N3's words, at integration).
 
 E6's ranking, E7a and E8 need a training run or an older version's code: `tests/fixtures/cross_layer/run_case.py`
 runs them as a script on the step's local combined copy (the fixture's README).
@@ -203,10 +204,12 @@ class TestE1SourcesToday:
 
     def test_each_receipt_holds_the_13_fields_and_the_files_declared_version(self, case):
         """Today: a receipt is its 13 fields; phenotype.hpoa's declared version is its ``#version:`` line, which
-        nothing ties to the HPO release its ``#hpo-version:`` names (K01 commit 3 adds the release)."""
+        nothing ties to the HPO release its ``#hpo-version:`` names. K01 commit 3 adds the release after the 13
+        (2026-12-20: the 13 alone became the 13 first; K01's column checks the five after them)."""
         today = column("E1")
         receipts = _receipts(case)
-        assert {role: list(r) for role, r in receipts.items()} == dict.fromkeys(ROLES, today["receipt_fields"])
+        assert {role: list(r)[:13] for role, r in receipts.items()} == \
+            dict.fromkeys(ROLES, today["receipt_fields"])
         assert {role: r["declared_version"] for role, r in receipts.items()} == today["declared_version"]
         variants = {v: _receipts(case, v)["phenotype_hpoa"]["declared_version"] for v in run_case.VARIANTS}
         assert variants == dict.fromkeys(run_case.VARIANTS, "2026-12-20")
@@ -468,9 +471,9 @@ class TestK01Column:
         assert copied.read_bytes() == (case.workspace["base"] / "workspace_build.json").read_bytes()
         assert ("sources" in json.loads(copied.read_text(encoding="utf-8"))) is k01["build_record_has_sources"]
 
-    @pytest.mark.xfail(strict=True, raises=AssertionError,
-                       reason="K01 commit 3: release facts in new receipts (D1.5)")
     def test_e1_each_receipt_records_its_release(self, case):
+        """K01 commit 3: the 13 fields first, then the five release facts (D1.5), phenotype.hpoa's from its
+        ``#hpo-version:``."""
         k01 = column("E1", "k01")
         receipts = _receipts(case)
         for role in ROLES:
@@ -478,9 +481,8 @@ class TestK01Column:
             assert {key: receipts[role].get(key, "absent") for key in k01["receipt_fields_added"]} == \
                 k01["receipts"][role], role
 
-    @pytest.mark.xfail(strict=True, raises=AssertionError,
-                       reason="K01 commit 3: the HPO trio recorded at the build (D1.9)")
     def test_e1_the_build_record_records_the_hpo_trio(self, case):
+        """K01 commit 3: the build record's section records the HPO trio the build parsed (D1.9)."""
         trio = column("E1", "k01")["hpo_trio"]
         found = (_build_record(case.workspace["base"]).get("sources") or {}).get("hpo_trio")
         assert isinstance(found, dict)
