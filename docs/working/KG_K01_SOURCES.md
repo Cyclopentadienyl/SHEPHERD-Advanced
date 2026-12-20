@@ -177,3 +177,34 @@ otherwise rerun.
   N3); a failed build job's "Last output" names stored files by absolute server path; `_workspace_item`'s three
   hand-built `build` dicts lack `sources`/`sources_problem`; the case's §5 cell for a refused data file cannot be
   met by a listing that reads no file.
+
+## Fix round 1 (2026-12-20)
+
+The adversarial probe of `f4e50efa` (`86bd048b`; regression tests that fail at `f4e50efa`, 21, and pass):
+
+- **K01-P1-1, fixed.** The build record's `sources` reader (`artifacts.build_sources_problem`) read the section's
+  shape only: a section whose receipt facts said release `latest` or another `release_rule`, or whose `hpo_trio`
+  was of another rule, was read `recorded` with no problem and shown by the workspaces list, while `read_receipt`
+  read the same facts as not readable. It now reads each receipt's release facts through
+  `source_store.read_release_facts` (`read_receipt`'s reading), the receipt's other facts as `read_receipt` does,
+  and the trio's `release_rule`, its three parts and its verdict (`artifacts.hpo_trio_verdict`, which
+  `workspace_build.hpo_trio` writes through). Such a section is not read ("written by another version, not read"
+  or "is not readable here", naming the field); the record stays `recorded`; the writer refuses it first. A
+  section a build writes from receipts whose facts were read as not readable holds them as read and reads back as
+  written. The fixed reader reads the 18 build records of the probe's old-reader check (written by `f4e50efa` and
+  the three older versions) as written.
+- **K01-P1-2, fixed.** phenotype.hpoa's release was read from the parser's filtered view: a comment block behind a
+  UTF-8 byte-order mark read as none, and a `#version:` that is not a plain date or label as none, so a release
+  Get kept such a file as `requested` under the release asked. `release-of/1` now reads the declarations as written
+  (`kg_sources.version_line`, `AnnotationRead.version_as_written`; `_comment_block` drops the mark), at acquisition
+  (`verify_source`), at build (`hpo_trio`) and read now (`release_now`) alike: another release behind the mark is
+  refused ("it was made with HPO release 2026-08-01, not 2026-09-01"), the other is `unreadable` and refused.
+- **K01-P1-4, fixed (tests).** The build record's receipt entries' keys are written out by hand in
+  `test_workspace_build_record.py` and the case's E1, with no locator or redirect address in the section.
+- **K01-P1-3, recorded for N3 or BACKLOG 116, not fixed.** The build command's `--sources-dir` refusal carries the
+  system's text ("cannot be checked (PermissionError: <strerror>)", `server_settings._error_reason` through
+  `command_folder`), as `acquire_sources.py --sources-dir` did before K01; N3 keeps `_error_reason`. The service's
+  build job passes `--sources-dir`, so the line could reach a job's last output (not reproduced).
+- **Outside the task, recorded.** The parser's own `_declared_version` and `_header_role` still read a comment
+  block behind a byte-order mark as none (before K01), so such a file's receipt keeps `declared_version` null
+  while its release is read. A receipt's name, which the section keeps (D1.4), holds its job's id.
