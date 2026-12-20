@@ -16,8 +16,9 @@ the path before it does. As a script (run it with ``python -I`` from outside bot
 
 ``build`` writes a workspace with ``<tree>``'s build from one of the two fixtures below, with the sources fixture's
 budget; ``read`` prints, as JSON, what ``<tree>``'s readers see of a workspace, and exits 1 when any reader sees a
-relation set other than `TODAY_RELATIONS` or refuses the workspace; ``add-unknown-relation`` is the negative
-control (`add_unknown_relation`), on a copy of a workspace, which ``read`` must then report.
+relation set other than `TODAY_RELATIONS` or refuses the workspace, or the list gives another fingerprint than the
+workspace's own (`own_fingerprint`); ``add-unknown-relation`` is the negative control (`add_unknown_relation`), on a
+copy of a workspace, which ``read`` must then report.
 
 Module: tests/fixtures/relations_today.py
 """
@@ -195,6 +196,14 @@ def read_relations(workspace: Path) -> dict[str, Any]:
     return seen
 
 
+def own_fingerprint(workspace: Path) -> str:
+    """The workspace's dataset fingerprint as its own files give it: its `split_manifest.json`'s SHA-256, which the
+    workspace list reports at every version since `4f634d2`."""
+    import hashlib
+
+    return hashlib.sha256((Path(workspace) / "split_manifest.json").read_bytes()).hexdigest()
+
+
 def problems(seen: Mapping[str, Any], fingerprint: str | None = None) -> list[str]:
     """Where `seen` (`read_relations`) differs from today: a reader that sees another relation set than
     `TODAY_RELATIONS`, a measurement read that did not reach the checkpoint, a list that does not offer the
@@ -233,7 +242,7 @@ def main(argv: list[str] | None = None) -> int:
         print(json.dumps({"changed": str(args.workspace), "relations": tensor_relations(args.workspace)}))
         return 0
     seen = read_relations(args.workspace)
-    found = problems(seen)
+    found = problems(seen, fingerprint=own_fingerprint(args.workspace))
     from src.kg import graph_view  # which tree's code ran, as evidence
 
     print(json.dumps({"code": str(args.code), "loaded_from": graph_view.__file__, "seen": seen,

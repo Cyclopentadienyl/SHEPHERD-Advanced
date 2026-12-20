@@ -614,3 +614,33 @@ def test_a_relation_no_edge_type_names_bound_by_digest_is_trained_and_measured_o
     assert seen["kg_json"] == sorted({key.split("|")[1] for key in TODAY_RELATIONS
                                       if not key.split("|")[1].startswith("rev_")})
     assert problems(seen) != []
+
+
+def test_the_scripted_read_reports_a_list_that_gives_another_fingerprint(default_workspaces, monkeypatch, capsys):
+    """**The first probe of the regressions, F6** (2026-12-20). The old-reader check's script `read` exits 1 when
+    the workspace list offers the workspace under another fingerprint than its own (`split_manifest.json`'s
+    SHA-256), as an older list that took it otherwise would; until then it called `problems` without the
+    fingerprint and exited 0. The list is patched here to give another one; with today's list the same read exits
+    0."""
+    import dataclasses
+    import sys
+
+    import src.api.services.server_lists as server_lists
+    from tests.fixtures import relations_today
+
+    monkeypatch.setattr(sys, "path", list(sys.path))  # the script puts `--code` first on the path
+    argv = ["read", "--code", str(REPO_ROOT), "--workspace", str(default_workspaces["cases"])]
+    assert relations_today.main(argv) == 0
+    assert json.loads(capsys.readouterr().out)["problems"] == []
+
+    listed = server_lists.list_workspaces
+
+    def list_workspaces(**kwargs):
+        listing = listed(**kwargs)
+        return dataclasses.replace(listing, items=tuple(
+            dataclasses.replace(item, dataset_fingerprint="0" * 64) for item in listing.items))
+
+    monkeypatch.setattr(server_lists, "list_workspaces", list_workspaces)
+    assert relations_today.main(argv) == 1
+    found = json.loads(capsys.readouterr().out)["problems"]
+    assert len(found) == 1 and found[0].startswith("workspace_list: ") and "0" * 64 in found[0]

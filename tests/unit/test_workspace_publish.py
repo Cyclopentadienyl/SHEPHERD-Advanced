@@ -536,8 +536,7 @@ def test_the_same_files_build_the_graph_recorded_at_f5f7f28(tmp_path, which):
 
 # ---------------------------------------------------------------------------
 # What KG K01-K03 must keep (a default build's graph and relations), and what
-# K01 and K02 may move only in a recorded change (its dataset record and
-# fingerprint)
+# moves only in a recorded change (its dataset record and fingerprint)
 # ---------------------------------------------------------------------------
 HISTORY = REPO / "tests" / "fixtures" / "history" / "4f634d2" / "workspace"
 #: The annotation cases' default build (tests/fixtures/annotation_cases, the sources fixture's budget), written at
@@ -586,7 +585,7 @@ def test_the_k00_store_still_builds_the_graph_4f634d2_wrote(default_builds):
     (mappings as data) and K03 (raw relations kept apart) put what they add beside the graph, never into its bytes
     or its tensors; every OMIM and Orphanet cross-reference of this MONDO names one term, so a mapping read as
     data gives these files the same graph. A change here is a change of every such workspace's graph. The
-    dataset record and fingerprint are not in this invariant: K01 and K02 are given changes to them (the next
+    dataset record and fingerprint are not in this invariant: they may move, in a recorded change (the next
     test)."""
     from tests.fixtures.relations_today import TODAY_RELATIONS, tensor_relations
 
@@ -599,11 +598,12 @@ def test_the_k00_store_still_builds_the_graph_4f634d2_wrote(default_builds):
 def test_the_k00_store_still_builds_the_dataset_record_and_fingerprint_4f634d2_wrote(default_builds):
     """**A pin that detects change, not an invariant** (2026-12-20). The same build gives the dataset record
     (`kg.provenance.json`) `4f634d2` wrote, byte for byte, and the dataset fingerprint it recorded
-    (`fc3af7adba2b…`, its features digest taken as recorded). K01 and K02 are given changes that move both:
-    phenotype.hpoa's declared version in its source entry (K00 §6.1 and §7 item 3; Codex R9's triage row 3) and
-    counters by reason, the gene file's among them (K00 §6.2 and §7 item 4; triage row 4). Each may move this pin
-    only in a recorded change: the commit that makes it updates the pin and says why (Codex R9: "重建位元組或指紋變動
-    必須明示"). Nothing else may move it."""
+    (`fc3af7adba2b…`, its features digest taken as recorded). K00 and Codex R9 route changes that move both to
+    K01–K03: phenotype.hpoa's declared version in its source entry (K01; K00 §6.1 and §7 item 3; triage row 3),
+    and counters by reason, the gene file's and the phenotype.hpoa parse's (a count of the duplicate rows it
+    drops) among them (K02 and K03; K00 §6.2 and §7 item 4; triage row 4). Whichever item makes such a change
+    moves this pin only in a recorded change: the commit that makes it updates the pin and says why (Codex R9:
+    "重建位元組或指紋變動必須明示")."""
     import json
 
     workspace = default_builds["k00"]
@@ -634,8 +634,8 @@ def test_the_annotation_cases_build_the_pinned_graph(default_builds):
 
 def test_the_annotation_cases_build_the_pinned_dataset_fingerprint(default_builds):
     """**A pin that detects change, not an invariant** (2026-12-20). The annotation cases' dataset fingerprint
-    binds their dataset record, which K01 and K02 are given changes to (as the K00 store's above), and their
-    `kg.json`, which K03's rule for a pair from two rows may move (above). Each may move it only in a recorded
+    binds their dataset record, which the changes routed to K01–K03 move (as the K00 store's above), and their
+    `kg.json`, which K03's rule for a pair from two rows may move (above). Each moves it only in a recorded
     change that updates this pin and says why."""
     workspace = default_builds["cases"]
     assert _fingerprint_as_drawn_on(workspace, CASES_FEATURES_X86_64) == CASES_FINGERPRINT
@@ -656,8 +656,8 @@ def test_no_relation_outside_todays_edge_types_is_in_the_tensors(default_builds,
         assert relation.removeprefix("rev_") in TODAY_EDGE_TYPES, key
 
 
-#: The tests above that K01-K03 keep green, and those that detect a change K01 and K02 may make in a recorded
-#: change, each called with the default builds.
+#: The tests above that K01-K03 keep green, and those that detect a change to the dataset record, which moves them
+#: only in a recorded change, each called with the default builds.
 KEPT_BY_K01_TO_K03 = (
     test_the_k00_store_still_builds_the_graph_4f634d2_wrote,
     test_the_annotation_cases_build_the_pinned_graph,
@@ -668,31 +668,42 @@ DETECT_A_RECORDED_CHANGE = (
     test_the_k00_store_still_builds_the_dataset_record_and_fingerprint_4f634d2_wrote,
     test_the_annotation_cases_build_the_pinned_dataset_fingerprint,
 )
+#: A declared version neither fixture's phenotype.hpoa declares (the K00 store's says ``#version: 2026-09-02``,
+#: the cases' ``2026-12-20``), so a source entry that carries it differs from the build's own whether the build
+#: records none (today) or the file's own ``#version:`` line (K01).
+VERSION_NO_FIXTURE_DECLARES = "2000-01-01"
 
 
-@pytest.mark.parametrize("change", ["phenotype.hpoa's declared version", "a count of the gene file's rows"])
-def test_a_record_change_k01_or_k02_is_given_keeps_the_invariants_and_is_detected(
-        tmp_path, monkeypatch, change):
-    """**The probe of `296595f2`, F1** (2026-12-20). A dataset record change K01 or K02 is given, made by the
-    default build itself (patched in here; the product is untouched): phenotype.hpoa's declared version in its
-    source entry (K00 §7 item 3, triage row 3), or a counter of the gene file's rows (K00 §7 item 4, triage row
-    4; the counter's name is made up, K02 names it). Both fixtures built with it keep every invariant K01-K03 keep,
-    and every pin that detects change catches it. At `296595f2` the invariants held the record's bytes and the
-    fingerprint, so a change K01 and K02 are given failed them."""
+@pytest.mark.parametrize("change", ["phenotype.hpoa's declared version", "a count of the gene file's rows",
+                                    "a count of the phenotype.hpoa rows its parse drops"])
+def test_a_change_to_the_dataset_record_keeps_the_invariants_and_is_detected(tmp_path, monkeypatch, change):
+    """**The probes of `296595f2` (F1) and `d0f01b91` (G1, G3)** (2026-12-20). A change to the dataset record that
+    K00 and Codex R9 route to K01-K03, made by the default build itself (patched in here; the product is
+    untouched): phenotype.hpoa's declared version in its source entry (K01; K00 §7 item 3, triage row 3), a
+    counter of the gene file's rows (K02) or of the phenotype.hpoa rows its parse drops, the duplicate rows among
+    them (K03; both K00 §7 item 4, triage row 4). The counters' names are made up: K02 and K03 name them. Both
+    fixtures built with it keep every invariant K01-K03 keep, and every pin that detects change catches it.
+
+    The version written is one neither fixture declares, so it is a change both before and after K01 records the
+    file's own ``#version:`` line and updates the pins in its recorded change. At `d0f01b91` it was written only
+    where the build gave none, so once K01 landed the case no longer changed the record and stopped raising (G3);
+    and the case of the parse's counter was missing, while the pins' words left K03 out (G1). At `296595f2` the
+    invariants held the record's bytes and the fingerprint, so such a change failed them (F1)."""
     import src.kg.provenance as provenance
     import src.kg.workspace_build as workspace_build
+    from src.data_sources.hpo_annotations import HPOAnnotationParser
     from tests.fixtures.relations_today import FIXTURES, build, fixture_files
 
     if change == "phenotype.hpoa's declared version":
         entry = provenance.source_entry
 
-        def source_entry(role, path, digest, declared_version=None):
-            if role == "phenotype_hpoa" and declared_version is None:
-                declared_version = "2026-12-20"  # K01 records the file's own `#version:` line
-            return entry(role=role, path=path, digest=digest, declared_version=declared_version)
+        def source_entry(role, path, digest, declared_version=None, **more):
+            if role == "phenotype_hpoa":  # whatever the build gives: none today, the file's own once K01 lands
+                declared_version = VERSION_NO_FIXTURE_DECLARES
+            return entry(role=role, path=path, digest=digest, declared_version=declared_version, **more)
 
         monkeypatch.setattr(provenance, "source_entry", source_entry)
-    else:
+    elif change == "a count of the gene file's rows":
         write = workspace_build.write_workspace
 
         def write_workspace(*args, source_counters, **kwargs):
@@ -700,6 +711,15 @@ def test_a_record_change_k01_or_k02_is_given_keeps_the_invariants_and_is_detecte
             return write(*args, source_counters=counters, **kwargs)
 
         monkeypatch.setattr(workspace_build, "write_workspace", write_workspace)
+    else:
+        parse = HPOAnnotationParser.parse_phenotype_hpoa
+
+        def parse_phenotype_hpoa(self, path):
+            annotations = parse(self, path)
+            self.last_hpoa_counts = {**self.last_hpoa_counts, "rows_skipped_duplicate_pair": 1}
+            return annotations
+
+        monkeypatch.setattr(HPOAnnotationParser, "parse_phenotype_hpoa", parse_phenotype_hpoa)
     changed = {which: build(fixture_files(which), tmp_path / which) for which in FIXTURES}
     for kept in KEPT_BY_K01_TO_K03:
         kept(changed)

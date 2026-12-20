@@ -401,7 +401,8 @@ def cases_world(tmp_path_factory):
     """The annotation cases (tests/fixtures/annotation_cases) parsed once with the sources fixture's MONDO, and
     built by the default build, graph only, as they are and with each swap: the parse, the phenotype.hpoa parse's
     counters (taken before the gene file is read), `kg.json`'s bytes and data, and the dataset record's counters,
-    by variant."""
+    by variant. As written, also the phenotype.hpoa parse's counters of a copy without the duplicate's later row
+    (`DUPLICATE_ROWS`' second), which the duplicate pin compares with."""
     pytest.importorskip("pronto")
     pytest.importorskip("torch")
     from src.ontology.loader import OntologyLoader
@@ -428,6 +429,15 @@ def cases_world(tmp_path_factory):
             "gene_pheno": gene_pheno, "gene_disease": gene_disease, "kg_bytes": kg_bytes,
             "graph": json.loads(kg_bytes),
             "record_counters": json.loads((target / "kg.provenance.json").read_text())["counters"]}
+    lines = (CASES / "phenotype.hpoa").read_text(encoding="utf-8").splitlines(keepends=True)
+    kept = [line for line in lines if not line.startswith(DUPLICATE_ROWS[1])]
+    assert len(kept) == len(lines) - 1, "the duplicate's later row is one row"
+    without = base / "without-the-later-row" / "phenotype.hpoa"
+    without.parent.mkdir()
+    without.write_text("".join(kept), encoding="utf-8", newline="")
+    parser = HPOAnnotationParser(mondo)
+    parser.parse_phenotype_hpoa(without)
+    world["as written"]["counts_without_the_later_row"] = dict(parser.last_hpoa_counts)
     return world
 
 
@@ -526,16 +536,17 @@ class TestTheEvidenceKindsTodaysGraphCannotTellApart:
         """**A defect, pinned.** Two rows for one pair after mapping (CDKL5, HP:0002311: OMIM:300672 with 0/5,
         then ORPHA:1934 with Very frequent) give one annotation, the first row's (0.0), and one edge of weight
         0.0; the second row is dropped by the parse's first-seen dedup and counted nowhere (17 annotations from
-        18 positive rows; the parse counts only today's three, and the dataset record carries them as they are).
-        A counter of another file in the record leaves this pin (the test after the gene pin). With the two rows
-        swapped the edge is 0.9 and `kg.json` differs: today's graph depends on the source rows' order (Codex R9:
-        67 pairs of weight 0 with other non-NOT records). Desired: the pair's edge the same in either order of its
-        two rows, the strict xfail below (K03)."""
+        18 positive rows; the parse without that row counts exactly the same, and the dataset record carries the
+        parse's counters). So a count of that row fails this pin, and a counter of other rows (a K02 count by
+        reason) or of another file leaves it (the test after the gene pin). With the two rows swapped the edge is
+        0.9 and `kg.json` differs: today's graph depends on the source rows' order (Codex R9: 67 pairs of weight 0
+        with other non-NOT records). Desired: the pair's edge the same in either order of its two rows, the strict
+        xfail below (K03)."""
         world, swapped = cases_world["as written"], cases_world["duplicate swapped"]
         assert _pairs(world["annotations"], "HP:0002311", CDKL5) == [0.0]
         assert _weights(world["graph"], "HP:0002311", CDKL5) == [0.0]
-        assert world["counts"] == {"rows_parsed": 17, "rows_skipped_negated": 3,
-                                   "rows_skipped_unresolved_disease_id": 0}
+        assert len(world["annotations"]) == 17
+        assert world["counts"] == world["counts_without_the_later_row"]
         assert world["record_counters"].items() >= world["counts"].items()
         assert _pairs(swapped["annotations"], "HP:0002311", CDKL5) == [0.9]
         assert _weights(swapped["graph"], "HP:0002311", CDKL5) == [0.9]
@@ -574,20 +585,34 @@ class TestTheEvidenceKindsTodaysGraphCannotTellApart:
         assert world["record_counters"] == world["counts"]
 
     @pytest.mark.parametrize("pin, count, holds", [
-        ("gene", "phenotype.hpoa", True), ("gene", "gene file", False),
-        ("duplicate", "gene file", True), ("duplicate", "phenotype.hpoa", False),
-    ], ids=["gene pin, a phenotype.hpoa count", "gene pin, a gene-file count",
-            "duplicate pin, a gene-file count", "duplicate pin, a phenotype.hpoa count"])
+        ("gene", "the duplicate row", True), ("gene", "other phenotype.hpoa rows", True),
+        ("gene", "gene file", False),
+        ("duplicate", "the duplicate row", False), ("duplicate", "other phenotype.hpoa rows", True),
+        ("duplicate", "gene file", True),
+    ], ids=["gene pin, a phenotype.hpoa count", "gene pin, another phenotype.hpoa count",
+            "gene pin, a gene-file count",
+            "duplicate pin, a phenotype.hpoa count", "duplicate pin, another phenotype.hpoa count",
+            "duplicate pin, a gene-file count"])
     def test_each_counter_pin_fails_for_a_count_of_its_own_rows_only(self, cases_world, pin, count, holds):
-        """**The probe of `296595f2`, F3** (2026-12-20). The gene pin fails when the dataset record gains a count of
-        the gene file's rows (K02), and not when the phenotype.hpoa parse gains one, such as a count of the
-        duplicate rows it drops (K03); the duplicate pin the other way round. The counters' names here are made
-        up: K02 and K03 name them. At `296595f2` both pins compared the whole counter set, so either count failed
-        both."""
+        """**The probes of `296595f2` (F3) and `d0f01b91` (G2)** (2026-12-20). The gene pin fails when the dataset
+        record gains a count of the gene file's rows (K02), and not when the phenotype.hpoa parse gains one, of
+        the duplicate rows it drops (K03) or of other rows (a K02 count by reason, 0 here: the cases have no
+        ambiguous ID). The duplicate pin fails only for a count of the duplicate row: a counter of other
+        phenotype.hpoa rows, which the parse without that row has too, and a count of the gene file's rows leave it.
+        The counters' names here are made up: K02 and K03 name them. At `296595f2` both pins compared the whole
+        counter set, so any count failed both; at `d0f01b91` the duplicate pin still compared the parse's whole
+        counter set, so a K02 count of other rows failed it while the duplicate row stayed uncounted."""
         world = cases_world["as written"]
-        if count == "phenotype.hpoa":
+        if count == "the duplicate row":
             world = {**world, "counts": {**world["counts"], "rows_skipped_duplicate_pair": 1},
+                     "counts_without_the_later_row": {**world["counts_without_the_later_row"],
+                                                      "rows_skipped_duplicate_pair": 0},
                      "record_counters": {**world["record_counters"], "rows_skipped_duplicate_pair": 1}}
+        elif count == "other phenotype.hpoa rows":
+            other = {"rows_skipped_ambiguous_disease_id": 0}
+            world = {**world, "counts": {**world["counts"], **other},
+                     "counts_without_the_later_row": {**world["counts_without_the_later_row"], **other},
+                     "record_counters": {**world["record_counters"], **other}}
         else:
             world = {**world, "record_counters": {
                 **world["record_counters"], "genes_to_phenotype_rows_skipped_no_mapped_disease": 1}}

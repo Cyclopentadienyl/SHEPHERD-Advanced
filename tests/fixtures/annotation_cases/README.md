@@ -45,8 +45,8 @@ draws it), at all four versions.
 **Who reads it.** `tests/unit/test_data_pipeline.py` (`TestTheEvidenceKindsTodaysGraphCannotTellApart`: one pin per
 case at the parser and the build, and the strict xfail for one pair's row order, K03);
 `tests/unit/test_workspace_publish.py` (the pinned graph and relations: invariants K01–K03 keep, but for K03's rule
-for one pair's rows; the pinned dataset fingerprint: a pin that detects change, which K01 and K02 may move only in a
-recorded change, 2026-12-20); `tests/unit/test_training_reads.py` (what every reader sees of its relations). The
+for one pair's rows; the pinned dataset fingerprint: a pin that detects change, moved only in a recorded change,
+2026-12-20); `tests/unit/test_training_reads.py` (what every reader sees of its relations). The
 helpers are `tests/fixtures/relations_today.py`. A new case changes the pinned digests: add it with them, in one
 recorded change.
 
@@ -56,8 +56,10 @@ A test cannot import an older version's code beside this one, so this check is a
 one version's code and reads it with another's: training's input read (`scripts/train_model.py`
 `read_training_inputs`), measurement's (`scripts/measure_scorer.py` `read_measurement_inputs`, up to its checkpoint
 read: nothing is trained), `build_graph_view`, the workspace list and `kg.json`'s parse. It exits 1 when any of them
-sees other relations than today's ten, or refuses the workspace. Its head side is
-`test_training_reads.py::test_every_reader_of_a_default_build_sees_exactly_todays_relations`.
+sees other relations than today's ten, or refuses the workspace, or when the list gives another fingerprint than the
+workspace's own (its `split_manifest.json`'s SHA-256; 2026-12-20, the first probe's F6). Its head side is
+`test_training_reads.py::test_every_reader_of_a_default_build_sees_exactly_todays_relations`. It does not cover a
+package import or Load (Codex R9's triage row 5, the first probe's F5): K03's old-reader and rollback check adds them.
 
 From an empty scratch folder `<S>`, outside the repository, with the project's interpreter, `HOME` and
 `SHEPHERD_SETTINGS_FILE` in `<S>`, and `<R>` this checkout:
