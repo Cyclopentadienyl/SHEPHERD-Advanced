@@ -2654,6 +2654,11 @@ PATHS_SHOWN = 3
 #: (explanations off): what they leave out (BACKLOG 118, fix round 1).
 PATHS_UNEXPLAINED = ("Listed without relations, kinds or a total: explanations were off for "
                      "this run (Options).")
+#: The same, under paths with a match recorded at no observed frequency
+#: (`_unnamed_lines` before it): a path's kind would carry what it recorded
+#: (N1, fix round 2).
+PATHS_UNNAMED = ("Listed without relations, kinds or a total, so which phenotype is not named: "
+                 "explanations were off for this run (Options).")
 #: A candidate with no path, explanations off: what was checked is not said.
 NO_PATH_UNEXPLAINED = ("No path is listed for this candidate. Explanations were off for this "
                        "run (Options), so what was checked is not described.")
@@ -2702,7 +2707,9 @@ def paths_html(candidate: Mapping[str, Any],
     among paths of one length is the server's. With explanations off there
     is no package: the paths the response carries are drawn the same way,
     with what they leave out (`PATHS_UNEXPLAINED`), so the view never says
-    no path was asked for beside a response that has one."""
+    no path was asked for beside a response that has one, and with how many
+    matches record no observed frequency and its limit, as Evidence and
+    Matching phenotypes say it (`_unnamed_lines`; N1, fix round 2)."""
     names = _names(result)
     listed = _listed_paths(candidate)
     if listed:
@@ -2734,9 +2741,15 @@ def paths_html(candidate: Mapping[str, Any],
         count = _ev.paths_count(found, bool(pkg.get("paths_found_complete")))
         html_ += (f'<p class="shep-note">Found: {_e(count)} path{"s" if found != 1 else ""}; '
                   f'{len(listed)} listed here.</p>')
+    # With no package, a listed direct match recorded at 0 or 0.005 is never
+    # drawn as a plain path (K00 items 2 and 12): how many, not which.
+    unnamed = _unnamed_recorded(candidate)
+    notes = _unnamed_lines(unnamed)
     if unexplained:
-        html_ += f'<p class="shep-note">{_e(PATHS_UNEXPLAINED)}</p>'
-    return html_
+        notes.append(PATHS_UNNAMED if unnamed else PATHS_UNEXPLAINED)
+    elif unnamed:
+        notes.append(RECORDED_UNNAMED)
+    return html_ + "".join(f'<p class="shep-note">{_e(note)}</p>' for note in notes)
 
 
 def task_details_html(candidate: Mapping[str, Any], kind: str,

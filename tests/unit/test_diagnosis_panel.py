@@ -6014,6 +6014,48 @@ def test_explanations_off_never_list_a_match_recorded_at_no_observed_frequency_a
         for c in result["candidates"])
 
 
+#: Explanations off, under paths with a match recorded at 0 or 0.005.
+_PATHS_UNNAMED = ("Listed without relations, kinds or a total, so which phenotype is not named: "
+                  "explanations were off for this run (Options).")
+
+
+def test_explanations_off_paths_never_list_a_match_recorded_at_no_observed_frequency_as_plain():
+    """N1 (fix round 2): with explanations off, Paths listed D1's 0/7 pair,
+    D2's Excluded one and the recorded half of D4 (0.9 and 0/7) and D5 (both
+    kinds) as plain paths, under only "Listed without relations, kinds or a
+    total", while the same row's table, Evidence and Matching phenotypes said
+    what was recorded. Paths now says it too: how many of each kind, with its
+    limit, and that which phenotype is not named. Every path stays listed and
+    counted; D3 at 0.9 reads as before."""
+    result = _recorded_result(_RECORDED, targets=("D1", "D2", "D3"), explanations=False)
+    zero, excluded, positive = result["candidates"]
+    assert _visible(dp.paths_html(zero, result)) == (
+        f"HP:0000001 → MONDO:0000001 1 not observed: {_ZERO_SAID}. {_PATHS_UNNAMED}")
+    assert _visible(dp.paths_html(excluded, result)) == (
+        f"HP:0000001 → MONDO:0000002 1 Excluded or 0.5%: {_EXCLUDED_SAID}. {_PATHS_UNNAMED}")
+    # A match recorded as support reads as before.
+    assert _visible(dp.paths_html(positive, result)) == (
+        f"HP:0000001 → MONDO:0000003 {dp.PATHS_UNEXPLAINED}")
+    # D4 mixes 0.9 and 0/7; D5 holds both kinds (each alone, so no longer
+    # path runs through the other).
+    pod = "phenotype_of_disease"
+    mixed = _recorded_result([("P1", pod, "D4", 0.9), ("P2", pod, "D4", 0.0)],
+                             used=("P1", "P2"), targets=("D4",), explanations=False)
+    both = _recorded_result([("P1", pod, "D5", 0.005), ("P2", pod, "D5", 0.0)],
+                            used=("P1", "P2"), targets=("D5",), explanations=False)
+    assert _visible(dp.paths_html(mixed["candidates"][0], mixed)) == (
+        "HP:0000001 → MONDO:0000004 HP:0000002 → MONDO:0000004 "
+        f"1 not observed: {_ZERO_SAID}. {_PATHS_UNNAMED}")
+    assert _visible(dp.paths_html(both["candidates"][0], both)) == (
+        "HP:0000001 → MONDO:0000005 HP:0000002 → MONDO:0000005 "
+        f"1 not observed: {_ZERO_SAID}. 1 Excluded or 0.5%: {_EXCLUDED_SAID}. {_PATHS_UNNAMED}")
+    rows = [zero, excluded, positive, mixed["candidates"][0], both["candidates"][0]]
+    assert [dp.segment_choices(c)[-1] for c in rows] == [
+        ("Paths 1", "paths")] * 3 + [("Paths 2", "paths")] * 2
+    assert ";" not in "".join(_visible(dp.paths_html(c, r)) for c, r in zip(
+        rows, [result] * 3 + [mixed, both]))
+
+
 # R08 (Codex's R8 review, CHECKS 2): a row whose direct annotations could not
 # be read, and the states it must be told apart from, in every view.
 def _r08_result(monkeypatch):
