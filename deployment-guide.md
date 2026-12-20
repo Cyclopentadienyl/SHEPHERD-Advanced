@@ -3967,7 +3967,12 @@ digest 在 source files folder 中找回（資料夾已不保存的檔案顯示�
   cannot be read now.」；workspace 的 Sources (4) 中它的檔案顯示「✕ Cannot be read」，表格之後是同樣的說明。之前
   顯示「○ No HPO file is ready. Get one in Sources.」與「○ Not kept here」（由套件帶來的 workspace 還有「Import its
   workspace package with the source files to keep them here.」），但檔案其實保存著，建置也讀得到；原因消除後，
-  下一次畫面會再次提供它。
+  下一次畫面會再次提供它。*2026-12-20（BACKLOG 122，N3 修正第 3 輪）：* 某個角色保存的檔案只有那些本身的讀取被
+  拒絕的檔案時（收據的讀取、檔案所在資料夾的列出或檢查、檔案的檢查），也以同樣方式、用保存處對那個檔案的說法
+  說明（"✕ The receipt … cannot be read (the system could not read it). Ask the administrator to check the
+  service log for the cause, then try again."），已選擇該檔案時也一樣；workspace 的 Sources (4) 中那個檔案顯示
+  「✕ Cannot be read」，表格之後是它的說明。之前顯示「○ No HPO file is ready. Get one in Sources.」、「Get a HPO
+  file in Sources first.」與「○ Unknown」。檔案所在資料夾的檢查被拒絕時，不再從表單的檢查中拋出錯誤。
 - **Build workspace** 以所選檔案的確切 digest 啟動 runner 的建置資料工作（§4.5：再次檢查、暫存、整體檢查、以沒有
   任何東西佔用的名稱發布）。細節的位置接著顯示它的階段（Check the form、Load MONDO、Load HPO、Read the
   annotations、Build the graph、Write the files、Check the workspace、Publish）、「It runs on the server: leaving
@@ -4040,7 +4045,13 @@ hidden)」；擁有者 2026-12-06 的 D2）。每次匯出與匯入都是一個�
 the server's desktop before unplugging it.」，然後「On the other server: Datasets › Import package…」）。
 
 - **Datasets › Workspaces › Export…**（所選 workspace 的細節）：workspace 本身；勾選 **Include the source
-  files** 時連同它的來源檔案。不會放入任何評估資料或病患資料。
+  files** 時連同它的來源檔案。不會放入任何評估資料或病患資料。*2026-12-20（BACKLOG 122，N3 修正第 3 輪）：*
+  保存著的來源檔案本身的讀取被系統拒絕時（它的收據讀取、它所在資料夾的列出或檢查、檔案的檢查），勾選框變暗，
+  並以 Datasets › Sources 的說法說明這個拒絕（"✕ HPO: the receipt … cannot be read (the system could not read
+  it). Ask the administrator to check the service log for the cause, then try again."，資料夾寫成
+  "<sources>"），Models 的匯出也一樣；勾選來源檔案的匯出以同樣的說明被拒絕。之前顯示「○ Not all 4 are kept
+  here: HPO.」，把人引向同樣會被拒絕的 Get。那個檔案所在資料夾的檢查被拒絕時，Export… 不再無法開啟（之前系統的
+  錯誤直接從匯出的規劃中拋出）：不帶來源檔案的匯出照常進行。
 - **Models › Export with its workspace…**（所選模型）：模型的 run 一律連同它的 workspace，以及兩個勾選框：
   - **Include the runs it was trained from**，預設勾選。取消勾選時，那些 run 留在這裡，只以 lineage 的形式隨行：
     「Left out: the other server cannot fine-tune, continue or branch from them.」；模型的 best weights 在其中
@@ -4073,7 +4084,9 @@ the server's desktop before unplugging it.」，然後「On the other server: Da
   checkpoint、每個來源檔案對照 workspace 的 dataset record、每個測試結果以 registry 自己的讀取器）。**只要有一個
   檔案不符，整個匯入就失敗**，指出是哪個檔案與哪項檢查（「… was damaged on the way.」），且什麼都不加入；只有這台
   伺服器無法保留、但完好無損的來源檔案會 ▲ 被略過。同名但不是同一個 run 的 run 會讓匯入停止；不會改名或取代任何
-  東西。
+  東西。*2026-12-20（BACKLOG 122，N3 修正第 3 輪）：* 套件中的某個來源檔案這台伺服器保存著、但它的讀取被系統
+  拒絕時，**Source files** 不再把它算成「to add」（匯入無法在那份副本旁加入它）：數量之後以保存處的說法說明，
+  例如 "✕ HPO: <sources>/hpo/… cannot be listed (…). Ask the administrator …"。
 - **匯入之後**，Models › By family 會畫出模型完整的 lineage：在這台伺服器上的 run 亮起且可選；套件沒有帶來的 run
   顯示為灰色「Not on this server」，任何清單、選單或工作都不會提供它們。匯入加入的每個測試結果，在 Models ›
   Results 與 Compare、Test 頁面以及每筆紀錄的區塊中顯示 **「Measured on another server · package <name>」**，並在
@@ -4293,7 +4306,12 @@ Nothing was started."；之前顯示 "([Errno 24] Too many open files: '<路徑>
 (…). …"；之前啟動直接失敗，頁面只顯示非預期錯誤）、列出報告存放處（"The report store … cannot be listed (…),
 so …"）與建立結果資料夾，以及資料工作的紀錄（"A package export could not be recorded (…), so a restart could
 not recover it. …"）或它的進度資料夾。連結無法解析的工作區、cohort.json 無法讀取的 cohort 版本，在每個清單與
-啟動的拒絕訊息中也以同樣方式說明。文字為 "(the server has too many open files)"、"(permission to <read、
+啟動的拒絕訊息中也以同樣方式說明。*2026-12-20（BACKLOG 122，N3 修正第 3 輪）：* workspaces root 的列出（"the
+workspaces root … cannot be listed (the server has too many open files). Ask the administrator to check the
+open-file limit, then try again."；之前顯示 "(OSError: [Errno 24] Too many open files: …)"，在檔案描述元真的
+耗盡時的 Datasets 頁面上也是如此）與工作區 dataset record 的讀取（"… could not be read (…), so whether it is
+the record … binds cannot be established (unverifiable). Ask the administrator …"；之前在工作區清單與測試執行、
+評估的拒絕訊息中顯示 "(OSError: …)"）也一樣。文字為 "(the server has too many open files)"、"(permission to <read、
 write …> it is denied)" 或 "(the system could not <read、write …> it)"，接著是下一步：檢查開啟檔案數上限、
 檔案的權限或服務日誌，然後再試一次。服務日誌記錄位置與例外；原因消除後，下一次啟動就能進行，不必修改任何
 檔案，也不必重新啟動服務。內容無法讀取的檔案（不是 JSON 的 manifest）保留它自己的說明。

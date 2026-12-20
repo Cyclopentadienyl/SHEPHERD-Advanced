@@ -4165,7 +4165,14 @@ folder does not keep; a synthetic build has none).
   table. They had said "○ No HPO file is ready. Get one in Sources." and "○ Not kept here" (for a
   workspace a package brought, "Import its workspace package with the source files to keep them
   here."), though the file is kept and a build can read it; the next drawing, the cause gone,
-  offers it again.
+  offers it again. *2026-12-20 (BACKLOG 122, N3 fix round 3):* so is a role whose only kept files
+  have their own read refused (a receipt's read, the file's folder's listing or check, the file's
+  check), in the store's words for that file ("✕ The receipt … cannot be read (the system could
+  not read it). Ask the administrator to check the service log for the cause, then try again."),
+  with the file chosen too, and that file's row in a workspace's Sources (4) reads "✕ Cannot be
+  read" with its words after the table; they had said "○ No HPO file is ready. Get one in
+  Sources.", "Get a HPO file in Sources first." and "○ Unknown". A refused check of the file's
+  folder no longer raises out of the form's check.
 - **Build workspace** starts the runner's build data job with exactly the files chosen, by their
   digests (§4.5: checked again, staged, checked whole, published under a name nothing holds). The
   details' place then shows its stages (Check the form, Load MONDO, Load HPO, Read the
@@ -4265,7 +4272,15 @@ server's desktop before unplugging it.", then "On the other server: Datasets ›
 
 - **Datasets › Workspaces › Export…** (the selected workspace's details): the workspace, with its
   source files when **Include the source files** is ticked. No evaluation data or patient data goes
-  in.
+  in. *2026-12-20 (BACKLOG 122, N3 fix round 3):* a kept source file whose own read the system
+  refuses (its receipt's read, its folder's listing or check, the file's check) dims the box with
+  that refusal, as Datasets › Sources says it ("✕ HPO: the receipt … cannot be read (the system
+  could not read it). Ask the administrator to check the service log for the cause, then try
+  again.", the folder as "<sources>"), here and in Models' export, and an export with them is
+  refused in the same words; it had said "○ Not all 4 are kept here: HPO.", which sends you to a
+  Get that is refused too. A refused check of that file's folder no longer keeps Export… from
+  opening (the system's error had come out of the export's plan): an export without the source
+  files goes ahead.
 - **Models › Export with its workspace…** (the selected model): the model's run with its workspace,
   always, and two boxes:
   - **Include the runs it was trained from**, ticked by default. Unticked, those runs stay here and
@@ -4306,7 +4321,11 @@ server's desktop before unplugging it.", then "On the other server: Datasets ›
   test result by the registry's own readers). **One file that does not match fails the whole
   import**, names the file and the check ("… was damaged on the way."), and adds nothing; only an
   intact source file this server cannot keep is ▲ and left out. A run of the same name that is not
-  the same run stops the import; nothing is renamed or replaced.
+  the same run stops the import; nothing is renamed or replaced. *2026-12-20 (BACKLOG 122, N3 fix
+  round 3):* a package's source file this server keeps, whose read the system refuses, is not
+  counted "to add" in **Source files** (the import cannot add it beside that copy): after the
+  counts, "✕ HPO: <sources>/hpo/… cannot be listed (…). Ask the administrator …", in the store's
+  words.
 - **After an import**, Models › By family draws the whole lineage of the model: runs on this server
   lit and selectable, runs the package did not carry grey, "Not on this server", which no list,
   select or job offers. Every test result the import added reads **"Measured on another server ·
@@ -4594,7 +4613,13 @@ unexpected error), listing its report store ("The report store … cannot be lis
 and making its outcome's folder, and a data job's record ("A package export could not be
 recorded (…), so a restart could not recover it. …") or its progress folder. A workspace whose
 link cannot be resolved and a cohort version whose cohort.json cannot be read are said the same
-way in every list and in a start's refusal. The words are "(the server has too many open
+way in every list and in a start's refusal. *2026-12-20 (BACKLOG 122, N3 fix round 3):* so are the
+workspaces root's listing ("the workspaces root … cannot be listed (the server has too many open
+files). Ask the administrator to check the open-file limit, then try again."; it said "(OSError:
+[Errno 24] Too many open files: …)", on Datasets under real descriptor exhaustion too) and a
+workspace's dataset record read ("… could not be read (…), so whether it is the record … binds
+cannot be established (unverifiable). Ask the administrator …"; it said "(OSError: …)" in the
+workspace list and in a test run's and an evaluation's refusal). The words are "(the server has too many open
 files)", "(permission to <read, write, …> it is denied)" or "(the system could not <read, write,
 …> it)", then the step: check the open-file limit, the file's permissions or the service log,
 then try again. The service log has the place and the exception; once the cause is gone the next
