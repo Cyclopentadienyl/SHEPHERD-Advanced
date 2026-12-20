@@ -1107,6 +1107,15 @@ K8-4: such a file is refused at load (below, "No model, no answer").
   `recorded`, and the summary and the written explanation say what was recorded and what the
   graph cannot tell. Any other weight (Very rare 0.02, a missing or a true 100% frequency) reads
   as before. Ranks and scores are unchanged, explanations on and off.
+- *2026-12-20 (BACKLOG 118, R08):* a returned row whose direct annotations cannot be read from
+  the graph is that row's state, never the request's failure: `evidence_label` "Could not be
+  fully checked, direct not read" (`status` `incomplete`, `coverage.failed` `exact_unread`,
+  `complete_depth` 0, `exact_matches` null), nothing listed for it and its
+  `matching_phenotypes` empty and unknown, not "none matched"; the other rows and the ranking
+  are kept, and the cause goes to the service log once. A row whose two-step relations cannot be
+  read still reads "Could not be fully checked, direct x/y" (`two_step_unread`). With
+  explanations off no row can say so, so such a result is refused: HTTP 500,
+  `EVIDENCE_UNREAD: …`, in words that name no exception.
 - **Refusals.** A model term the service cannot compute (a phenotype the graph
   knows with no row in its node mapping) or a score that is not finite refuses
   the result: HTTP 500,
@@ -1348,7 +1357,10 @@ within the checked scope, a search cut short, a row not fully checked); empty wi
 off. A record of the earlier rule is exported as it was. *2026-12-20 (BACKLOG 118, K00 items 2
 and 12):* a direct annotation recorded at 0 (0/n, 0%) or at the 0.005 Excluded shares with 0.5%
 and 1/200 stays in `matching_phenotypes`; `evidence_label` names it ("Direct annotation 1/1 · 1
-not observed") and `evidence_summary` says what was recorded and what the graph cannot tell. `score` and
+not observed") and `evidence_summary` says what was recorded and what the graph cannot tell.
+*2026-12-20 (BACKLOG 118, R08):* a row whose direct annotations could not be read has
+`evidence_label` "Could not be fully checked, direct not read", an empty (unknown)
+`matching_phenotypes` and an `evidence_summary` saying it was not checked. `score` and
 `similarity` are candidate columns, not part of the identity block below. A gene result's SP
 bounds and a patients-like-me result's reference cohort version are the same on
 every row.
@@ -3863,6 +3875,12 @@ annotation · 1 Excluded or 0.5%"; Evidence adds a fact per kind (what was recor
 graph cannot tell); Matching phenotypes marks each such term and says the same under the list;
 Paths marks its direct path; the report says the same. Phenotypes k/N keeps counting it, and no
 edge is hidden; any other frequency reads as before.
+*2026-12-20 (BACKLOG 118, R08):* a row whose direct annotations could not be read reads
+"not checked" under Phenotypes and "▲ Could not be fully checked" under Evidence (a row whose
+two-step relations could not be read keeps its k/N); Evidence answers "Could not be fully
+checked, direct not read" with Checked "nothing"; Matching phenotypes and Paths say it was not
+checked, never "Not annotated" or no path; the report the same. With explanations off such a
+result is refused, and the page says the service refused it and that no row is shown.
 
 **The identity drawer** opens over the details panel, with two views. "Model in use" is the
 served model's facts, every section open (since T06: Warnings first when there are any, then

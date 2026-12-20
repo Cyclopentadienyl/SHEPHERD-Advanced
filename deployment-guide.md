@@ -1475,6 +1475,13 @@ Markdown 報告會寫明所保存回應的版本。
   `not_observed` 或 `excluded_or_rare`），其精確路徑帶相同的 `recorded`，摘要與書面說明寫明圖記錄
   了什麼、無法分辨什麼。其他權重（Very rare 0.02、缺值或真正的 100%）照舊。開關說明時名次與分數
   皆不變。
+- *2026-12-20（BACKLOG 118，R08）：* 回傳列的直接註記無法從圖讀取時，只影響該列，不再讓整個請求
+  失敗：`evidence_label` 為 "Could not be fully checked, direct not read"（`status` 為
+  `incomplete`、`coverage.failed` 為 `exact_unread`、`complete_depth` 為 0、`exact_matches` 為
+  null），該列不列出任何內容，`matching_phenotypes` 為空且代表未知，不是「沒有匹配」；其他列與排序
+  保留，原因只寫入服務日誌一次。兩步關聯無法讀取的列仍是 "Could not be fully checked, direct x/y"
+  （`two_step_unread`）。說明關閉時沒有欄位能說明此狀態，因此拒絕整個結果：HTTP 500，
+  `EVIDENCE_UNREAD: …`，文字不含例外內容。
 - **拒絕條件。** 服務無法計算的模型分數（圖中有、但節點對應中沒有對應列的表型）或不是有限值的
   分數，會拒絕整個結果：HTTP 500，
   `error` 以代碼開頭（`MODEL_TERM_UNAVAILABLE: …`、`NON_FINITE_SCORE: …`）。在已驗證的
@@ -1668,7 +1675,9 @@ id，以 `; ` 連接）與 `phenotypes_not_used`（每個未使用的項目與�
 無法完整查核）；說明關閉時留空。舊規則的紀錄照原樣匯出。*2026-12-20（BACKLOG 118，K00 第 2、12
 項）：* 圖記為 0（0/n、0%）或記為 Excluded 與 0.5%、1/200 共用的 0.005 的直接註記，仍留在
 `matching_phenotypes`；`evidence_label` 會註明（"Direct annotation 1/1 · 1 not observed"），
-`evidence_summary` 寫明圖記錄了什麼、無法分辨什麼。`score` 與 `similarity` 是候選欄位，
+`evidence_summary` 寫明圖記錄了什麼、無法分辨什麼。*2026-12-20（BACKLOG 118，R08）：* 直接註記
+無法讀取的列，`evidence_label` 為 "Could not be fully checked, direct not read"，
+`matching_phenotypes` 留空（未知），`evidence_summary` 說明該列未查核。`score` 與 `similarity` 是候選欄位，
 不屬於下方的身分欄位。基因結果的 SP 上下界與 patients-like-me
 結果的參考 cohort 版本，每一列都相同。
 
@@ -3733,6 +3742,11 @@ length of the shortest path found. It is not a confidence."；報告亦同。
 not observed" 或 "▲ Direct annotation · 1 Excluded or 0.5%"；Evidence 依類別各加一條事實（圖記錄
 了什麼、無法分辨什麼）；Matching phenotypes 標出每個這樣的詞彙，並在清單下方說明；Paths 標出其
 直接路徑；報告亦同。Phenotypes k/N 照樣計入，也不隱藏任何邊；其他頻率照舊。
+*2026-12-20（BACKLOG 118，R08）：* 直接註記無法讀取的列，Phenotypes 顯示 "not checked"，Evidence
+顯示 "▲ Could not be fully checked"（兩步關聯無法讀取的列保留其 k/N）；Evidence 以 "Could not be
+fully checked, direct not read" 作答，Checked 為 "nothing"；Matching phenotypes 與 Paths 說明未查核，
+不會寫 "Not annotated" 或沒有路徑；報告亦同。說明關閉時拒絕整個結果，頁面說明服務拒絕產生結果、
+不顯示任何列。
 
 **身分抽屜**蓋在細節面板上，有兩個檢視。"Model in use" 是所服務模型的資料，每一節都展開（自 T06
 起：有警告時 Warnings 在最前，接著 Identity，附完整 digest 與 Copy；Data；Evidence；Uses 一節在
