@@ -135,6 +135,7 @@ from __future__ import annotations
 
 import contextlib
 import copy
+import importlib
 import json
 import logging
 import os
@@ -520,6 +521,29 @@ def refusal_logged(exc: OSError, verb: str, what: str) -> Tuple[str, str]:
     said, step = system_refusals.refused_words(exc, verb)
     logger.warning("%s (%s).", what, said, exc_info=exc)
     return said, step
+
+
+#: **The code a test run's start reads its inputs with**, loaded there on its first use
+#: (`TestRunInputs.reports_dir`, `run_file_apart`): `start_test` loads it first, so a read
+#: of it the system refuses is said at that stage (`_code_not_loaded`), never raised (N3,
+#: BACKLOG 122; the probe of wt/s7, N3: the OSError escaped the start).
+_TEST_START_MODULES: Tuple[str, ...] = (
+    "src.evaluation.protocols", "src.evaluation.cohort_registry", "src.utils.checkpoint_paths")
+
+
+def _code_not_loaded(modules: Sequence[str], subject: str) -> Optional[str]:
+    """Why a start that checks its inputs with `modules` cannot go on, or None once each is
+    loaded: a read of a module's code the system refused (N3, a module load), said by its
+    class and next step (`refusal_logged`: the module and the exception in the service
+    log). A module already loaded reads nothing again."""
+    for name in modules:
+        try:
+            importlib.import_module(name)
+        except OSError as exc:
+            said, step = refusal_logged(exc, system_refusals.READ,
+                                        f"The module {name} could not be loaded for {subject}")
+            return f"The server could not load the code that checks {subject} ({said}). {step}"
+    return None
 
 
 def _manifest_unreadable(workspace: Optional[Path], exc: OSError) -> str:
@@ -2592,6 +2616,10 @@ class TrainingManager:
         outcome can still be told apart when it ends.
         """
         kind = JOB_TYPES["test"]
+        refusal = _code_not_loaded(_TEST_START_MODULES, "a test run")
+        if refusal:
+            return {"success": False, "error": f"{refusal} Nothing was started.",
+                    "status": self.get_job_status_word("test")}
         try:
             reports_dir = inputs.reports_dir()
             device = deployment_device()
@@ -2613,16 +2641,21 @@ class TrainingManager:
             try:
                 before = _report_names(reports_dir)
             except OSError as exc:
+                said, step = refusal_logged(exc, system_refusals.LIST,
+                                            f"The report store {reports_dir} cannot be listed")
                 return {"success": False, "status": self._status_locked("test"),
-                        "error": f"The report store {reports_dir} cannot be listed ({exc}), so "
+                        "error": f"The report store {reports_dir} cannot be listed ({said}), so "
                                  "this run's report could not be told from others when it "
-                                 "ends. Nothing was started."}
+                                 f"ends. {step} Nothing was started."}
             try:
                 job_dir = Path(tempfile.mkdtemp(prefix="shepherd-test-job-"))
             except OSError as exc:
+                said, step = refusal_logged(exc, system_refusals.CREATE,
+                                            "A directory for a test run's outcome could not be "
+                                            "made")
                 return {"success": False, "status": self._status_locked("test"),
                         "error": f"A directory for this run's outcome could not be made "
-                                 f"({exc}). Nothing was started."}
+                                 f"({said}). {step} Nothing was started."}
             outcome = job_dir / OUTCOME_FILE
             job, error = self._spawn_locked(
                 kind, build_test_argv(inputs, device, outcome),
