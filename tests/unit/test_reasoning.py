@@ -1259,7 +1259,9 @@ def test_a_failed_read_of_the_direct_annotations_leaves_that_row_not_checked(
     assert unread.evidence_label == "Could not be fully checked, direct not read"
     assert (unread.matching_phenotypes, unread.reasoning_paths, unread.supporting_genes) == (
         [], [], [])
-    assert (package["paths"], package["paths_found"], package["paths_by_kind"]) == ([], 0, {})
+    # Unknown, never 0 (F2, fix round 1).
+    assert (package["paths"], package["paths_found"], package["paths_by_kind"]) == (
+        [], None, {})
     assert package["paths_found_complete"] is False
     assert package["summary"] == (
         "The graph's direct annotations of this disease could not be read, so this row was "

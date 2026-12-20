@@ -347,14 +347,15 @@ class _ServedCandidate(_Candidate):
         "direction (paths; direct_paths, five as node lists, each node sequence once; each "
         "list cut with the exact ones first, then the first path of each other kind found), "
         "how many were found "
-        "(paths_found, a lower bound unless paths_found_complete; paths_by_kind, per kind, "
+        "(paths_found, a lower bound unless paths_found_complete, null where the direct "
+        "annotations could not be read; paths_by_kind, per kind, "
         "counted over every path found) and how far the check went (coverage); "
         "qualified_matches, the direct matches whose edge records no observed frequency "
         "(phenotype, weight, recorded: not_observed for 0, from 0/n or 0%; excluded_or_rare "
         "for 0.005, which Excluded, 0.5% and 1/200 share), each still counted and listed, "
         "its exact path carrying the same recorded. Where the row's direct annotations could "
         "not be read, status is incomplete, coverage.failed exact_unread, complete_depth 0, "
-        "exact_matches null and nothing is listed")
+        "exact_matches and paths_found null and nothing is listed")
     evidence_label: Optional[str] = Field(
         None, description="Describes the evidence, never a strength or a confidence in the "
         "diagnosis: 'Direct annotation x/y', 'Via gene, direct 0/y', 'Extended relation, "

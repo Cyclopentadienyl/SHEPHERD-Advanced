@@ -6082,6 +6082,25 @@ def test_an_unread_row_says_so_in_each_view_and_lists_nothing_as_found(monkeypat
         "▲ Could not be fully checked, direct 1/1 Direct annotation 1 of 1 phenotypes used")
 
 
+def test_an_unread_row_counts_no_path_anywhere(monkeypatch):
+    """F2 (fix round 1): a row whose direct annotations could not be read
+    read "Paths 0" on its segment control, as a row with no path does; the
+    CSV's num_direct_paths "0" and the package's paths_found 0 the same. Its
+    paths are unknown: no count anywhere. A row that was checked keeps its."""
+    on, _ = _r08_result(monkeypatch)
+    unread, two_step, limited = on["candidates"][:3]
+    assert dp.segment_choices(unread) == [
+        ("Evidence", "evidence"), ("Explanation", "explanation"),
+        ("Matching phenotypes", "phenotypes"), ("Paths", "paths")]
+    assert dp.segment_choices(two_step)[2:] == [("Matching phenotypes 1", "phenotypes"),
+                                                ("Paths 1", "paths")]
+    assert dp.segment_choices(limited)[3] == ("Paths 0", "paths")
+    assert unread["evidence_package"]["paths_found"] is None
+    assert limited["evidence_package"]["paths_found"] == 0
+    rows = list(_csv.DictReader(_io.StringIO(dp._build_results_csv(on))))
+    assert [r["num_direct_paths"] for r in rows] == ["", "1", "0", "0"]
+
+
 def test_the_report_says_an_unread_row_was_not_checked(monkeypatch):
     on, _ = _r08_result(monkeypatch)
     md = dp._build_results_report_md(on)

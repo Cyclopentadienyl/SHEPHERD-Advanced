@@ -1600,7 +1600,10 @@ def _build_results_csv(result: Dict[str, Any]) -> str:
             "evidence_summary": _csv_text(((pkg or {}).get("summary") or "")
                                           .replace("\n", " ").strip()),
             "min_path_length": (pkg or {}).get("min_path_length", ""),
-            "num_direct_paths": len(pkg.get("direct_paths") or []) if pkg else "",
+            # Empty where unknown, never 0: no package, or a row whose direct
+            # annotations could not be read (R08; F2, fix round 1).
+            "num_direct_paths": (len(pkg.get("direct_paths") or [])
+                                 if pkg and not _ev.direct_unread(pkg) else ""),
             "matching_phenotypes": _csv_text("; ".join(c.get("matching_phenotypes") or [])),
             "supporting_genes": _csv_text("; ".join(c.get("supporting_genes") or [])),
             **query,
@@ -2458,7 +2461,7 @@ def segment_choices(candidate: Optional[Mapping[str, Any]]) -> List[Tuple[str, s
     counts = {"phenotypes": len(candidate.get("matching_phenotypes") or []),
               "paths": len(_paths(candidate))}
     if _ev.direct_unread(candidate.get("evidence_package")):
-        del counts["phenotypes"]  # R08: unknown, never 0
+        counts = {}  # R08: the matches and the paths are unknown, never 0 (F2, fix round 1)
     return [(f"{label} {counts[value]}" if value in counts else label, value)
             for label, value in SEGMENTS]
 

@@ -105,7 +105,8 @@ class EvidencePackage:
     `max_paths_listed`), both cut by one rule (`evidence_words.listed`: the
     exact ones first, then the first of each other kind found, then the
     rest); `paths_found` how many were found (a lower bound unless
-    `paths_found_complete`), `paths_by_kind` how many of each kind were found,
+    `paths_found_complete`; None, unknown, where the direct annotations
+    could not be read), `paths_by_kind` how many of each kind were found,
     counted over every path and not over those listed, each with whether that
     count is all of them (`complete`), and `coverage` how deep every allowed
     relation was checked, how far the longer search looked and which limit
@@ -124,7 +125,7 @@ class EvidencePackage:
     direct_paths: List[ReasoningPath] = field(default_factory=list)
     min_path_length: Optional[int] = None
     paths: List[ReasoningPath] = field(default_factory=list)
-    paths_found: int = 0
+    paths_found: int | None = 0
     paths_found_complete: bool = False
     paths_by_kind: Dict[str, Dict[str, Any]] = field(default_factory=dict)
     coverage: Dict[str, Any] = field(default_factory=dict)
@@ -325,7 +326,9 @@ class EvidencePanel:
             direct_paths=evidence.listed_by_nodes(self.config.max_direct_paths_displayed),
             min_path_length=evidence.shortest,
             paths=listed,
-            paths_found=len(evidence.paths),
+            # Unknown, never 0, where the direct annotations could not be read
+            # (R08; F2, fix round 1), as `exact_matches`.
+            paths_found=None if evidence.failed == EXACT_UNREAD else len(evidence.paths),
             paths_found_complete=evidence.paths_complete,
             paths_by_kind={kind: {"found": count, "complete": evidence.kind_complete(kind)}
                            for kind, count in evidence.found_by_kind.items()},
