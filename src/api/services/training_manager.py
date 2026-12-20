@@ -1905,7 +1905,14 @@ class TrainingManager:
                       "owned_paths": [str(path) for path in owned_paths]}
             try:
                 _write_record(record_path, record)
-            except (OSError, TypeError, ValueError) as exc:
+            except OSError as exc:
+                # The system refused the record's write: its class and next step, the
+                # record's file and the exception in the service log (N3, BACKLOG 122).
+                said, step = refusal_logged(exc, system_refusals.WRITE,
+                                            f"{kind.noun} could not be recorded in {record_path}")
+                return None, (f"{kind.noun} could not be recorded ({said}), so a restart could "
+                              f"not recover it. {step} Nothing was started.")
+            except (TypeError, ValueError) as exc:
                 error = (f"{kind.noun} could not be recorded ({exc}), so a restart could not "
                          "recover it. Nothing was started.")
                 logger.error(error)
