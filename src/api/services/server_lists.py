@@ -199,13 +199,17 @@ class Listing:
     (`skipped`) and names the first `MAX_NOT_PACKAGES` of them by name
     (`not_packages`, a name that is not text with backslash escapes; the
     rest are `skipped` less those), and counts the packages past its cap,
-    never judged (`more`); every other list leaves them 0 and empty."""
+    never judged (`more`); the source files' list (`list_sources`) names each
+    role whose folder the system refused to list or check, with why
+    (`unread`: ``(role, problem)`` pairs; N3 fix round 1, F2, 2026-12-20); every
+    other list leaves them 0 and empty."""
 
     items: Tuple[Any, ...]
     problem: Optional[str] = None
     skipped: int = 0
     more: int = 0
     not_packages: Tuple[str, ...] = ()
+    unread: tuple[tuple[str, str], ...] = ()
 
     @property
     def available(self) -> bool:
@@ -1884,7 +1888,10 @@ def list_sources(environ: Optional[Mapping[str, str]] = None) -> Listing:
     (`SourceItem`), from the store's one lister (`source_store.list_store`:
     stats and receipts, nothing hashed). No folder set, or one that cannot be
     listed: no item, and why; a listing the system refused by its class and next
-    step, never its text, the exception logged here (N3, BACKLOG 122)."""
+    step, never its text, the exception logged here (N3, BACKLOG 122). **A role's
+    folder the system refused** (the store's entry of that role with no digest) is
+    no item: it is named with why in `Listing.unread`, and the other roles' files
+    are listed (N3 fix round 1, F2, 2026-12-20; it had emptied the whole list)."""
     from src.kg import source_store
 
     try:
@@ -1904,7 +1911,8 @@ def list_sources(environ: Optional[Mapping[str, str]] = None) -> Listing:
                    buildable=entry.buildable,
                    receipts=tuple(receipt.as_json() for receipt in entry.receipts),
                    problem=entry.problem)
-        for entry in stored))
+        for entry in stored if entry.sha256),
+        unread=tuple((entry.role, str(entry.problem)) for entry in stored if not entry.sha256))
 
 
 def resolve_source(role: Any, sha256: Any, environ: Optional[Mapping[str, str]] = None) -> Path:

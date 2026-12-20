@@ -143,11 +143,13 @@ def _checked(role: str, urls: Sequence[str], where: str) -> Tuple[str, ...]:
 
 def _unreceipted(root: Path, role: str, sha256: Any) -> Path:
     """The stored `role` file named `sha256` that Check may adopt: there, one
-    file, and with no receipt saying it was checked."""
+    file, and with no receipt saying it was checked. `role`'s folder the system
+    refused to list or check (the store's entry of that role with no digest) is
+    refused with its words (N3 fix round 1, F2, 2026-12-20)."""
     from src.kg import source_store
 
     for entry in source_store.list_store(root):
-        if entry.role == role and entry.sha256 == sha256:
+        if entry.role == role and (entry.sha256 == sha256 or not entry.sha256):
             if entry.path is None or entry.size_bytes is None:
                 raise AcquisitionRefused(entry.problem or f"No {role} file {str(sha256)[:12]} is kept.")
             if entry.buildable:
