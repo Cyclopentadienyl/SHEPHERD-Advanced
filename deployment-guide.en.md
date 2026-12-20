@@ -973,6 +973,69 @@ folder. Without the path flags the build keeps its own ways in: the annotation
 files from `--external-dir`, the ontologies from the roots and the cache or a
 download into the cache (above), which writes no receipt.
 
+**Releases in receipts, the release Get and one resolution (KG K01 part 1, 2026-12-20; BACKLOG 123;
+on `wt/k`, not merged into `main`, not reviewed externally, accepted on the GB10 or deployed).**
+
+- **Each new receipt records which release its file belongs to**, in five optional fields after the
+  13 an older version reads (the receipt format `shepherd-source-receipt/1`, its methods, levels and
+  roles are unchanged, so every older version still reads it): `release` (`YYYY-MM-DD`, or null),
+  `release_basis` (`declared`: the file says it; `requested`: the file declares nothing at all and a
+  release Get asked for it; `unreadable`: the file declares a version the rule does not read as a
+  release; `none`: nothing declared, nothing asked), `release_request` (what a release Get asked
+  for; null otherwise), `product` (a download's: the last part of the address asked, such as
+  `hp.obo` or `mondo-base.obo`, never a redirect's; an import-folder or Check file's: its own name)
+  and `release_rule` (`release-of/1`). Under `release-of/1` HPO and MONDO belong to the date of a
+  `releases/YYYY-MM-DD` part of their `data-version`, and `phenotype.hpoa` to that of its
+  `#hpo-version:` line (the HPO release it was made with; its `#version:` stays its declared
+  version). A declaration without that part (`v2026-09-01`, a bare date, `#version:` with no
+  `#hpo-version:`) is never guessed. A receipt written before K01 has none of the five and is
+  never rewritten; a release can be read for it at read time, labelled "read now" (the build form
+  will show it with part 2). A fact a receipt holds that this version cannot read is said "not
+  readable" and never makes the file unusable.
+- **A release Get** (`--release ROLE=RELEASE`, repeatable): that role takes exactly one SOURCE, a
+  URL or `default`, which is the configured source's release address (`RELEASE_ADDRESSES` in
+  `src/ontology/settings.py`, one template per built-in URL; a configured URL the table does not
+  know is refused, so give the release's address). One address, never a fallback: a second SOURCE
+  is refused (exit 2, "a release is fetched from one address, never a fallback"), and so is a
+  release that is not `YYYY-MM-DD`, before it names anything. The file is kept only when it
+  declares the release asked, or declares nothing at all (its receipt then says `requested`);
+  another release ("it is HPO release 2026-09-01, not 2026-06-01, so it is not kept") or a
+  declaration the rule does not read is refused at `format_ok`, and nothing is kept. **The
+  addresses in `RELEASE_ADDRESSES` are upstream's convention and were not checked against a real
+  release here (no network, 2026-12-20)**: a wrong one only refuses (a 404, or another declared
+  release), never keeps another release; check one real release per role on a networked machine
+  before relying on it.
+
+  ```bash
+  python scripts/acquire_sources.py --release hpo=2026-09-01 hpo=default
+  ```
+
+  The service's Retry of a release Get fetches from the address its job recorded, never from the
+  source configured now, and says which; Datasets › Sources' "Get a release…", which starts one,
+  comes with part 2.
+- **`build_knowledge_graph.py --sources-dir DIR`** (with `--source`): each `--source ROLE=SHA256`
+  is found in that folder, checked and kept apart as `acquire_sources.py --sources-dir` is; without
+  it, in the source files folder in effect, as before. `--sources-dir` without any `--source`, or a
+  folder its rule refuses, exits 2 with nothing read or written. Datasets › Workspaces' Build
+  workspace and the deployment probe now start the build with exactly these flags (never a path
+  flag), so the service, the probe and a command line build from the same resolution of a stored
+  file.
+- **A build from files named by path** (`--mondo-path`, `--external-dir`, the roots and the cache)
+  still works and ends with "Built from files named by path (mondo, hpo): no receipt says where
+  they came from. Name stored files with --source ROLE=SHA256." Exit codes are unchanged. Prefer the
+  stored files by digest:
+
+  ```bash
+  python scripts/build_knowledge_graph.py --workspace hpo_2026_09 --sources-dir /srv/shepherd/sources \
+      --source mondo=<sha256> --source hpo=<sha256> \
+      --source phenotype_hpoa=<sha256> --source genes_to_phenotype=<sha256> \
+      --generate-samples --num-train 10000 --num-val 2500 --val-disease-fraction 0.2
+  ```
+
+  How each file was named and its receipts' facts go into `workspace_build.json` (§4.12, "The build
+  time: `workspace_build.json`"); `kg.provenance.json`, the bound files and the dataset fingerprint
+  are those of the same files built before K01.
+
 **`scripts/setup_demo.py`** publishes the demo the same way and **refuses an
 existing demo** (exit 1, nothing written: "setup_demo: refused: … is already
 there, …"): move it away, or name another folder with `--output-dir`. It used to
@@ -3351,6 +3414,37 @@ Since M5-1, every build through the workspace writer (`scripts/build_knowledge_g
   one": a first build stopped between the manifest and this file looks the same.
 - **A graph-only build** (no `--generate-samples`) writes neither a manifest nor this file. Its
   build time reads "not recorded" because there is no `split_manifest.json` to describe.
+- **How each source file was named** (KG K01 part 1, 2026-12-20; BACKLOG 123; on `wt/k`, not
+  merged into `main`). A build from the four source files now adds a top-level `sources` section,
+  beside the fields above, which keep their meaning:
+
+  ```json
+  "sources": {"rule": "build-sources/1",
+              "roles": {"hpo": {"sha256": "620f…", "filename": "hp.obo", "named_by": "store",
+                                "receipts": [{"name": "receipt-…json", "method": "download",
+                                              "acquired_at": "…", "declared_version": "hp/releases/2026-09-01",
+                                              "release": "2026-09-01", "release_basis": "declared",
+                                              "release_request": "2026-09-01", "product": "hp.obo",
+                                              "release_rule": "release-of/1"}]},
+                        "genes_to_phenotype": {"sha256": "64a4…", "filename": "genes_to_phenotype.txt",
+                                               "named_by": "path", "receipts": null}},
+              "hpo_trio": {"release_rule": "release-of/1",
+                           "ontology": {"release": "2026-09-01", "basis": "declared"},
+                           "phenotype_hpoa": {"release": "2026-09-01", "basis": "declared"},
+                           "genes_to_phenotype": {"release": null, "basis": "none"},
+                           "verdict": "same"}}
+  ```
+
+  `named_by` is `store` (`--source`), `path`, `external_dir` or `found` (an ontology the build chose
+  from the roots or the cache, or downloaded); `receipts` holds a stored file's receipts' facts
+  (null: none consulted, a file named by path). `hpo_trio` is the HPO release of the ontology, of
+  `phenotype.hpoa` (its `#hpo-version:`) and of the gene file as the build parsed them, and whether
+  they agree (`same`, `differs` or `not_known`); a mixed trio is recorded, never refused. No path,
+  locator or job id is in it: the workspaces list answers anyone. A section this version cannot
+  read (another rule, a malformed entry) is said as such and the record still reads "recorded". The
+  demo, the probe's synthetic build and a graph-only build write none. An older version ignores the
+  section, and a package export carries the file byte for byte, so the importing server keeps the
+  facts as recorded where the workspace was built.
 
 ---
 

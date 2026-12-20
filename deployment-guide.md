@@ -1368,6 +1368,56 @@ python scripts/build_knowledge_graph.py --workspace /srv/shepherd/workspaces/hpo
 它的 `kg.provenance.json` 會含有與來源檔資料夾相同的四個 digest。不給路徑旗標時，建置照舊用自己的方式取得：
 註解檔來自 `--external-dir`，本體來自 roots 與快取，或下載到快取（上面所述），這不會寫出收據。
 
+**收據中的版本、指定版本的取得與單一解析（KG K01 第一部分，2026-12-20；BACKLOG 123；在 `wt/k` 上，未合併進
+`main`，未經外部審查、未在 GB10 上驗收、也未部署）。**
+
+- **每份新收據都記錄它的檔案屬於哪一個版本**，以五個選填欄位放在較舊版本所讀的 13 個欄位之後（收據格式
+  `shepherd-source-receipt/1`、它的取得方式、層級與角色都不變，因此每個較舊版本仍讀得懂）：`release`
+  （`YYYY-MM-DD`，或 null）、`release_basis`（`declared`：檔案自己宣告；`requested`：檔案什麼都沒宣告，而
+  指定版本的取得要求了它；`unreadable`：檔案宣告了一個規則不認為是版本的值；`none`：沒有宣告，也沒有要求）、
+  `release_request`（指定版本的取得所要求的版本；其他情況為 null）、`product`（下載的：所要求位址的最後一段，
+  例如 `hp.obo` 或 `mondo-base.obo`，絕不取轉址的；匯入資料夾或 Check 的檔案：它自己的名稱）與
+  `release_rule`（`release-of/1`）。依 `release-of/1`，HPO 與 MONDO 屬於其 `data-version` 中
+  `releases/YYYY-MM-DD` 那一段的日期，`phenotype.hpoa` 則屬於其 `#hpo-version:` 行的那一段（它所依據的 HPO
+  版本；它的 `#version:` 仍是它宣告的版本）。沒有那一段的宣告（`v2026-09-01`、只有日期、只有 `#version:` 而沒有
+  `#hpo-version:`）絕不猜測。K01 之前寫的收據沒有這五個欄位，也絕不改寫；讀取時可依規則讀出它的版本，標示為
+  「read now」（建置表單會在第二部分顯示）。收據中這個版本讀不懂的欄位會顯示為「not readable」，絕不使檔案
+  變得不可用。
+- **指定版本的取得**（`--release ROLE=RELEASE`，可重複）：該角色恰好只取一個 SOURCE，一個 URL 或
+  `default`，也就是目前設定之來源的版本位址（`src/ontology/settings.py` 的 `RELEASE_ADDRESSES`，每個內建 URL
+  一個範本；表中沒有的設定 URL 會被拒絕，此時請給出該版本的位址）。只有一個位址，絕不備援：第二個 SOURCE 會被
+  拒絕（結束碼 2，「a release is fetched from one address, never a fallback」），不是 `YYYY-MM-DD` 的版本也會
+  在它被用於任何位址之前就被拒絕。只有當檔案宣告了所要求的版本，或完全沒有宣告時（此時收據寫
+  `requested`），檔案才會保留；另一個版本（「it is HPO release 2026-09-01, not 2026-06-01, so it is not
+  kept」）或規則讀不懂的宣告會在 `format_ok` 被拒絕，什麼都不保留。**`RELEASE_ADDRESSES` 中的位址是上游的慣例，
+  這裡沒有對照真實版本檢查過（沒有網路，2026-12-20）**：錯誤的位址只會造成拒絕（404，或宣告了另一個版本），
+  絕不會保留另一個版本；依賴它之前，請在有網路的機器上為每個角色檢查一個真實版本。
+
+  ```bash
+  python scripts/acquire_sources.py --release hpo=2026-09-01 hpo=default
+  ```
+
+  服務對指定版本取得的 Retry 會從其工作所記錄的位址取得，絕不使用目前設定的來源，並說明是哪一個位址；
+  啟動這種取得的 Datasets › Sources「Get a release…」在第二部分提供。
+- **`build_knowledge_graph.py --sources-dir DIR`**（與 `--source` 一起使用）：每個 `--source ROLE=SHA256`
+  都在該資料夾中尋找，並像 `acquire_sources.py --sources-dir` 一樣檢查並與其他資料夾分開；不給它時，照舊在
+  目前生效的來源檔資料夾中尋找。只給 `--sources-dir` 而沒有任何 `--source`，或給了其規則拒絕的資料夾，會以
+  結束碼 2 結束，什麼都不讀也不寫。Datasets › Workspaces 的 Build workspace 與部署 probe 現在都恰好用這些
+  旗標啟動建置（絕不用路徑旗標），因此服務、probe 與命令列都由同一個已存檔案的解析來建置。
+- **由路徑指名之檔案的建置**（`--mondo-path`、`--external-dir`、roots 與快取）仍可使用，並在結尾印出
+  「Built from files named by path (mondo, hpo): no receipt says where they came from. Name stored files with
+  --source ROLE=SHA256.」結束碼不變。建議依 digest 指名已存的檔案：
+
+  ```bash
+  python scripts/build_knowledge_graph.py --workspace hpo_2026_09 --sources-dir /srv/shepherd/sources \
+      --source mondo=<sha256> --source hpo=<sha256> \
+      --source phenotype_hpoa=<sha256> --source genes_to_phenotype=<sha256> \
+      --generate-samples --num-train 10000 --num-val 2500 --val-disease-fraction 0.2
+  ```
+
+  每個檔案如何被指名，以及其收據的事實，會寫進 `workspace_build.json`（§4.12「建置時間：
+  `workspace_build.json`」）；`kg.provenance.json`、綁定的檔案與資料集指紋，都與 K01 之前以相同檔案建置的相同。
+
 **`scripts/setup_demo.py`** 以同樣方式發布示範資料，並**拒絕已存在的示範資料**（結束碼 1，什麼都不寫出：
 「setup_demo: refused: … is already there, …」）：把它移走，或用 `--output-dir` 指名另一個資料夾。以前它會
 就地改寫沒有訓練紀錄的示範資料。
@@ -3310,6 +3360,33 @@ started（或 saved in Settings）is refused: an operator sees why in Settings �
   其建置在寫入這個檔案之前就停止」：在 manifest 與這個檔案之間停止的首次建置看起來也一樣。
 - **只建圖的建置**（沒有 `--generate-samples`）既不寫 manifest，也不寫這個檔案。它的建置時間
   顯示為「未記錄」，原因是沒有可描述的 `split_manifest.json`。
+- **每個來源檔如何被指名**（KG K01 第一部分，2026-12-20；BACKLOG 123；在 `wt/k` 上，未合併進 `main`）。
+  由四個來源檔建置時，現在會在上述欄位旁加上一個頂層的 `sources` 區段，上述欄位的意義不變：
+
+  ```json
+  "sources": {"rule": "build-sources/1",
+              "roles": {"hpo": {"sha256": "620f…", "filename": "hp.obo", "named_by": "store",
+                                "receipts": [{"name": "receipt-…json", "method": "download",
+                                              "acquired_at": "…", "declared_version": "hp/releases/2026-09-01",
+                                              "release": "2026-09-01", "release_basis": "declared",
+                                              "release_request": "2026-09-01", "product": "hp.obo",
+                                              "release_rule": "release-of/1"}]},
+                        "genes_to_phenotype": {"sha256": "64a4…", "filename": "genes_to_phenotype.txt",
+                                               "named_by": "path", "receipts": null}},
+              "hpo_trio": {"release_rule": "release-of/1",
+                           "ontology": {"release": "2026-09-01", "basis": "declared"},
+                           "phenotype_hpoa": {"release": "2026-09-01", "basis": "declared"},
+                           "genes_to_phenotype": {"release": null, "basis": "none"},
+                           "verdict": "same"}}
+  ```
+
+  `named_by` 是 `store`（`--source`）、`path`、`external_dir` 或 `found`（建置自己從 roots 或快取選出、或下載的
+  本體）；`receipts` 是已存檔案之收據的事實（null：沒有查閱收據，即由路徑指名的檔案）。`hpo_trio` 是建置所
+  解析的本體、`phenotype.hpoa`（它的 `#hpo-version:`）與基因檔各自的 HPO 版本，以及它們是否一致（`same`、
+  `differs` 或 `not_known`）；不一致的三者只記錄，絕不拒絕。其中沒有路徑、locator 或 job id：workspaces 清單
+  回答任何人。這個版本讀不懂的區段（另一個規則、格式錯誤的項目）會如實說明，紀錄仍顯示「recorded」。示範資料、
+  probe 的合成建置與只建圖的建置都不寫這個區段。較舊的版本會忽略它，套件匯出會逐位元組帶著這個檔案，因此匯入
+  的伺服器保有在建置處所記錄的事實。
 
 ---
 

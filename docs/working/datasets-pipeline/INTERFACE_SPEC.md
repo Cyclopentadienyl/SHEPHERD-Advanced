@@ -782,6 +782,20 @@ id), and never rewritten:
   (`up-<uuid>[.part]`) is removed at the service's start once a day old (`retired_uploads`).
 - `resolved` holds the redirect hops through `strip_credentials`. The signed query is dropped.
 - The release tag in a hop is a **locator**, not a declared version.
+- *2026-12-20 (KG K01 part 1, BACKLOG 123; on `wt/k`, not merged into `main`):* the release is not read from a hop
+  either. It is derived from what the file declares by the rule **`release-of/1`** (`src.config.kg_sources`:
+  `RELEASE_RULE`, `release_of`; HPO and MONDO from the `releases/YYYY-MM-DD` part of their `data-version`,
+  phenotype.hpoa from that part of its `#hpo-version:`, the gene file none; a declaration without that part is
+  `unreadable`, never guessed), and a receipt written since then records it in five **optional** fields after the
+  13 above: `release`, `release_basis` (`declared`, `requested`, `unreadable`, `none`), `release_request`,
+  `product` (a download's: the last part of the address asked; an import-folder or Check file's: its own name) and
+  `release_rule`. `RECEIPT_FORMAT`, `METHODS`, `LEVELS`, `SOURCE_ROLES` and the 13 required fields are unchanged,
+  so every older reader reads such a receipt (it ignores extra keys). `read_receipt` reads the five only when
+  present; one it cannot read is `None`, named in `Receipt.unreadable` ("not readable"), and never makes the file
+  unusable. A receipt written before then has none and is never rewritten; `kg_sources.release_now` reads a release
+  for it at read time, labelled `read_now`, never written. A release Get (choice `release`, `acquire_sources.py
+  --release ROLE=RELEASE`) fetches one address, never a fallback, and keeps the file only when it declares that
+  release or declares nothing (`requested`); its Retry uses the address its job recorded.
 
 ```python
 # src/kg/source_store.py
