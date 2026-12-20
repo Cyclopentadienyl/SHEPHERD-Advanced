@@ -1467,6 +1467,14 @@ Markdown 報告會寫明所保存回應的版本。
   找到），並說明還有幾個基因未列名；路徑不附分數。
   形狀不變，`result_schema_version` 維持 3。沒有 `evidence_rule` 的紀錄出自舊規則：其 "Strong
   path support"、"Weak path support" 與 "Insufficient evidence" 是依最短路徑長度的分組，不是信心。
+- *2026-12-20（BACKLOG 118，K00 第 2、12 項）：* 圖對每個直接註記只存一個數字，即邊的權重：
+  0/n 與 0% 記為 0，Excluded、0.5% 與 1/200 一律記為 0.005，沒有來源列可供區分。這類註記仍算
+  匹配，也計入 x/y（`matching_phenotypes`、`exact_matches`），但不再當成無限定的支持：
+  `evidence_label` 在 " · " 之後註明（"Direct annotation 1/1 · 1 not observed"、"… · 1 Excluded
+  or 0.5%"），`evidence_package.qualified_matches` 逐一列出（`phenotype`、`weight`、`recorded`：
+  `not_observed` 或 `excluded_or_rare`），其精確路徑帶相同的 `recorded`，摘要與書面說明寫明圖記錄
+  了什麼、無法分辨什麼。其他權重（Very rare 0.02、缺值或真正的 100%）照舊。開關說明時名次與分數
+  皆不變。
 - **拒絕條件。** 服務無法計算的模型分數（圖中有、但節點對應中沒有對應列的表型）或不是有限值的
   分數，會拒絕整個結果：HTTP 500，
   `error` 以代碼開頭（`MODEL_TERM_UNAVAILABLE: …`、`NON_FINITE_SCORE: …`）。在已驗證的
@@ -1657,7 +1665,10 @@ id，以 `; ` 連接）與 `phenotypes_not_used`（每個未使用的項目與�
 類型，每個節點序列一次：先放精確匹配，再放其他每種類型的一條）的條數，不是直接註記數。
 `evidence_mode` 沿用原義：證據包列出任何類型或長度的路徑時為 `direct_path`（舊規則的名稱，不代表
 直接註記），沒有列出時為 `insufficient`，原因見 `evidence_label`（在已查範圍內未找到、搜尋受限或
-無法完整查核）；說明關閉時留空。舊規則的紀錄照原樣匯出。`score` 與 `similarity` 是候選欄位，
+無法完整查核）；說明關閉時留空。舊規則的紀錄照原樣匯出。*2026-12-20（BACKLOG 118，K00 第 2、12
+項）：* 圖記為 0（0/n、0%）或記為 Excluded 與 0.5%、1/200 共用的 0.005 的直接註記，仍留在
+`matching_phenotypes`；`evidence_label` 會註明（"Direct annotation 1/1 · 1 not observed"），
+`evidence_summary` 寫明圖記錄了什麼、無法分辨什麼。`score` 與 `similarity` 是候選欄位，
 不屬於下方的身分欄位。基因結果的 SP 上下界與 patients-like-me
 結果的參考 cohort 版本，每一列都相同。
 
@@ -3717,6 +3728,11 @@ requested"），附 ⓘ；標記不分級（▲ 只用在無法證明「沒有�
 狀態。舊規則的
 結果保留原標籤與標記，表格下方與其 Evidence 寫明 "Earlier rule: this label grouped the row by the
 length of the shortest path found. It is not a confidence."；報告亦同。
+*2026-12-20（BACKLOG 118，K00 第 2、12 項）：* 圖記為 0（0/n、0%）或記為 Excluded 與 0.5%、
+1/200 共用的 0.005 的直接註記，不再顯示為無限定的支持：Evidence 欄寫 "▲ Direct annotation · 1
+not observed" 或 "▲ Direct annotation · 1 Excluded or 0.5%"；Evidence 依類別各加一條事實（圖記錄
+了什麼、無法分辨什麼）；Matching phenotypes 標出每個這樣的詞彙，並在清單下方說明；Paths 標出其
+直接路徑；報告亦同。Phenotypes k/N 照樣計入，也不隱藏任何邊；其他頻率照舊。
 
 **身分抽屜**蓋在細節面板上，有兩個檢視。"Model in use" 是所服務模型的資料，每一節都展開（自 T06
 起：有警告時 Warnings 在最前，接著 Identity，附完整 digest 與 Copy；Data；Evidence；Uses 一節在

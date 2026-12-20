@@ -1097,6 +1097,16 @@ K8-4: such a file is refused at load (below, "No model, no answer").
   unchanged, so `result_schema_version` stays 3. A record without `evidence_rule` was written by the earlier
   rule: its "Strong path support", "Weak path support" and "Insufficient evidence" grouped rows
   by the length of the shortest path found and are not a confidence.
+- *2026-12-20 (BACKLOG 118, K00 items 2 and 12):* a graph keeps one number per direct
+  annotation, its edge weight: 0/n and 0% are recorded as 0, and Excluded, 0.5% and 1/200 alike
+  as 0.005, with no source row to tell them apart. Such an annotation still matches and is
+  counted in x/y (`matching_phenotypes`, `exact_matches`), and is never said as plain support:
+  `evidence_label` names it after a " · " ("Direct annotation 1/1 · 1 not observed", "… · 1
+  Excluded or 0.5%"), `evidence_package.qualified_matches` lists each (`phenotype`, `weight`,
+  `recorded`: `not_observed` or `excluded_or_rare`), its exact path carries the same
+  `recorded`, and the summary and the written explanation say what was recorded and what the
+  graph cannot tell. Any other weight (Very rare 0.02, a missing or a true 100% frequency) reads
+  as before. Ranks and scores are unchanged, explanations on and off.
 - **Refusals.** A model term the service cannot compute (a phenotype the graph
   knows with no row in its node mapping) or a score that is not finite refuses
   the result: HTTP 500,
@@ -1335,7 +1345,10 @@ annotations alone. `evidence_mode` keeps its earlier meaning: `direct_path` when
 lists a path of any kind or length (the earlier rule's name, not a direct annotation),
 `insufficient` when it lists none, whatever the reason `evidence_label` gives (nothing found
 within the checked scope, a search cut short, a row not fully checked); empty with explanations
-off. A record of the earlier rule is exported as it was. `score` and
+off. A record of the earlier rule is exported as it was. *2026-12-20 (BACKLOG 118, K00 items 2
+and 12):* a direct annotation recorded at 0 (0/n, 0%) or at the 0.005 Excluded shares with 0.5%
+and 1/200 stays in `matching_phenotypes`; `evidence_label` names it ("Direct annotation 1/1 · 1
+not observed") and `evidence_summary` says what was recorded and what the graph cannot tell. `score` and
 `similarity` are candidate columns, not part of the identity block below. A gene result's SP
 bounds and a patients-like-me result's reference cohort version are the same on
 every row.
@@ -3843,6 +3856,13 @@ node sequence once, "Listed without relations, kinds or a total". The ⓘ names 
 states. A result of the earlier rule keeps its label and mark, with "Earlier rule: this label grouped the row by the length of
 the shortest path found. It is not a confidence." under the table and in its Evidence; the
 report says the same.
+*2026-12-20 (BACKLOG 118, K00 items 2 and 12):* a direct annotation the graph recorded at 0
+(0/n, 0%), or at the 0.005 Excluded shares with 0.5% and 1/200, is never shown as plain
+support: the Evidence column reads "▲ Direct annotation · 1 not observed" or "▲ Direct
+annotation · 1 Excluded or 0.5%"; Evidence adds a fact per kind (what was recorded and what the
+graph cannot tell); Matching phenotypes marks each such term and says the same under the list;
+Paths marks its direct path; the report says the same. Phenotypes k/N keeps counting it, and no
+edge is hidden; any other frequency reads as before.
 
 **The identity drawer** opens over the details panel, with two views. "Model in use" is the
 served model's facts, every section open (since T06: Warnings first when there are any, then
