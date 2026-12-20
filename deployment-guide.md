@@ -3221,6 +3221,13 @@ many open files). Ask the administrator to check the open-file limit, then try a
 "Nothing was applied: The GPU lock … cannot be checked against the workspaces folder, so it is not written:
 The saved settings file … cannot be read (…): the workspaces folder is not known. Ask the administrator to …,
 then try again."（之前它沒有取那個鎖就套用了）。
+*2026-12-20（BACKLOG 122，N3）：* Save、Apply 與 Replace 在讀取檔案之前會先開啟它的鎖；系統拒絕開啟這個
+鎖時，會在這個步驟說明："Nothing was saved: the settings file's lock …/deployment.json.lock cannot be opened
+(the server has too many open files). Ask the administrator to check the open-file limit, then try again."
+（"Saved, not applied yet: …"、"Nothing was replaced: …"）；系統拒絕寫入或改名時則說 "… cannot be written
+(…)" 或 "… cannot be renamed (…)"，加上該原因的下一步。之前顯示 "… cannot be written ([Errno 24] Too many
+open files: '….lock')"，說的是根本沒有嘗試的寫入。什麼都不會變更；原因消除後，下一次 Save 或 Apply 就能進行。
+和以前一樣只顯示給 operator。
 
 **對唯讀的瀏覽器**，每個路徑都顯示「Set (path hidden)」，來源照樣顯示，每個路徑框與按鈕都上鎖。
 各列上方的一則通知說明這代表什麼：「🔒 Folder paths are hidden in this read-only view.」（自 2026-11-24
@@ -3901,7 +3908,16 @@ is running.」）。頁面在每次打開、切換檢視以及 shell 快速計�
   否則自成一行放在它們下方。選取其他角色時，每個角色保留自己的草稿。然後是
   **Files (n)**：每個已保存檔案的 digest（12 個十六進位數字，附 Copy）、它宣告的版本、檢查到哪一層與取得方式，收據
   在「Details ›」之後。沒有收據的檔案有 **Check**，它讓檢查這個檔案成為該角色在下一次 Get 中的部分。最近一次工作
-  未保存的檔案顯示「✕ Not kept. …」，原因與試過的位址在「Details ›」之後。
+  未保存的檔案顯示「✕ Not kept. …」，原因與試過的位址在「Details ›」之後。*2026-12-20（BACKLOG 122，N3）：*
+  系統拒絕讀取來源檔資料夾時（檔案的收據、它所在資料夾的列出、檔案的檢查、各角色的資料夾），會在實際失敗的
+  步驟以我們的文字說明原因與管理員的下一步，唯讀瀏覽器與 operator 都一樣，絕不顯示系統的原文：該檔案顯示
+  「✕ Not usable」，它的「Details ›」顯示 "The receipt … cannot be read (the system could not read it). Ask the
+  administrator to check the service log for the cause, then try again."，其他角色的檔案照樣可用。系統拒絕讀取
+  `configs/deployment.yaml` 時也一樣，顯示在每個角色的位址："<repository>/configs/deployment.yaml is present and
+  could not be read (the server has too many open files). Ask the administrator to check the open-file limit,
+  then try again."（那裡的伺服器路徑和以前一樣都隱藏）；Get 則在 "The source settings cannot be read: " 之後
+  說明。之前兩者都顯示系統的原文（"(<它的訊息>)"、"(OSError: [Errno 24] Too many open files: …)"）。服務日誌記錄
+  檔案與例外；原因消除後，下一次畫面會重新讀取檔案；內容無效的收據或 YAML 檔保留它自己的說明。
 - **Add a file**：標題下方是從匯入資料夾中該角色的檔案挑選（本體為 `.obo` 或 `.owl`，註解檔為 `.hpoa`、`.txt` 或
   `.tsv`；挑選欄位不畫出自己的標籤，螢幕閱讀器讀到的名稱是「File in the import folder」），再按 **Add**；下方寫「The
   import folder is on the server, set in Settings › Data locations. Up to 1 GB. Copied, never moved, and checked as
@@ -4246,7 +4262,19 @@ check the GPU lock, so training did not start. Ask the administrator …"，因�
 重新讀取已儲存的設定檔，最先失敗的是這次讀取，啟動會以 "The saved settings file … cannot be read (OSError:
 Too many open files)" 被拒絕，直到檔案變更或服務重新啟動為止。*2026-12-19（BACKLOG 120）：* 現在這樣的
 啟動也說同樣的話，之後的子模型以這段文字顯示「✕ Refused」，而下一次啟動會重新讀取檔案（測試執行會先檢查
-報告的位置，以同一原因的文字與下一步說明這個位置無法檢查；修正第 1 輪）。
+報告的位置，以同一原因的文字與下一步說明這個位置無法檢查；修正第 1 輪）。*2026-12-20（BACKLOG 122，N3）：*
+工作開始前其他可能被系統拒絕的步驟，也依同樣的原因分類、在各自實際失敗的步驟說明，對每位檢視者都絕不顯示系統的
+原文：Fine-tune 啟動時讀取資料集的 split_manifest.json（"The dataset's split_manifest.json cannot be read now
+(the server has too many open files). Ask the administrator to check the open-file limit, then try again.
+Nothing was started."；之前顯示 "([Errno 24] Too many open files: '<路徑>')"，顯示了資料集指紋時則是
+"(OSError)"）、測試執行啟動時載入檢查它的程式碼（"The server could not load the code that checks a test run
+(…). …"；之前啟動直接失敗，頁面只顯示非預期錯誤）、列出報告存放處（"The report store … cannot be listed (…),
+so …"）與建立結果資料夾，以及資料工作的紀錄（"A package export could not be recorded (…), so a restart could
+not recover it. …"）或它的進度資料夾。連結無法解析的工作區、cohort.json 無法讀取的 cohort 版本，在每個清單與
+啟動的拒絕訊息中也以同樣方式說明。文字為 "(the server has too many open files)"、"(permission to <read、
+write …> it is denied)" 或 "(the system could not <read、write …> it)"，接著是下一步：檢查開啟檔案數上限、
+檔案的權限或服務日誌，然後再試一次。服務日誌記錄位置與例外；原因消除後，下一次啟動就能進行，不必修改任何
+檔案，也不必重新啟動服務。內容無法讀取的檔案（不是 JSON 的 manifest）保留它自己的說明。
 **Data Paths 與它的 Save Path 已移除**：workspace 由 run bar 選擇，儀表板不再
 讀取或寫入伺服器工作目錄中的 `.shepherd_training_config.json`（留在那裡的檔案會被忽略；是否
 提供「Save as the default dataset」是擁有者要決定的問題）。參數放不進視窗時（兩個收合區都收合時，

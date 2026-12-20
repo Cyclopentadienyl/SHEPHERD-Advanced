@@ -3245,6 +3245,14 @@ a read of the file after Apply's own is refused, so that lock's place cannot be 
 nothing and says "Nothing was applied: The GPU lock … cannot be checked against the workspaces
 folder, so it is not written: The saved settings file … cannot be read (…): the workspaces folder
 is not known. Ask the administrator to …, then try again." (it applied without taking that lock).
+*2026-12-20 (BACKLOG 122, N3):* Save, Apply and Replace open the file's lock before they read it;
+a lock the system refuses to open is said as that step, "Nothing was saved: the settings file's
+lock …/deployment.json.lock cannot be opened (the server has too many open files). Ask the
+administrator to check the open-file limit, then try again." ("Saved, not applied yet: …",
+"Nothing was replaced: …"), and a write or a rename the system refuses as "… cannot be written
+(…)" or "… cannot be renamed (…)" with the class's step. They said "… cannot be written ([Errno
+24] Too many open files: '….lock')", a write that was never tried. Nothing is changed, and the
+next Save or Apply, the cause gone, goes ahead. Operator only, as before.
 
 **For a read-only browser** every path reads "Set (path hidden)", the sources stay, and every box
 and button is locked. One notice above the rows says what that means, "🔒 Folder paths are hidden
@@ -4078,7 +4086,19 @@ with no receipt); **Version**, what the newest ready file declares, or "Not decl
   version it declares, how far it was checked and how it was acquired, its receipt behind
   "Details ›". A file with no receipt has **Check**, which makes checking it that role's part of
   the next Get. A file the latest job did not keep reads "✕ Not kept. …", why and the addresses
-  tried behind "Details ›".
+  tried behind "Details ›". *2026-12-20 (BACKLOG 122, N3):* a read of the source files folder the
+  system refuses (a file's receipt, its folder's listing, the file's check, the roles' folders)
+  is said at its step with its cause in our words and the next step for the administrator, for a
+  read-only browser and an operator alike, never the system's text: the file reads "✕ Not usable",
+  and its "Details ›" "The receipt … cannot be read (the system could not read it). Ask the
+  administrator to check the service log for the cause, then try again." The other roles' files
+  stay usable. So does a read of `configs/deployment.yaml` the system refuses, in every role's
+  address: "<repository>/configs/deployment.yaml is present and could not be read (the server
+  has too many open files). Ask the administrator to check the open-file limit, then try again."
+  (every server path there hidden, as before); a Get says it after "The source settings cannot
+  be read: ". Both said the system's text ("(<its message>)", "(OSError: [Errno 24] Too many open
+  files: …)"). The service log has the file and the exception, and the next drawing, the cause
+  gone, reads the file again; a receipt or a YAML file whose content is invalid keeps its own words.
 - **Add a file**: the title over a pick among the import folder's files of that role (`.obo` or
   `.owl` for an ontology, `.hpoa`, `.txt` or `.tsv` for the annotations; the pick draws no label
   of its own, and a screen reader names it "File in the import folder"), then **Add**; "The
@@ -4531,7 +4551,24 @@ the start was refused with "The saved settings file … cannot be read (OSError:
 files)" until the file changed or the service restarted. *2026-12-19 (BACKLOG 120):* such a start
 says the same words now, the children after it "✕ Refused" with them, and the next start reads
 the file again (a test run, which checks its report's place first, says that this place cannot
-be checked, in the same class's words and step; fix round 1).
+be checked, in the same class's words and step; fix round 1). *2026-12-20 (BACKLOG 122, N3):* the
+other steps before a job that the system can refuse say the same classes, each at its own stage,
+for every viewer, never the system's text: a Fine-tune start's read of the dataset's
+split_manifest.json ("The dataset's split_manifest.json cannot be read now (the server has too
+many open files). Ask the administrator to check the open-file limit, then try again. Nothing
+was started."; it said "([Errno 24] Too many open files: '<path>')", or "(OSError)" with the
+dataset's fingerprint shown), a test run's start loading the code that checks it ("The server
+could not load the code that checks a test run (…). …"; the start failed with the page's
+unexpected error), listing its report store ("The report store … cannot be listed (…), so …")
+and making its outcome's folder, and a data job's record ("A package export could not be
+recorded (…), so a restart could not recover it. …") or its progress folder. A workspace whose
+link cannot be resolved and a cohort version whose cohort.json cannot be read are said the same
+way in every list and in a start's refusal. The words are "(the server has too many open
+files)", "(permission to <read, write, …> it is denied)" or "(the system could not <read, write,
+…> it)", then the step: check the open-file limit, the file's permissions or the service log,
+then try again. The service log has the place and the exception; once the cause is gone the next
+start goes ahead, with no change to any file and no restart. A file whose content cannot be read
+(a manifest that is not JSON) keeps its own words.
 **Data Paths and its Save Path are gone**: the workspace
 is the run bar's choice, and the dashboard no longer reads or writes
 `.shepherd_training_config.json` in the server's working directory (a file left there is
