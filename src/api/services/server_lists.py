@@ -244,6 +244,12 @@ class WorkspaceItem:
     the package's folder name), from its import records
     (`package_format.read_import_records`, the package round, 2026-12-01), None
     when none was; descriptive only, never consulted to skip a check.
+    `refused` is the class (`system_refusals.CLASSES`) of a read the system
+    refused that leaves its dataset unknown (its entry's resolve, its
+    split_manifest.json's read; `not_trainable` says it), None otherwise, so a
+    reader that decides by which dataset a workspace holds never takes it for
+    another (N3 fix round 6, P6-2, 2026-12-20: the import preview offered a
+    dataset here as a new one).
     """
 
     name: str
@@ -256,6 +262,7 @@ class WorkspaceItem:
     train_samples: Optional[int] = None
     val_samples: Optional[int] = None
     imported: Optional[Dict[str, Any]] = None
+    refused: str | None = None
 
 
 @dataclass(frozen=True)
@@ -612,7 +619,9 @@ def _workspace_item(root: Path, entry: Path) -> WorkspaceItem:
         problem = f"{name} cannot be resolved {_unresolved(entry, exc)}"
         return WorkspaceItem(name, None, False, problem, _not_read(problem),
                              {"state": "not_recorded", "built_at": None,
-                              "code_revision": None, "reason": problem})
+                              "code_revision": None, "reason": problem},
+                             refused=(system_refusals.cause_class(exc)
+                                      if isinstance(exc, OSError) else None))
     if not _inside(resolved, root):
         problem = (f"{name} resolves to {resolved}, outside the workspaces root {root}, so it "
                    "is not in the server's one workspace namespace")
@@ -623,7 +632,7 @@ def _workspace_item(root: Path, entry: Path) -> WorkspaceItem:
     try:
         manifest = read_split_manifest(resolved)
     except (ValueError, OSError) as exc:
-        problem, why = str(exc), str(exc)
+        problem, why, refused = str(exc), str(exc), None
         if isinstance(exc, OSError):
             # A read the system refused (N3 fix round 5, the sweep; probe 4's O1): by its class
             # and step, as Export…'s source files box says the same read, never its text.
@@ -632,11 +641,11 @@ def _workspace_item(root: Path, entry: Path) -> WorkspaceItem:
             logger.warning("The workspace's manifest %s could not be read (%s).", path, said,
                            exc_info=exc)
             problem = f"{path} could not be read ({said}). {step}"
-            why = said
+            why, refused = said, system_refusals.cause_class(exc)
         return WorkspaceItem(
             name, None, False, problem,
             _not_read(f"not read: the workspace has no readable split_manifest.json ({why})"),
-            read_workspace_build(resolved, None)._asdict(),
+            read_workspace_build(resolved, None)._asdict(), refused=refused,
         )
     fingerprint = manifest.identity.sha256
 

@@ -1200,6 +1200,40 @@ def test_a_refilled_import_says_a_refused_preview_once_and_a_kept_read_chooses_n
         assert dp.read_import(None)["chosen"] == ps.LAB_A and asked["previewed"] == [ps.LAB_A]
 
 
+def test_a_chosen_package_whose_preview_is_refused_says_why_once_and_needs_no_other(
+        world, monkeypatch):
+    """**N3 fix round 6, P6-2 on the form** (BACKLOG 122): a complete package chosen whose
+    preview the service refuses (since this round also when whether its dataset is here
+    cannot be known: the workspaces root's listing or a workspace's split manifest read
+    refused by the system) says the refusal once, under the list, offers no new workspace
+    (no field, no "What it adds here"), and its need line beside the dimmed Import package
+    said "Choose a complete package first." of the complete package chosen; now "The package
+    cannot be previewed now."."""
+    from src.api.services import packages
+    from src.api.services.server_lists import ServerListRefused
+
+    words = ("Whether this package's dataset is here already cannot be known: the workspaces "
+             "root cannot be listed (the server has too many open files). Ask the "
+             "administrator to check the open-file limit, then try again.")
+
+    def refused(name, environ=None):
+        raise ServerListRefused(words)
+
+    listed = ps.item(ps.LAB_A)
+    with ps.answering(monkeypatch, packages_listed=ps.listing([listed]), previews={},
+                      facts=ps.folder()):
+        monkeypatch.setattr(packages, "preview_import", refused)
+        read = dp.read_import(ps.LAB_A)
+    assert read["chosen"] == ps.LAB_A and read["preview"] is None and read["problem"] == words
+    out = _draw(dsp.read_datasets(), dp.IMPORT_FORM, read=read, values=dp.fresh_values(read))
+    lead, foot = _text(out["lead"]), _text(out["foot"])
+    assert f"{lead} {foot}".count(words) == 1, (lead, foot)
+    assert foot == "○ The package cannot be previewed now.", foot
+    assert "complete package" not in foot and pp.ADDS_HERE not in lead
+    assert out["imp"]["visible"] is False and out["target"]["visible"] is False
+    assert out["go"]["interactive"] is False and out["drawn"]["go"] is False
+
+
 def test_a_redraw_d8_refuses_reads_no_package_list_preview_or_plan(world, page, monkeypatch):
     """Review P5-R2 and P5-R5 (E.8): a read-only viewer's redraw over a package job, running,
     an export that wrote its package, a failed import or a failed export, reads no package

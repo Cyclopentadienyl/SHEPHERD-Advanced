@@ -2495,3 +2495,134 @@ def _in_staging(folder) -> bool:
     from src.kg import source_store
 
     return source_store.INCOMING in Path(folder).parts
+
+
+# ---------------------------------------------------------------------------
+# N3 fix round 6 (BACKLOG 122): the import job's own check of a workspace here, and of the
+# new workspace it staged, a read of its split_manifest.json or its dataset record refused
+# ---------------------------------------------------------------------------
+def _ended_import_card(job_id, package, b, error, stage):
+    from src.evaluation.package_transfer import record_refusal
+    from src.webui.components import package_panel as pp
+
+    root, sources = b
+    recorded = _Said()
+    record_refusal(recorded, error)
+    job = {"job_id": job_id, "kind": "package_import", "status": "failed",
+           "started": "2026-12-20T07:40:00Z", "ended": "2026-12-20T07:45:00Z",
+           "error_message": None,
+           "inputs": {"transfer_dir": str(package.parent), "sources_dir": str(sources),
+                      "workspaces_root": str(root)},
+           "progress": {"stage": stage, "items": {
+               "refusal": {"level": "refused", **recorded.said["refusal"]}}},
+           "after_publish": False}
+    return _plain(pp.import_ended_html(pp._with_roots(job)))
+
+
+def _plain(html: str) -> str:
+    import re
+    from html import unescape
+
+    return " ".join(unescape(re.sub(r"<[^>]+>", " ", html)).split())
+
+
+def _refusing_open(monkeypatch, target, code, marker):
+    """`Path.open` of `target` (a callable telling the file) refused with ``OSError(code,
+    marker)``; every other open the real one."""
+    real = Path.open
+
+    def opener(self, *args, **kwargs):
+        if target(Path(self)):
+            raise OSError(code, marker, str(self))
+        return real(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "open", opener)
+
+
+_READ_FILES = {"manifest": ("split_manifest.json", "split_manifest.json"),
+               "record": ("kg.provenance.json", "the dataset record kg.provenance.json")}
+
+
+@pytest.mark.parametrize("read", ["manifest", "record"])
+@pytest.mark.parametrize("errno_name", ["EMFILE", "EIO", "EACCES"])
+def test_an_import_into_a_workspace_here_whose_read_the_system_refuses_says_its_class(
+        pkg, b, monkeypatch, caplog, read, errno_name):
+    """**N3 fix round 6, P6-1** (BACKLOG 122; the probe of wt/n3's head 5a6614b3,
+    2026-12-20): an import into a workspace here checks it as it is (`_reused_workspace`,
+    through `verify_workspace`), and took every exception for a workspace that fails its
+    checks: a refused read of its split_manifest.json was "the workspace fixture here does not
+    pass its own checks; Ref: OSError", a refused read of its dataset record (R2) R2's words
+    cut before their step, reason ``workspace``, and the end card had no next step at all
+    (the preview never reads the target's record, so a record the service may not read
+    reached this card every time). Now the read's refusal at the workspace step, by its
+    class, its reason the class's code (the card's and the last words' step the class's),
+    logged once, the workspace as it was; without the fault the same import goes."""
+    import logging
+
+    import src.evaluation.package_transfer as pt
+    from src.config import system_refusals
+    from src.kg.source_store import READ_REFUSED
+    from tests.fixtures.refused_reads import CLASSES
+
+    package = pkg()
+    _import(package, b)
+    root, _sources = b
+    ws = root / "fixture"
+    name, said_file = _READ_FILES[read]
+    target = (ws / name).resolve()
+    before = tree(ws)
+    marker, refused = f"N3R6_IMPORT_{read}_{errno_name}", CLASSES[errno_name]
+    job_id = "package_import-20261201-000000-f6f6f6"
+    with monkeypatch.context() as patched, caplog.at_level(logging.WARNING):
+        _refusing_open(patched, lambda path: path.resolve() == target,
+                       getattr(errno, errno_name), marker)
+        error = _refused(package, b, READ_REFUSED[refused], name=None, into="fixture",
+                         job_id=job_id)
+    said, step = system_refusals.words(refused, "read"), system_refusals.next_step(refused)
+    words = f"{said_file} in the workspace fixture here could not be read on this server ({said})."
+    assert (error.words, error.stage) == (words, "workspace"), error.words
+    assert pt.refusal_words(error) == f"{words} {step}"
+    logged = [rec for rec in caplog.records if rec.exc_info and marker in str(rec.exc_info[1])]
+    assert len(logged) == 1 and str(target) in logged[0].getMessage(), \
+        [rec.getMessage() for rec in caplog.records]
+    card = _ended_import_card(job_id, package, b, error, "workspace")
+    assert card.startswith(f"✕ Not imported: {words}"), card
+    assert card.count(step) == 1, card
+    assert [text for text in (marker, "Errno", "Error", "does not pass", "a server path")
+            if text in card] == [], card
+    assert tree(ws) == before
+    result = _import(package, b, name=None, into="fixture",
+                     job_id="package_import-20261201-000000-f7f7f7")
+    assert result.created is False
+
+
+@pytest.mark.parametrize("read", ["manifest", "record"])
+def test_a_new_workspace_s_staged_read_the_system_refuses_is_said_by_its_class(
+        pkg, b, monkeypatch, caplog, read):
+    """**N3 fix round 6, P6-1, the same root at the new workspace's check** (BACKLOG 122):
+    the import's check of the workspace it staged (`_new_workspace`: its split manifest, then
+    `verify_workspace`) caught every exception as "the package's workspace does not pass its
+    own checks", a refused read by its kind ("; Ref: PermissionError") or R2's words cut, with
+    reason ``workspace``. Now the read's refusal by its class at the workspace step, its
+    reason the class's code, logged once; nothing is left; without the fault it imports."""
+    import logging
+
+    from src.config import system_refusals
+    from src.kg.source_store import READ_REFUSED
+
+    package = pkg()
+    root, _sources = b
+    name, said_file = _READ_FILES[read]
+    staged = root.resolve() / f".build-{JOB}" / name
+    marker = f"N3R6_STAGED_{read}"
+    with monkeypatch.context() as patched, caplog.at_level(logging.WARNING):
+        _refusing_open(patched, lambda path: path == staged, errno.EACCES, marker)
+        error = _refused(package, b, READ_REFUSED[system_refusals.PERMISSION])
+    said = system_refusals.words(system_refusals.PERMISSION, "read")
+    assert (error.words, error.stage) == (
+        f"{said_file} in the package's workspace could not be read on this server ({said}).",
+        "workspace"), error.words
+    logged = [rec for rec in caplog.records if rec.exc_info and marker in str(rec.exc_info[1])]
+    assert len(logged) == 1, [rec.getMessage() for rec in caplog.records]
+    _untouched(b)
+    assert _import(package, b).created is True

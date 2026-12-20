@@ -1562,3 +1562,152 @@ def test_the_command_in_process_says_a_kept_file_whose_open_finds_no_descriptor_
     assert (item["reason"], item["cause"]) == (words, READ_REFUSED[system_refusals.OPEN_FILES])
     assert not any(drive.iterdir())
     assert main(_argv(request, tmp_path / "again.progress.json")) == 0
+
+
+# ---------------------------------------------------------------------------
+# N3 fix round 6 (BACKLOG 122): the export job's own check of the workspace, a read of
+# its split_manifest.json or of its dataset record the system refuses
+# ---------------------------------------------------------------------------
+#: What the export's check says it could not read, by the read refused.
+_CHECK_READS = {"manifest": "split_manifest.json in this workspace",
+                "record": "the dataset record kg.provenance.json in this workspace"}
+
+
+def _check_target(world, read: str) -> Path:
+    from src.kg.provenance import PROVENANCE_FILENAME
+
+    name = "split_manifest.json" if read == "manifest" else PROVENANCE_FILENAME
+    return (Path(world.workspace) / name).resolve()
+
+
+@pytest.mark.parametrize("read", ["manifest", "record"])
+@pytest.mark.parametrize("errno_name", ["EMFILE", "EIO", "EACCES", "EPERM"])
+def test_the_export_s_own_check_of_a_workspace_read_the_system_refuses_says_its_class(
+        mine, monkeypatch, caplog, read, errno_name):
+    """**N3 fix round 6, P6-1** (BACKLOG 122; the probe of wt/n3's head 5a6614b3,
+    2026-12-20): the export job's own check of the workspace (`_checked_workspace`, through
+    `verify_workspace`) took every exception for a workspace that fails its checks: a read of
+    its split_manifest.json the system refused was "this workspace does not pass its own
+    checks; Ref: PermissionError", a refused read of its dataset record (R2) R2's words cut
+    at 300 characters before their step, both with reason ``not_exportable``, so the end card
+    said "Rebuild the workspace, then export again.", which mends no refused read. Now the
+    refusal is the read's at the check stage, by its class ("<file> in this workspace could
+    not be read on this server (<class>)."), its reason the class's code, so the card says the
+    class's step for the administrator and no other; logged once; the next export goes."""
+    import logging
+
+    from src.config import system_refusals
+    from src.evaluation.package_transfer import record_refusal
+    from src.kg.source_store import READ_REFUSED
+    from src.webui.components import package_panel as pp
+    from tests.fixtures.refused_reads import CLASSES
+
+    world, drive = mine
+    target = _check_target(world, read)
+    marker, refused = f"N3R6_CHECK_{read}_{errno_name}", CLASSES[errno_name]
+    code, real = getattr(errno, errno_name), Path.open
+
+    def opener(self, *args, **kwargs):
+        if Path(self).resolve() == target:
+            raise OSError(code, marker, str(self))
+        return real(self, *args, **kwargs)
+
+    request = export_request(world, drive)
+    caplog.clear()
+    with monkeypatch.context() as patched, caplog.at_level(logging.WARNING):
+        patched.setattr(Path, "open", opener)
+        error = _refused(request, READ_REFUSED[refused])
+    said, step = system_refusals.words(refused, "read"), system_refusals.next_step(refused)
+    words = f"{_CHECK_READS[read]} could not be read on this server ({said})."
+    assert (error.words, error.stage) == (words, "checking"), error.words
+    logged = [rec for rec in caplog.records if rec.exc_info and marker in str(rec.exc_info[1])]
+    assert len(logged) == 1 and str(target) in logged[0].getMessage(), \
+        [rec.getMessage() for rec in caplog.records]
+    recorded = _Recorded()
+    record_refusal(recorded, error)
+    card = _ended_card(drive, world.sources, recorded.items, "checking")
+    assert card.startswith(f"✕ Not exported: {words} No package was written. {step}"), card
+    assert card.count(step) == 1, card
+    assert [text for text in (marker, "Errno", "Error", "does not pass", "a server path",
+                              *pp.EXPORT_NEXT.values()) if text in card] == [], card
+    assert _export(request).path.name == request.name
+
+
+#: A driver for the real command: every `Path.open` of the file `N3_TARGET` refused with
+#: ``OSError(N3_ERRNO, N3_MARK)``, as the service account meets a workspace file it may not
+#: read (probe 6's `p6_export_check_tail.py`).
+CHECK_REFUSING_DRIVER = textwrap.dedent('''\
+    import errno, os, runpy, sys
+    from pathlib import Path
+    sys.path.insert(0, {repo!r})
+    target, mark = Path(os.environ["N3_TARGET"]).resolve(), os.environ["N3_MARK"]
+    code = getattr(errno, os.environ["N3_ERRNO"])
+    real = Path.open
+    def opener(self, *args, **kwargs):
+        if Path(self).resolve() == target:
+            raise OSError(code, mark, str(self))
+        return real(self, *args, **kwargs)
+    Path.open = opener
+    sys.argv = [{script!r}, *sys.argv[1:]]
+    runpy.run_path({script!r}, run_name="__main__")
+''')
+
+
+@pytest.mark.parametrize("read", ["manifest", "record"])
+@pytest.mark.parametrize("errno_name", ["EIO", "EACCES"])
+def test_the_command_says_a_workspace_read_its_check_meets_refused_by_its_class(
+        mine, tmp_path, read, errno_name):
+    """**N3 fix round 6, P6-1, through the real command** (BACKLOG 122; probe 6's
+    `test_p6_export_command_check_of_the_workspace_read_refused`): the workspace's
+    split_manifest.json or dataset record read refused at the job's check. The last words
+    were "Not exported: this workspace does not pass its own checks; Ref: OSError" (or R2's
+    words, absolute paths and all, cut), the recorded reason ``not_exportable`` and the card's
+    step "Rebuild the workspace, then export again.". Now the last words are the read's
+    refusal by its class and the class's step, the progress holds the class's code, the card
+    says the class's step alone, the marker is only in the logged traceback, and the same
+    command without the fault exports."""
+    from src.api.services import training_manager as tm
+    from src.config import system_refusals
+    from src.kg.source_store import READ_REFUSED
+    from src.utils.job_progress import read_progress
+    from src.webui.components import package_panel as pp
+    from tests.fixtures.refused_reads import CLASSES
+
+    world, drive = mine
+    request = export_request(world, drive)
+    target = _check_target(world, read)
+    marker, refused = f"N3R6_CMD_{read}_{errno_name}", CLASSES[errno_name]
+    driver = tmp_path / "check_refusing.py"
+    driver.write_text(CHECK_REFUSING_DRIVER.format(repo=str(REPO), script=str(SCRIPT)))
+    progress = tmp_path / f"{request.job_id}.progress.json"
+    done = subprocess.run([sys.executable, str(driver), *_argv(request, progress)],
+                          stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=300,
+                          env=_env(N3_TARGET=str(target), N3_ERRNO=errno_name, N3_MARK=marker))
+    said, step = system_refusals.words(refused, "read"), system_refusals.next_step(refused)
+    words = f"{_CHECK_READS[read]} could not be read on this server ({said})."
+    tail = tm.OutputTail(request.job_id)
+    kept = [line for printed in done.stdout.splitlines() for line in tail.feed(printed)] + tail.close()
+    assert done.returncode == 1, done.stdout[-3000:]
+    assert kept[-1] == f"Not exported: {words} {step}", kept[-3:]
+    assert [line for line in kept if marker in line] == [], kept
+    assert done.stdout.count(marker) == 1, done.stdout[-3000:]
+    state = read_progress(progress)
+    item = state["items"]["refusal"]
+    assert (item["level"], item["reason"], item["cause"]) == ("refused", words,
+                                                              READ_REFUSED[refused]), item
+    job = {"job_id": request.job_id, "kind": "package_export", "status": "failed",
+           "started": "2026-12-20T07:40:00Z", "ended": "2026-12-20T07:45:00Z",
+           "error_message": "Process exited with code 1\n\n--- Last output ---\n"
+                            + "\n".join(kept[-3:]),
+           "inputs": {"transfer_dir": str(drive), "sources_dir": str(world.sources)},
+           "progress": {"stage": state["stage"], "items": state["items"]},
+           "after_publish": False}
+    card = _plain(pp.export_ended_html(pp._with_roots(job)))
+    assert card.startswith(f"✕ Not exported: {words} No package was written. {step}"), card
+    assert "Stage Check what is exported" in card and card.count(step) == 1, card
+    assert [text for text in (marker, "Errno", "Error", "does not pass",
+                              *pp.EXPORT_NEXT.values()) if text in card] == [], card
+    assert not any(drive.iterdir())
+    again = subprocess.run([sys.executable, str(SCRIPT), *_argv(request, progress)],
+                           capture_output=True, text=True, timeout=300, env=_env())
+    assert again.returncode == 0, again.stderr[-2000:]

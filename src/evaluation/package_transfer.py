@@ -182,6 +182,7 @@ from src.kg.artifacts import (
     GRAPH_ARTIFACTS,
     MANIFEST_FILENAME,
     WORKSPACE_BUILD_FILENAME,
+    DatasetRecordRefused,
     read_split_manifest,
     read_workspace_build,
 )
@@ -437,6 +438,41 @@ def _checks_said(exc: Exception, checked: str) -> str:
     logger.warning("The checks of the workspace %s failed unexpectedly", checked,
                    exc_info=(type(exc), exc, exc.__traceback__))
     return f"; Ref: {exception_line(exc)}"
+
+
+def _checks_refused(exc: Exception, ws: Path, subject: str, reason: str, stage: str,
+                    refused: Callable[[str, str, str], TransferRefused]) -> TransferRefused:
+    """**A package job's own check of a workspace on this server, refused** (the three
+    catches of `verify_workspace` and the readers beside it: the export's workspace, the
+    import's workspace here and the new workspace it staged). **A read the system refused**
+    is said by its class at `stage`, its reason the class's code, whose next step for the
+    administrator a page and the job's last words say (`refused_by_system`; N3 fix round 6,
+    P6-1, 2026-12-20): an `OSError` (a file's absence or kind aside, which the checks' own
+    words name) as "<the file in `ws`> in <subject> could not be read on this server
+    (<class>).", logged once with the file; the dataset record's read (R2, a
+    `DatasetRecordRefused` with its class, logged where it was read) as "the dataset record
+    kg.provenance.json in <subject> …". They had been "<subject> does not pass its own
+    checks; Ref: PermissionError" or R2's words cut at `_SAID_MAX` before their step, with a
+    rebuild's step or none. Anything else is a check that failed (`_checks_said`), its
+    `reason`."""
+    if isinstance(exc, OSError) and not isinstance(exc, (FileNotFoundError,
+                                                         NotADirectoryError)):
+        try:
+            named = Path(os.fsdecode(exc.filename)).relative_to(ws).as_posix()
+        except (TypeError, ValueError):
+            named = "."
+        what = "a file" if named == "." else named
+        return refused_by_system(exc, f"{what} in {subject} could not be read on this server",
+                                 system_refusals.READ, stage, exc.filename or ws)
+    if isinstance(exc, DatasetRecordRefused) and exc.refused in system_refusals.CLASSES:
+        from src.kg.provenance import PROVENANCE_FILENAME
+
+        said = system_refusals.words(exc.refused, system_refusals.READ)
+        return TransferRefused(f"the dataset record {PROVENANCE_FILENAME} in {subject} could "
+                               f"not be read on this server ({said}).",
+                               reason=source_store.READ_REFUSED[exc.refused], stage=stage)
+    return refused(f"{subject} does not pass its own checks{_checks_said(exc, str(ws))}",
+                   reason, stage)
 
 
 def _now() -> str:
@@ -817,9 +853,8 @@ def _checked_workspace(request: ExportRequest, copies: List[_Copy]
     try:
         bound, _cohorts, digests, record = verify_workspace(ws)
     except Exception as exc:  # noqa: BLE001 - the consumers' readers' refusals, whatever their type
-        raise _export_refused(f"this workspace does not pass its own checks"
-                              f"{_checks_said(exc, str(ws))}", "not_exportable",
-                              "checking") from None
+        raise _checks_refused(exc, ws, "this workspace", "not_exportable", "checking",
+                              _export_refused) from None
     fingerprint = digests.get(MANIFEST_FILENAME)
     if fingerprint != request.fingerprint:
         raise _export_refused("this workspace is not the dataset that was chosen: its "
@@ -2113,9 +2148,8 @@ def _new_workspace(request: ImportRequest, package: Path, manifest: Manifest,
             fixture = (read_gene_fixture(staging, manifest_sha256=manifest.fingerprint)
                        if manifest.gene_fixture else None)
         except Exception as exc:  # noqa: BLE001 - the readers' refusals, whatever their type
-            raise _import_refused(f"the package's workspace does not pass its own checks"
-                                  f"{_checks_said(exc, str(staging))}", "workspace",
-                                  "workspace") from None
+            raise _checks_refused(exc, staging, "the package's workspace", "workspace",
+                                  "workspace", _import_refused) from None
         _check_sources_named(manifest, record)
         built = read_workspace_build(staging, manifest.fingerprint)
         logger.info("The package's build record is %s.", built.state)
@@ -2205,9 +2239,8 @@ def _reused_workspace(request: ImportRequest, package: Path, manifest: Manifest,
     try:
         bound, _cohorts, digests, record = verify_workspace(workspace)
     except Exception as exc:  # noqa: BLE001 - the readers' refusals, whatever their type
-        raise _import_refused(f"the workspace {into} here does not pass its own checks"
-                              f"{_checks_said(exc, str(workspace))}", "workspace",
-                              "workspace") from None
+        raise _checks_refused(exc, workspace, f"the workspace {into} here", "workspace",
+                              "workspace", _import_refused) from None
     if digests.get(MANIFEST_FILENAME) != manifest.fingerprint:
         raise _import_refused(f"the workspace {into} here holds another dataset.", "workspace",
                               "workspace")

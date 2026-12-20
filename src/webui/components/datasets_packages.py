@@ -142,6 +142,10 @@ RESULTS_SHOWN = 4
 PACKAGE_ROW = "Package"
 NOT_LISTED_NOW = "The package is not in the transfer folder now."
 NOT_COMPLETE_NOW = "The package is not complete now."
+#: Beside a dimmed Import package: a complete package chosen whose preview the service refused,
+#: its words under the list (one cause: whether its dataset is here cannot be known; N3 fix
+#: round 6, P6-2, 2026-12-20).
+PREVIEW_REFUSED = "The package cannot be previewed now."
 
 
 def holds_words(item: Any) -> str:
@@ -987,8 +991,12 @@ def draw(view: Any, data: Mapping[str, Any], place: Any, job: Optional[Mapping[s
             usable, foot = import_need(preview, problems, values, access=access, slot=slot,
                                        data=data)
         elif listed:
-            first = ("choose a complete package first" if chosen_item is not None
-                     else "choose a package first")
+            # A complete package chosen whose preview was refused (said under the list) is not
+            # one to choose again (N3 fix round 6, P6-2: "Choose a complete package first.").
+            refused = chosen_item is not None and chosen_item.state == "complete" \
+                and bool(read.get("problem"))
+            first = ("choose a package first" if chosen_item is None
+                     else PREVIEW_REFUSED if refused else "choose a complete package first")
             if again:
                 first = (NOT_LISTED_NOW if chosen_item is None
                          else NOT_COMPLETE_NOW if chosen_item.state != "complete"

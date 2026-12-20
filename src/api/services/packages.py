@@ -151,6 +151,9 @@ RETRY_UNRECORDED = ("This export's record names no fingerprint for its model, so
 NOT_WRITABLE = "The service cannot write to the transfer folder."
 #: A form that no longer matches what the folder or this server holds (§C.3 step 2).
 CHANGED = "What the folder or this server holds changed since it was shown. Look at it again."
+#: Why a package's preview is refused when this server cannot tell whether its dataset is
+#: here (N3 fix round 6, P6-2, 2026-12-20): said before the refused read's words.
+HERE_UNKNOWN = "Whether this package's dataset is here already cannot be known"
 #: Nothing the package holds would be added (§C.4).
 EVERYTHING_HERE = "Everything in it is here already."
 #: Nothing but its test results would be added, and they cannot be (§C.4,
@@ -193,6 +196,23 @@ def _sentence(text: Any) -> str:
         return ""
     text = text[0].upper() + text[1:]
     return text if text.endswith((".", "?", "!")) else text + "."
+
+
+def _workspaces_here(environ: Mapping[str, str] | None) -> tuple[Any, ...]:
+    """**The listed workspaces, for a reader that decides by what is here** (the export
+    plan's workspace item, the import preview's same dataset, the import form's name):
+    `server_lists.list_workspaces`' items, or, when it offers none and says why (the
+    workspaces root's listing the system refused, R1), that refusal, never an empty list
+    taken for "nothing here" (N3 fix round 6, P6-2, 2026-12-20: the preview offered a dataset
+    here as a new one, the plan said "it is not listed now").
+
+    Raises:
+        ServerListRefused: the workspaces root cannot be listed now (its words).
+    """
+    listing = server_lists.list_workspaces(environ=environ)
+    if listing.problem is not None:
+        raise ServerListRefused(listing.problem)
+    return listing.items
 
 
 # =============================================================================
@@ -1037,8 +1057,13 @@ def plan_export(form: ExportForm, environ: Optional[Mapping[str, str]] = None) -
         ws = server_lists.resolve_workspace(form.workspace, environ=environ)
     except ServerListRefused as exc:
         raise _NotListed(WORKSPACE, _sentence(exc)) from None
-    item = next((entry for entry in server_lists.list_workspaces(environ=environ).items
-                 if entry.name == form.workspace), None)
+    try:
+        listed = _workspaces_here(environ)
+    except ServerListRefused as exc:
+        # The root's listing refused at this second reading (R1): its words, as at the first,
+        # never "it is not listed now" (N3 fix round 6, probe 6's P6-3, the same root as P6-2).
+        raise _NotListed(WORKSPACE, _sentence(exc)) from None
+    item = next((entry for entry in listed if entry.name == form.workspace), None)
     fingerprint = item.dataset_fingerprint if item is not None else None
     not_trainable = (None if item is not None and item.trainable
                      else (item.not_trainable if item is not None else "it is not listed now"))
@@ -1645,7 +1670,13 @@ def preview_import(package: str, environ: Optional[Mapping[str, str]] = None) ->
 
     Raises:
         ServerListRefused: no usable transfer folder, or `package` is not one
-            the server lists there.
+            the server lists there; or whether its dataset is here cannot be
+            known (`HERE_UNKNOWN`): the workspaces root's listing, or a listed
+            workspace's split manifest read or entry's resolve, refused by the
+            system (`WorkspaceItem.refused`) while no listed workspace holds it,
+            said by that refusal's class and step (N3 fix round 6, P6-2,
+            2026-12-20: such a workspace was taken for another dataset, so the
+            package was offered as a new one and imported a second time).
     """
     from src.evaluation.cohort import SPLIT_NAME
     from src.kg import source_store
@@ -1670,9 +1701,17 @@ def preview_import(package: str, environ: Optional[Mapping[str, str]] = None) ->
 
     root_setting = server_settings.workspaces_root(environ)
     root = Path(root_setting.value) if root_setting.available else None
-    listed = server_lists.list_workspaces(environ=environ).items if root is not None else ()
+    try:
+        listed = _workspaces_here(environ) if root is not None else ()
+    except ServerListRefused as exc:
+        raise ServerListRefused(_sentence(f"{HERE_UNKNOWN}: {exc}")) from None
     same_as = tuple(sorted(entry.name for entry in listed
                            if entry.dataset_fingerprint == manifest.fingerprint))
+    unknown = [entry for entry in listed if entry.refused is not None]
+    if not same_as and unknown:
+        # A workspace whose dataset a read the system refused leaves unknown may hold this
+        # one: never offered as new (N3 fix round 6, P6-2), said by that read's class and step.
+        raise ServerListRefused(_sentence(f"{HERE_UNKNOWN}: {unknown[0].not_trainable}"))
     into = same_as[0] if same_as else None
     suggested, suggested_taken = None, False
     into_dir: Optional[Path] = None
@@ -1839,16 +1878,23 @@ def check_import(form: ImportForm, preview: Optional[ImportPreview] = None,
         problems[WORKSPACES_ROOT] = preview._root_cause
     if not reuse and PACKAGE not in problems and preview._root is not None:
         name = form.name if isinstance(form.name, str) else ""
-        listed = {entry.name: entry for entry
-                  in server_lists.list_workspaces(environ=environ).items}
-        if not SPLIT_NAME.fullmatch(name):
-            problems[NAME] = f"{name[:80]!r} is not a workspace name. {NAME_RULE}"
-        elif name in listed:
-            problems[NAME] = (f"A workspace named {name} holds another dataset here. Choose a "
-                              "new name.")
-        elif os.path.lexists(preview._root / name):
-            problems[NAME] = (f"Something named {name} is in the workspaces folder already. "
-                              "Choose a new name.")
+        try:
+            listed = {entry.name: entry for entry in _workspaces_here(environ)}
+        except ServerListRefused as exc:
+            # The root's listing refused (R1): its words, never a name looked up in an empty
+            # list (N3 fix round 6, P6-2).
+            problems[WORKSPACES_ROOT] = _sentence(exc)
+        else:
+            if not SPLIT_NAME.fullmatch(name):
+                problems[NAME] = f"{name[:80]!r} is not a workspace name. {NAME_RULE}"
+            elif name in listed and listed[name].refused is None:
+                problems[NAME] = (f"A workspace named {name} holds another dataset here. "
+                                  "Choose a new name.")
+            elif name in listed or os.path.lexists(preview._root / name):
+                # A workspace whose dataset a read the system refused leaves unknown is said
+                # by its name, never as another dataset (N3 fix round 6, P6-2).
+                problems[NAME] = (f"Something named {name} is in the workspaces folder "
+                                  "already. Choose a new name.")
     for _layout, run, state in preview.runs:
         if state == "conflict":
             problems.setdefault(RUNS, f"Another run of this name is here: {run}. Nothing is "

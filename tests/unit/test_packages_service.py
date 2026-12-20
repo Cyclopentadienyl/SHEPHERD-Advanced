@@ -1195,6 +1195,195 @@ def test_a_source_kept_here_whose_read_the_system_refuses_is_never_to_add(
     assert dict(again.sources_causes) == {}
 
 
+def _refusing(monkeypatch, read, root, here, code, marker):
+    """The read of a dataset here that tells whether it is the package's, refused by the
+    system with ``OSError(code, marker)`` while `armed`: the workspaces root's listing
+    (``root``, R1), the split manifest's read (``manifest``) or the entry's resolve
+    (``resolve``, K00 §7 item 8 point 2) of the workspace `here`."""
+    armed = {"on": True}
+    if read == "root":
+        real_list = Path.iterdir
+
+        def lister(self):
+            if armed["on"] and Path(self) == Path(root):
+                raise OSError(code, marker, str(self))
+            return real_list(self)
+        monkeypatch.setattr(Path, "iterdir", lister)
+    elif read == "manifest":
+        target = (here / "split_manifest.json").resolve()
+        real_open = Path.open
+
+        def opener(self, *args, **kwargs):
+            if armed["on"] and Path(self).resolve() == target:
+                raise OSError(code, marker, str(self))
+            return real_open(self, *args, **kwargs)
+        monkeypatch.setattr(Path, "open", opener)
+    else:
+        real_resolve = Path.resolve
+
+        def resolve(self, strict=False):
+            if armed["on"] and self.name == here.name and \
+                    real_resolve(self.parent) == real_resolve(Path(root)):
+                raise OSError(code, marker, str(self))
+            return real_resolve(self, strict=strict)
+        monkeypatch.setattr(Path, "resolve", resolve)
+    return armed
+
+
+@pytest.mark.parametrize("read", ["manifest", "resolve", "root"])
+@pytest.mark.parametrize("errno_name", ["EMFILE", "EIO", "EACCES"])
+def test_a_dataset_here_whose_read_the_system_refuses_is_never_taken_for_absent(
+        world, made, drive, b, manager, monkeypatch, caplog, read, errno_name):
+    """**N3 fix round 6, P6-2** (BACKLOG 122; the probe of wt/n3's head 5a6614b3,
+    2026-12-20): the import preview finds the workspace holding the package's dataset by the
+    listed workspaces' fingerprints (`same_as`). It dropped the workspaces root's listing
+    refused (R1, `Listing.problem`) and took a workspace whose split manifest's read, or
+    whose entry's resolve, the system refused (its fingerprint unknown) for another dataset,
+    so it offered the package as a new dataset: "A workspace named fixture holds another
+    dataset here. Choose a new name." (or "Something named fixture is in the workspaces
+    folder already"), every run new, the refused read said nowhere; an import under a new
+    name then made a second workspace of the same dataset. Now the preview refuses: whether
+    the dataset is here cannot be known, in the read's words by its class with its step;
+    `check_import` and `start_import` refuse in the same words, as new or into it, so no
+    second copy is started; the form's read says it, with no preview; each refused read is
+    logged once; with the fault gone the preview goes into the workspace here."""
+    import errno
+    import logging
+
+    from src.api.services import packages
+    from src.api.services.server_lists import ServerListRefused
+    from src.config import system_refusals
+    from src.webui.components import datasets_packages as dp
+    from tests.fixtures.refused_reads import CLASSES
+
+    root, _sources = b
+    here = _same_dataset(world, root, WORKSPACE)
+    package = _on(drive, made["model"])
+    sha256 = packages.preview_import(package.name).item.manifest_sha256
+    marker, refused = f"N3R6_PREVIEW_{read}_{errno_name}", CLASSES[errno_name]
+    step = system_refusals.next_step(refused)
+    said = {"root": f"cannot be listed ({system_refusals.words(refused, 'list')}). {step}",
+            "manifest": f"{(here / 'split_manifest.json').resolve()} could not be read "
+                        f"({system_refusals.words(refused, 'read')}). {step}",
+            "resolve": f"{WORKSPACE} cannot be resolved "
+                       f"({system_refusals.words(refused, 'resolve')}). {step}"}[read]
+    armed = _refusing(monkeypatch, read, root, here, getattr(errno, errno_name), marker)
+    caplog.clear()
+    with caplog.at_level(logging.WARNING), pytest.raises(ServerListRefused) as caught:
+        packages.preview_import(package.name)
+    words = str(caught.value)
+    assert words.startswith("Whether this package's dataset is here already cannot be known: ")
+    assert words.endswith(said), words
+    assert [text for text in (marker, "Errno", "OSError", "another dataset", "Something named")
+            if text in words] == [], words
+    logged = [rec for rec in caplog.records if rec.exc_info and marker in str(rec.exc_info[1])]
+    assert len(logged) == 1, [rec.getMessage() for rec in caplog.records]
+    for name, into in ((f"{WORKSPACE}2", None), (WORKSPACE, None), (None, WORKSPACE)):
+        form = packages.ImportForm(package.name, sha256, name, into)
+        assert packages.check_import(form) == {packages.PACKAGE: words}, (name, into)
+    _refused_alike(packages.start_import,
+                   packages.ImportForm(package.name, sha256, f"{WORKSPACE}2", None),
+                   {packages.PACKAGE: words})
+    drawn = dp.read_import(package.name)
+    assert drawn["preview"] is None and "cannot be known" in drawn["problem"], drawn["problem"]
+    assert marker not in drawn["problem"]
+    assert sorted(os.listdir(root)) == [WORKSPACE]
+
+    armed["on"] = False
+    again = packages.preview_import(package.name)
+    assert (again.same_as, again.into, again.suggested) == ((WORKSPACE,), WORKSPACE, None)
+    assert packages.check_import(packages.ImportForm(package.name, sha256, None, WORKSPACE),
+                                 again) == {}
+
+
+@pytest.mark.parametrize("read", ["manifest", "root"])
+def test_check_import_says_no_false_name_while_a_workspace_read_is_refused(
+        world, made, drive, b, manager, monkeypatch, read):
+    """**N3 fix round 6, P6-2 at the form's check** (BACKLOG 122): `check_import` reads the
+    workspaces again for a new workspace's name, and dropped the same two refusals: the root's
+    listing refused (R1) said nothing (a name looked free), and a listed workspace whose split
+    manifest's read was refused was "A workspace named fixture holds another dataset here".
+    Now R1's words for the workspaces root, and, for a workspace whose dataset is unknown, the
+    fact that its name is taken, never another dataset."""
+    import errno
+    from dataclasses import replace
+
+    from src.api.services import packages
+    from src.config import system_refusals
+
+    root, _sources = b
+    package = _on(drive, made["model"])
+    if read == "root":
+        preview = packages.preview_import(package.name)
+        assert preview.into is None
+        here = root / WORKSPACE
+    else:
+        here = _same_dataset(world, root, WORKSPACE)
+        # A preview made before the dataset came here: the form offers a new workspace.
+        preview = replace(packages.preview_import(package.name), same_as=(), into=None,
+                          suggested=WORKSPACE, suggested_taken=False)
+    form = packages.ImportForm(package.name, preview.item.manifest_sha256, WORKSPACE, None)
+    armed = _refusing(monkeypatch, read, root, here, errno.EIO, "N3R6_CHECK_NAME")
+    problems = packages.check_import(form, preview)
+    step = system_refusals.next_step(system_refusals.OTHER_CAUSE)
+    if read == "root":
+        assert list(problems) == [packages.WORKSPACES_ROOT], problems
+        assert problems[packages.WORKSPACES_ROOT].startswith("The workspaces root ")
+        assert problems[packages.WORKSPACES_ROOT].endswith(
+            f"cannot be listed (the system could not list it). {step}"), problems
+    else:
+        assert problems == {packages.NAME: f"Something named {WORKSPACE} is in the workspaces "
+                                           "folder already. Choose a new name."}, problems
+    assert "N3R6_CHECK_NAME" not in str(problems)
+    armed["on"] = False
+    if read == "root":
+        assert packages.check_import(form, preview) == {}
+
+
+@pytest.mark.parametrize("errno_name", ["EMFILE", "EIO", "EACCES"])
+def test_an_export_plan_whose_second_listing_of_the_root_is_refused_says_it_never_not_listed(
+        at_a, manager, monkeypatch, caplog, errno_name):
+    """**N3 fix round 6, the same root at the export plan** (BACKLOG 122; probe 6's P6-3):
+    `plan_export` finds the workspace by a listing of the root, then reads the workspace list
+    for its item, and dropped that list's refusal (R1, `Listing.problem`): a root listing
+    refused there said "Not trainable: it is not listed now." Now R1's words, as at the first
+    listing; logged once; the next plan goes."""
+    import errno
+    import logging
+
+    from src.api.services import packages
+    from src.config import system_refusals
+    from tests.fixtures.refused_reads import CLASSES
+
+    world = at_a
+    root = Path(world.root)
+    real = Path.iterdir
+    seen = {"n": 0, "armed": True}
+    marker, refused = f"N3R6_PLAN_{errno_name}", CLASSES[errno_name]
+
+    def lister(self):
+        if seen["armed"] and Path(self) == root:
+            seen["n"] += 1
+            if seen["n"] == 2:
+                raise OSError(getattr(errno, errno_name), marker, str(self))
+        return real(self)
+
+    monkeypatch.setattr(Path, "iterdir", lister)
+    form = _form(world, name="ok")
+    caplog.clear()
+    with caplog.at_level(logging.WARNING):
+        problems = packages.check_export(form)
+    step = system_refusals.next_step(refused)
+    words = problems.get(packages.WORKSPACE, "")
+    assert words.startswith("The workspaces root ") and words.endswith(
+        f"cannot be listed ({system_refusals.words(refused, 'list')}). {step}"), problems
+    assert "not listed" not in words and marker not in words
+    logged = [rec for rec in caplog.records if rec.exc_info and marker in str(rec.exc_info[1])]
+    assert len(logged) == 1
+    seen["armed"] = False
+    assert packages.check_export(form) == {}
+
+
 def test_everything_here_already_is_said_and_refuses_the_start(world, made, drive, b,
                                                                manager, monkeypatch):
     """C.2's last relation, C.4: the same dataset, both runs here, the
