@@ -3142,7 +3142,12 @@ Holds 一行之下說明「▲ On this server's own disk: no drive is mounted th
   yet. Each one imported into it appears in Datasets › Evaluation data.」；*2026-11-29，在
   `claude/datasets-pipeline` 上：registry 與匯入資料夾的下一步指名匯入移去的 Datasets › Evaluation data
   （以前是「… appears in Research › Test.」），Source files folder 則是「Each file got or added appears in
-  Datasets › Sources.」*）；
+  Datasets › Sources.」*）；*2026-12-20（BACKLOG 122，N3 修正第 2 輪）：* 在 source files folder 中，系統拒絕
+  列出或檢查某個角色的資料夾時，會指名它，絕不當成空的："Holds at least 2 source files: <資料夾>/hpo cannot be
+  listed (permission to list it is denied). Ask the administrator to check the file's permissions, then try
+  again."，一個檔案都沒列出時則是 "Its contents cannot be listed: …"，每類原因的下一步只說一次。之前顯示
+  「Holds no source file yet. Each file got or added appears in Datasets › Sources.」（沒有空閒的檔案描述符時也
+  一樣），或只計算其他角色的檔案；
 - **Save**：儲存並立即套用（見下文）；被拒絕的值不會儲存任何東西，並說明原因；
 - **Create suggested folder**，用於尚未設定的必要資料夾：服務帳號 home 下的
   `~/SHEPHERD-data/workspaces`、`~/SHEPHERD-data/registry` 或 `~/SHEPHERD-data/import`（自 2026-11-29 起在
@@ -3956,7 +3961,13 @@ digest 在 source files folder 中找回（資料夾已不保存的檔案顯示�
   **Val samples**（兩者都沒有預設值）、**Val fraction**（0.15）、**Sample seed**（42）與 **Feature size**（128），「Checked
   by the same rules as the command line. How many the graph can hold is known once it is built.」。欄位一經修改，
   它的問題就寫在它下方；在那之前，表單的第一個需求寫在變暗的 **Build workspace** 旁（「○ Name the workspace
-  first.」）。
+  first.」）。*2026-12-20（BACKLOG 122，N3 修正第 2 輪）：* 系統拒絕列出或檢查某個角色的資料夾時，該角色的選單
+  下方以 Sources 的說法說明（"✕ <sources>/hpo cannot be listed (permission to list it is denied). Ask the
+  administrator to check the file's permissions, then try again."），Build workspace 旁顯示「○ The HPO files
+  cannot be read now.」；workspace 的 Sources (4) 中它的檔案顯示「✕ Cannot be read」，表格之後是同樣的說明。之前
+  顯示「○ No HPO file is ready. Get one in Sources.」與「○ Not kept here」（由套件帶來的 workspace 還有「Import its
+  workspace package with the source files to keep them here.」），但檔案其實保存著，建置也讀得到；原因消除後，
+  下一次畫面會再次提供它。
 - **Build workspace** 以所選檔案的確切 digest 啟動 runner 的建置資料工作（§4.5：再次檢查、暫存、整體檢查、以沒有
   任何東西佔用的名稱發布）。細節的位置接著顯示它的階段（Check the form、Load MONDO、Load HPO、Read the
   annotations、Build the graph、Write the files、Check the workspace、Publish）、「It runs on the server: leaving

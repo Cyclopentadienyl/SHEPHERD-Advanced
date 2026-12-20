@@ -3146,6 +3146,13 @@ line of its own (since 2026-11-25). With the box:
   `claude/datasets-pipeline`: the registry's and the Import folder's next step names Datasets ›
   Evaluation data, where the import moved (before, "… appears in Research › Test."), and the
   Source files folder's "Each file got or added appears in Datasets › Sources."*);
+  *2026-12-20 (BACKLOG 122, N3 fix round 2):* in a source files folder, a role's folder the
+  system refuses to list or check is named, never counted as empty: "Holds at least 2 source
+  files: <folder>/hpo cannot be listed (permission to list it is denied). Ask the administrator to
+  check the file's permissions, then try again.", or with no file listed "Its contents cannot be
+  listed: …", each class's step once. It had said "Holds no source file yet. Each file got or
+  added appears in Datasets › Sources." (with no free descriptor too), or counted the other
+  roles' files only;
 - **Save**: saves it and applies it at once (below); a refused value saves nothing and says why;
 - **Create suggested folder**, for a required folder that is not set: `~/SHEPHERD-data/workspaces`,
   `~/SHEPHERD-data/registry` or `~/SHEPHERD-data/import` (on `claude/datasets-pipeline` also
@@ -4150,6 +4157,15 @@ folder does not keep; a synthetic build has none).
   (128), "Checked by the same rules as the command line. How many the graph can hold is known
   once it is built." A field's problem stands under it once you change it; until then the form's
   first need stands beside the dimmed **Build workspace** ("○ Name the workspace first.").
+  *2026-12-20 (BACKLOG 122, N3 fix round 2):* a role whose folder the system refuses to list or
+  check says so under its select, as Sources says it ("✕ <sources>/hpo cannot be listed
+  (permission to list it is denied). Ask the administrator to check the file's permissions, then
+  try again."), and beside Build workspace "○ The HPO files cannot be read now."; in a
+  workspace's Sources (4) its file reads "✕ Cannot be read", with the same words after the
+  table. They had said "○ No HPO file is ready. Get one in Sources." and "○ Not kept here" (for a
+  workspace a package brought, "Import its workspace package with the source files to keep them
+  here."), though the file is kept and a build can read it; the next drawing, the cause gone,
+  offers it again.
 - **Build workspace** starts the runner's build data job with exactly the files chosen, by their
   digests (§4.5: checked again, staged, checked whole, published under a name nothing holds). The
   details' place then shows its stages (Check the form, Load MONDO, Load HPO, Read the
