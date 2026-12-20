@@ -159,7 +159,7 @@ from typing import (
 import yaml
 
 from src.api.services.response_models import UNEXPECTED_IN_LOG
-from src.config import deployment_settings, server_settings
+from src.config import deployment_settings, server_settings, system_refusals
 from src.config.deployment_settings import KEY_REGISTRY, KEY_TRANSFER_DIR
 from src.config.atomic_json import ensure_directory, write_json_atomic
 from src.config.serving_device import requested_serving_device
@@ -508,6 +508,30 @@ def start_failure_words(kind: JobType, exc: BaseException | None = None, *,
                 "the administrator to check the service log for the cause, then try again.")
     return (f"The server could not start the process for {subject}. Ask the administrator "
             "to check the service log for the cause, then try again.")
+
+
+def refusal_logged(exc: OSError, verb: str, what: str) -> Tuple[str, str]:
+    """**A step the system refused before a job started, said by its class** (N3, BACKLOG
+    122; Codex's R9 review of 2026-12-20): `exc`'s class in our words for the refused
+    `verb` and its next step for the administrator (`system_refusals.refused_words`), the
+    caller saying the stage in its own subject, never the exception's text; `what` (the
+    stage and its place, a path the service log may name) and the exception are written to
+    the service log here, once, where it was caught."""
+    said, step = system_refusals.refused_words(exc, verb)
+    logger.warning("%s (%s).", what, said, exc_info=exc)
+    return said, step
+
+
+def _manifest_unreadable(workspace: Optional[Path], exc: OSError) -> str:
+    """Why a start whose read of `workspace`'s split_manifest.json the system refused
+    did not start (N3, a manifest read): the class and the next step; the file and the
+    exception in the service log. A manifest that is not one (its content) keeps the
+    reader's own words."""
+    from src.kg.artifacts import MANIFEST_FILENAME
+
+    said, step = refusal_logged(exc, system_refusals.READ,
+                                f"The dataset's {MANIFEST_FILENAME} in {workspace} cannot be read")
+    return f"The dataset's {MANIFEST_FILENAME} cannot be read now ({said}). {step}"
 
 
 #: **The data location a data job's staging is written for**, by kind, for the
@@ -2233,17 +2257,23 @@ class TrainingManager:
         expected_sha256=)`, P22-S2) and raises `DatasetChanged`, the refusal
         the training process says too. A value that is not a full SHA-256
         hexdigest is refused, and so is a manifest that cannot be read now:
-        nothing then says the run would use what was shown."""
+        nothing then says the run would use what was shown. A read the system
+        refused says its class and next step (N3, BACKLOG 122: it said
+        "(OSError)"); a manifest that is not one, the reader's refusal's type."""
         if not (isinstance(expected, str) and _SHA256.fullmatch(expected)):
             return ("The dataset fingerprint sent with the start is not a full SHA-256 "
                     "hexdigest, so the dataset cannot be checked. Nothing was started.")
         from src.kg.artifacts import MANIFEST_FILENAME, DatasetChanged, read_split_manifest
 
+        workspace: Optional[Path] = None
         try:
-            read_split_manifest(self.workspace_path(data_dir), expected_sha256=expected)
+            workspace = self.workspace_path(data_dir)
+            read_split_manifest(workspace, expected_sha256=expected)
         except DatasetChanged as exc:
             return f"{exc} Nothing was started."
-        except (ValueError, OSError) as exc:  # the reader's refusals name the path
+        except OSError as exc:
+            return f"{_manifest_unreadable(workspace, exc)} Nothing was started."
+        except ValueError as exc:  # the reader's refusals name the path
             return (f"The dataset's {MANIFEST_FILENAME} cannot be read now "
                     f"({type(exc).__name__}). Nothing was started.")
         return None
@@ -2343,7 +2373,9 @@ class TrainingManager:
                                      "artifacts").get("kg")
         except DatasetChanged as exc:
             return {**refused(str(exc)), "dataset_changed": True}
-        except (ValueError, OSError) as exc:  # the reader's refusals name the path
+        except OSError as exc:  # a read the system refused: its class (N3, BACKLOG 122)
+            return refused(_manifest_unreadable(workspace, exc))
+        except ValueError as exc:  # the reader's refusals name the path
             return refused(f"The dataset's {MANIFEST_FILENAME} cannot be read now ({exc}).")
 
         # The parent, read once, against the digest shown (the training

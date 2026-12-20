@@ -1234,6 +1234,137 @@ def test_a_parent_read_refused_says_no_loader_text_and_no_server_path(
     assert calls.calls == []
 
 
+#: N3 (BACKLOG 122): each errno a test injects, by its class, as the refusal says it:
+#: the class's words for a read and the next step for the administrator.
+N3_READ_WORDS = {
+    "EMFILE": ("the server has too many open files", "check the open-file limit"),
+    "ENFILE": ("the server has too many open files", "check the open-file limit"),
+    "EIO": ("the system could not read it", "check the service log for the cause"),
+    "EACCES": ("permission to read it is denied", "check the file's permissions"),
+    "EPERM": ("permission to read it is denied", "check the file's permissions"),
+}
+
+
+@pytest.mark.parametrize("errno_name", sorted(N3_READ_WORDS))
+@pytest.mark.parametrize("shown", [False, True], ids=["no fingerprint", "the fingerprint shown"])
+def test_a_finetune_start_whose_manifest_read_the_system_refuses_says_its_class_then_goes(
+        base, popen, monkeypatch, caplog, errno_name, shown):
+    """**N3, a manifest read** (BACKLOG 122; Codex's R9 review of 2026-12-20; the probe of
+    wt/s7, N3, probe2_first.json): a Fine-tune start whose read of the workspace's
+    split_manifest.json the system refused said "The dataset's split_manifest.json cannot be
+    read now ([Errno 24] Too many open files: '<the server's path>'). Nothing was started."
+    in its answer, its 409 and the page's "Not started: ", logging nothing; with the dataset
+    fingerprint shown, its check (`dataset_refusal`) said only "(OSError)". Both say the
+    class in our words with the next step for the administrator, never the system's text or
+    the path; the service log has the file and the exception; once the cause is gone the
+    next start goes ahead, with no change to the file and no restart."""
+    import errno
+    import hashlib
+    import json
+    import logging
+
+    from src.webui.components import training_console as tc
+
+    marker = f"N3_SYNTHETIC_MANIFEST_{errno_name}"
+    code = getattr(errno, errno_name)
+    workspace = Path(base[0])
+    manifest = workspace / "split_manifest.json"
+    before = manifest.read_bytes()
+    fingerprint = hashlib.sha256(before).hexdigest() if shown else None
+    real = Path.open
+    armed = {"on": True}
+
+    def refused_open(path, *args, **kwargs):
+        if armed["on"] and Path(path) == manifest:
+            raise OSError(code, marker, str(path))
+        return real(path, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "open", refused_open)
+    process = FakeProcess(pid=1)
+    calls = popen(process)
+    manager = TrainingManager()
+    with caplog.at_level(logging.WARNING):
+        reply = manager.start_finetune(_inputs(base, "disease"),
+                                       expected_dataset_fingerprint=fingerprint)
+    page = tc.not_started(reply.get("error"))
+    said = json.dumps({"reply": reply, "page": page, "status": manager.get_status()},
+                      default=str)
+    assert [text for text in (marker, "Errno", "OSError") if text in said] == []
+    assert str(workspace) not in json.dumps({"reply": reply, "page": page})
+    words, step = N3_READ_WORDS[errno_name]
+    assert (reply["success"], reply["error"]) == (False, (
+        f"The dataset's split_manifest.json cannot be read now ({words}). Ask the "
+        f"administrator to {step}, then try again. Nothing was started."))
+    assert calls.calls == [] and manager.get_status()["status"] == "idle"
+    assert marker in caplog.text and str(manifest) in caplog.text, "the service log has it"
+    assert len([record for record in caplog.records if record.exc_info
+                and marker in str(record.exc_info[1])]) == 1, "logged once, where it is caught"
+    armed["on"] = False
+    again = manager.start_finetune(_inputs(base, "disease"),
+                                   expected_dataset_fingerprint=fingerprint)
+    assert again["success"] is True, again
+    assert len(calls.calls) == 1 and manifest.read_bytes() == before
+    process.finish(0)
+    _wait(lambda: manager.get_status()["status"] != "running")
+
+
+def test_a_finetune_start_whose_manifest_is_not_json_keeps_the_content_words(base, popen):
+    """N3 keeps a content error's own words (BACKLOG 122; K00's §7 item 8, `artifacts.py`'s
+    "is not UTF-8 JSON (<JSON's own message>)"): a manifest that is not JSON reaches the
+    Fine-tune start's answer, its 409 and "Not started: " as the reader's refusal, the
+    parser's problem and place (no system text), and only a read the system refuses is
+    said by its class."""
+    workspace = Path(base[0])
+    (workspace / "split_manifest.json").write_bytes(b"{not json")
+    calls = popen(FakeProcess(pid=1))
+    reply = TrainingManager().start_finetune(_inputs(base, "disease"))
+    assert reply["success"] is False and calls.calls == []
+    assert reply["error"].startswith("The dataset's split_manifest.json cannot be read now (")
+    assert ("split_manifest.json is not UTF-8 JSON (Expecting property name enclosed in double "
+            "quotes: line 1 column 2 (char 1)). Rebuild it with") in reply["error"]
+    assert reply["error"].endswith("Nothing was started.") and "Errno" not in reply["error"]
+
+
+@pytest.mark.skipif(not Path("/proc/self/fd").is_dir(), reason="RLIMIT_NOFILE, /proc/self/fd")
+def test_a_finetune_start_with_no_descriptor_free_says_the_open_file_words_then_goes(
+        base, popen, caplog):
+    """N3, a manifest read, by real exhaustion (BACKLOG 122; the probe of wt/s7, N3, k=0): with
+    no descriptor free a Fine-tune start failed first at reading split_manifest.json and said
+    "… cannot be read now ([Errno 24] Too many open files: '<path>') …", logging nothing. It
+    says the open-file words and the next step, the service log has the cause, and once
+    descriptors are free again the next start goes ahead."""
+    import errno
+    import json
+    import logging
+    import os
+
+    from tests.fixtures.refused_reads import NoFreeDescriptors
+
+    manifest = Path(base[0]) / "split_manifest.json"
+    before = manifest.read_bytes()
+    process = FakeProcess(pid=1)
+    calls = popen(process)
+    manager = TrainingManager()
+    assert manager.start_finetune(_inputs(base))["success"] is False   # its imports, warm
+    reply = None
+    with caplog.at_level(logging.WARNING):
+        with NoFreeDescriptors():
+            reply = manager.start_finetune(_inputs(base, "disease"))
+    assert [text for text in ("Errno", "OSError", os.strerror(errno.EMFILE))
+            if text in json.dumps(reply)] == []
+    assert (reply["success"], reply["error"]) == (False, (
+        "The dataset's split_manifest.json cannot be read now (the server has too many open "
+        "files). Ask the administrator to check the open-file limit, then try again. Nothing "
+        "was started."))
+    assert os.strerror(errno.EMFILE) in caplog.text and str(manifest) in caplog.text
+    assert calls.calls == []
+    again = manager.start_finetune(_inputs(base, "disease"))
+    assert again["success"] is True, again
+    assert len(calls.calls) == 1 and manifest.read_bytes() == before
+    process.finish(0)
+    _wait(lambda: manager.get_status()["status"] != "running")
+
+
 def test_a_finetune_waits_for_no_one_while_the_slot_is_busy(base, popen, tmp_path):
     running = FakeProcess(pid=1)
     calls = popen(running)
