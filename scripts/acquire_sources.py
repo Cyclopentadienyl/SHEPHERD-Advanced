@@ -431,7 +431,7 @@ def _arguments(args: argparse.Namespace) -> Tuple[Path, str, list, Tuple[str, ..
         job_id = args.job_id
     if not _JOB_ID.fullmatch(job_id):
         raise UsageError(f"--job-id {job_id[:80]!r} is not a plain job id")
-    items, defaults = plan(args.items, root=root, release=releases(args.release))
+    items, defaults = plan(args.items, root=root, release=releases(getattr(args, "release", None) or ()))
     allowed = tuple(args.allowed_host)
     if defaults:
         from src.ontology.settings import OntologySettingsError
