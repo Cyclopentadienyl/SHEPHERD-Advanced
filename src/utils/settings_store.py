@@ -203,7 +203,7 @@ def _place(environ: Optional[Mapping[str, str]]) -> "Path | str":
             "XDG_CONFIG_HOME, HOME or LOCALAPPDATA names one in this environment")
 
 
-class _LockNotOpened(Exception):
+class _LockNotOpenedError(Exception):
     """The settings file's lock could not be opened: the system refused it (making its
     folder, opening or locking the file), said by its class and next step (N3). Not an
     `OSError`, so a write's own failure is never taken for it."""
@@ -213,7 +213,7 @@ class _LockNotOpened(Exception):
 def _locked(path: Path):
     """The file's lock, its directory created first (0700) when absent. Another
     writer holding it for the whole grace raises `FileLockBusy`; a lock the system
-    refuses to open, `_LockNotOpened` in our words, its exception logged here, once
+    refuses to open, `_LockNotOpenedError` in our words, its exception logged here, once
     (N3, BACKLOG 122; the probe of wt/s120, O2)."""
     lock = deployment_settings.lock_path(path)
     with ExitStack() as stack:
@@ -226,7 +226,7 @@ def _locked(path: Path):
             said, step = system_refusals.refused_words(exc, system_refusals.OPEN)
             logger.warning("The settings file's lock %s cannot be opened (%s).", lock, said,
                            exc_info=exc)
-            raise _LockNotOpened(
+            raise _LockNotOpenedError(
                 f"the settings file's lock {lock} cannot be opened ({said}). {step}") from None
         yield lock
 
@@ -335,7 +335,7 @@ def save(values: Mapping[str, Any], environ: Optional[Mapping[str, str]] = None
             write_json_atomic(place, deployment_settings.compose(current.document, saved=saved))
     except FileLockBusy as exc:
         return SaveOutcome(False, f"Nothing was saved: {exc}; try again.")
-    except _LockNotOpened as exc:
+    except _LockNotOpenedError as exc:
         return SaveOutcome(False, f"Nothing was saved: {exc}")
     except OSError as exc:
         return SaveOutcome(False, "Nothing was saved: "
@@ -587,7 +587,7 @@ def apply_saved(environ: Optional[Mapping[str, str]] = None, *,
                     current.document, applied=applied))
     except FileLockBusy as exc:
         return ApplyOutcome(False, True, f"Saved, not applied yet: {exc}; press Apply again.")
-    except _LockNotOpened as exc:
+    except _LockNotOpenedError as exc:
         return ApplyOutcome(False, True, f"Saved, not applied yet: {exc}")
     except OSError as exc:
         return ApplyOutcome(False, True, "Saved, not applied yet: " + _refused(
@@ -635,7 +635,7 @@ def replace_unreadable(environ: Optional[Mapping[str, str]] = None) -> RepairOut
             os.rename(place, kept)
     except FileLockBusy as exc:
         return RepairOutcome(False, f"Nothing was replaced: {exc}; try again.")
-    except _LockNotOpened as exc:
+    except _LockNotOpenedError as exc:
         return RepairOutcome(False, f"Nothing was replaced: {exc}")
     except OSError as exc:
         return RepairOutcome(False, "Nothing was replaced: " + _refused(

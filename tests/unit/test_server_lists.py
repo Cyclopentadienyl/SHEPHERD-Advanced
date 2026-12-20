@@ -42,7 +42,6 @@ from src.config import server_settings as ss
 from src.config.model_types import WRITTEN_BEFORE_SPEC
 from src.utils.fingerprint import file_sha256
 
-
 #: N3 (BACKLOG 122): each errno a test injects, the class's words for the operation the
 #: system refused and its next step.
 N3_CLASSES = [

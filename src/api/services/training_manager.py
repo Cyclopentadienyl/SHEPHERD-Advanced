@@ -511,7 +511,7 @@ def start_failure_words(kind: JobType, exc: BaseException | None = None, *,
             "to check the service log for the cause, then try again.")
 
 
-def refusal_logged(exc: OSError, verb: str, what: str) -> Tuple[str, str]:
+def refusal_logged(exc: OSError, verb: str, what: str) -> tuple[str, str]:
     """**A step the system refused before a job started, said by its class** (N3, BACKLOG
     122; Codex's R9 review of 2026-12-20): `exc`'s class in our words for the refused
     `verb` and its next step for the administrator (`system_refusals.refused_words`), the
@@ -527,11 +527,11 @@ def refusal_logged(exc: OSError, verb: str, what: str) -> Tuple[str, str]:
 #: (`TestRunInputs.reports_dir`, `run_file_apart`): `start_test` loads it first, so a read
 #: of it the system refuses is said at that stage (`_code_not_loaded`), never raised (N3,
 #: BACKLOG 122; the probe of wt/s7, N3: the OSError escaped the start).
-_TEST_START_MODULES: Tuple[str, ...] = (
+_TEST_START_MODULES: tuple[str, ...] = (
     "src.evaluation.protocols", "src.evaluation.cohort_registry", "src.utils.checkpoint_paths")
 
 
-def _code_not_loaded(modules: Sequence[str], subject: str) -> Optional[str]:
+def _code_not_loaded(modules: Sequence[str], subject: str) -> str | None:
     """Why a start that checks its inputs with `modules` cannot go on, or None once each is
     loaded: a read of a module's code the system refused (N3, a module load), said by its
     class and next step (`refusal_logged`: the module and the exception in the service
@@ -546,7 +546,7 @@ def _code_not_loaded(modules: Sequence[str], subject: str) -> Optional[str]:
     return None
 
 
-def _manifest_unreadable(workspace: Optional[Path], exc: OSError) -> str:
+def _manifest_unreadable(workspace: Path | None, exc: OSError) -> str:
     """Why a start whose read of `workspace`'s split_manifest.json the system refused
     did not start (N3, a manifest read): the class and the next step; the file and the
     exception in the service log. A manifest that is not one (its content) keeps the
@@ -2296,7 +2296,7 @@ class TrainingManager:
                     "hexdigest, so the dataset cannot be checked. Nothing was started.")
         from src.kg.artifacts import MANIFEST_FILENAME, DatasetChanged, read_split_manifest
 
-        workspace: Optional[Path] = None
+        workspace: Path | None = None
         try:
             workspace = self.workspace_path(data_dir)
             read_split_manifest(workspace, expected_sha256=expected)

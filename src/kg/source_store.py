@@ -409,7 +409,7 @@ def read_receipt(path: Path) -> Receipt:
                    counts=dict(counts), acquired_at=text("acquired_at"), job_id=text("job_id"))
 
 
-def _refused(exc: OSError, verb: str, what: str) -> Tuple[str, str]:
+def _refused(exc: OSError, verb: str, what: str) -> tuple[str, str]:
     """A read of the store the system refused (N3): its class in our words for `verb`
     and its next step (`system_refusals.refused_words`); `what` (the stage and its
     place) and the exception written to the service log here, once."""
@@ -442,7 +442,7 @@ def _digest_entry(root: Path, role: str, directory: Path) -> StoredSource:
     receipt_paths = [p for p in entries if _RECEIPT_NAME.fullmatch(p.name)]
     receipts: List[Receipt] = []
     problems: List[str] = []
-    steps: List[str] = []
+    steps: list[str] = []
     for receipt_path in receipt_paths:
         try:
             receipt = read_receipt(receipt_path)
