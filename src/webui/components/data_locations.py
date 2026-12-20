@@ -649,7 +649,11 @@ def holds_words(key: str, resolved: Any) -> Tuple[Optional[str], Optional[str]]:
     every other list; review P4-R2, 2026-12-01), and while it holds none, where its contents
     will appear (`HOLDS`); None for no step. A list that cannot be read says so, with its
     reason, and no step. A folder with no list in `HOLDS` says nothing it holds:
-    ``(None, None)``."""
+    ``(None, None)``. **A folder inside it the system refused** (the source files folder's
+    role folders, `Listing.unread`; N3 fix round 2, N1, 2026-12-20) is said by
+    `_unread_words`, never counted as empty: since fix round 1 that list names them apart
+    from its problem, and this line, reading the items and the problem only, said "Holds no
+    source file yet." with its step, or a count of the other roles' files alone."""
     from src.api.services import server_lists
 
     if key == KEY_TRAINING_EVIDENCE_DIRS:
@@ -659,11 +663,40 @@ def holds_words(key: str, resolved: Any) -> Tuple[Optional[str], Optional[str]]:
     reader, one, many, step = HOLDS[key]
     environ = {server_settings.SAVED_VARIABLES[key]: str(resolved)}
     listing = getattr(server_lists, reader)(environ=environ)
+    if listing.unread:
+        return _unread_words(listing, one, many)
     if listing.items:
         return f"Holds {_count(len(listing.items) + listing.more, one, many)}.", None
     if listing.problem:
         return f"Its contents cannot be listed: {listing.problem.rstrip('.')}.", None
     return f"Holds no {one} yet.", step
+
+
+def _unread_words(listing: Any, one: str, many: str) -> tuple[str, str | None]:
+    """**What a checked folder holds while the system refused a folder inside it**
+    (`Listing.unread`; N3 fix round 2, N1): "Holds at least <n> …" while the list gives
+    items, else "Its contents cannot be listed", then each refused folder at its stage in
+    the class's words (the store's own: "<folder> cannot be listed (permission to list it
+    is denied)", `source_store._unlisted`), and as the step, each class's next step for the
+    administrator once (`system_refusals.NEXT_STEP`), never a count of the folder, "no …
+    yet" or where its contents will appear. An operator's line, so the folders are named
+    (the Usable line above names the folder checked)."""
+    from src.config.system_refusals import NEXT_STEP
+
+    steps = set(NEXT_STEP.values())
+    said: list[str] = []
+    after: list[str] = []
+    for _role, words in listing.unread:
+        # The store says each "<stage> (<class>); <step>": the step said once, after them all.
+        head, joined, step = str(words).rpartition("; ")
+        if joined and step in steps:
+            said.append(head)
+            after += [step] if step not in after else []
+        else:
+            said.append(str(words).rstrip("."))
+    lead = (f"Holds at least {_count(len(listing.items) + listing.more, one, many)}"
+            if listing.items else "Its contents cannot be listed")
+    return f"{lead}: {'; '.join(said)}.", " ".join(after) or None
 
 
 def own_disk_words(key: str, resolved: Any) -> Optional[str]:

@@ -973,6 +973,129 @@ def test_a_checked_transfer_folder_says_its_packages_and_whether_it_is_the_serve
     assert dl.holds_words("transfer_dir", drive) == (f"Holds {MAX_PACKAGES + 5} packages.", None)
 
 
+#: The roles `_kept_sources` keeps, each with its synthetic file (`tests/fixtures/sources`), in
+#: the order the store lists them (`kg_sources.SOURCE_ROLES`).
+KEPT_SOURCES = {"mondo": "mondo.obo", "hpo": "hp.obo", "phenotype_hpoa": "phenotype.hpoa"}
+
+
+def _kept_sources(root):
+    """A source files folder holding an HPO, a MONDO and a disease annotations file, each
+    kept by the store's own publish with a receipt that says it is ready to build."""
+    import hashlib
+    from pathlib import Path
+
+    from src.kg import source_store
+
+    fixtures = Path(__file__).resolve().parents[1] / "fixtures" / "sources"
+    root.mkdir()
+    for role, name in KEPT_SOURCES.items():
+        data = (fixtures / name).read_bytes()
+        staged = root / f".stage-{role}"
+        staged.write_bytes(data)
+        source_store.publish(root, role, staged, source_store.Receipt(
+            role=role, sha256=hashlib.sha256(data).hexdigest(), size_bytes=len(data),
+            filename=source_store.canonical_name(role, "obo" if role in ("hpo", "mondo")
+                                                 else None),
+            declared_version=None, verification="buildable", method="server_file",
+            locator=name, resolved=(), counts={"rows": 1}, acquired_at="2026-12-20T00:00:00Z",
+            job_id="sources-20261220-000000-abcdef"))
+
+
+@pytest.mark.parametrize("stage", ["folder", "folder_check"])
+@pytest.mark.parametrize("errno_name", sorted(["EMFILE", "ENFILE", "EIO", "EACCES", "EPERM"]))
+def test_a_checked_source_files_folder_whose_role_folders_the_system_refuses_never_counts_them(
+        dl, monkeypatch, tmp_path, caplog, stage, errno_name):
+    """**N3 fix round 2, N1** (BACKLOG 122; the probe of wt/n3's head 4f878690, 2026-12-20):
+    since fix round 1 a role's folder the system refused to list or check is named in
+    `Listing.unread`, not in the list's problem, and Check's Holds line (`holds_words`) read
+    the items and the problem only. So a folder whose every role folder was refused said
+    "Holds no source file yet. Each file got or added appears in Datasets › Sources." (real
+    descriptor exhaustion too), and one with one role refused "Holds 2 source files.", the
+    third not said; before fix round 1 the line said the folder "cannot be listed". Now the
+    line says each refused folder at its stage, in the class's words, then the class's step
+    once, after "Holds at least <n> …" while some files are listed, never a count of the
+    folder, a "no file yet" or a step that does not apply; never the system's text; the
+    service log has each read once, with the exception; the next Check, the fault gone,
+    counts them all."""
+    import errno
+    import logging
+    from html import unescape
+    from pathlib import Path
+
+    from src.config.system_refusals import NEXT_STEP, words
+    from tests.fixtures.refused_reads import CLASSES
+
+    root = tmp_path / "sources"
+    _kept_sources(root)
+    marker = f"N3_HOLDS_{stage}_{errno_name}"
+    code = getattr(errno, errno_name)
+    refused: set = set()
+    real_iterdir, real_stat = Path.iterdir, Path.stat
+
+    def listed(path):
+        if stage == "folder" and path in refused:
+            raise OSError(code, marker, str(path))
+        return real_iterdir(path)
+
+    def stated(path, *args, **kwargs):
+        if stage == "folder_check" and path in refused:
+            raise OSError(code, marker, str(path))
+        return real_stat(path, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "iterdir", listed)
+    monkeypatch.setattr(Path, "stat", stated)
+    verb, at = {"folder": ("list", "cannot be listed"),
+                "folder_check": ("check", "cannot be checked")}[stage]
+    said, step = words(CLASSES[errno_name], verb), NEXT_STEP[CLASSES[errno_name]]
+
+    def holds() -> str:
+        caplog.clear()
+        with caplog.at_level(logging.WARNING):
+            answer = dl.check_words("sources_dir", str(root))
+        assert [text for text in (marker, "Errno", "OSError") if text in answer] == [], answer
+        [line] = re.findall(r'<p class="shep-dl-holds">(.*?)</p>', answer)
+        logged = [rec for rec in caplog.records if rec.exc_info and marker in str(rec.exc_info[1])]
+        assert len(logged) == len(refused), [rec.getMessage() for rec in caplog.records]
+        assert all(str(rec.exc_info[1].filename) in rec.getMessage() for rec in logged)
+        return unescape(" ".join(line.split()))
+
+    refused.add(root / "hpo")
+    assert holds() == f"Holds at least 2 source files: {root / 'hpo'} {at} ({said}). {step}"
+    assert dl.holds_words("sources_dir", root)[1] == step
+    refused.update(root / role for role in KEPT_SOURCES)
+    assert holds() == ("Its contents cannot be listed: "
+                       + "; ".join(f"{root / role} {at} ({said})" for role in KEPT_SOURCES)
+                       + f". {step}")
+    refused.clear()
+    assert holds() == "Holds 3 source files."
+
+
+def test_a_checked_source_files_folder_with_no_free_descriptor_says_so_never_no_file_yet(
+        dl, tmp_path):
+    """**N3 fix round 2, N1, under real descriptor exhaustion** (the probe's
+    starved_holds.py, k = 0): every role folder's listing is refused (EMFILE), and Check's
+    Holds line said "Holds no source file yet." with the step "Each file got or added appears
+    in Datasets › Sources."; it says the folders cannot be listed (the server has too many
+    open files) and the administrator's step, and once descriptors are free, the count."""
+    import sys
+
+    from src.config.system_refusals import NEXT_STEP, OPEN_FILES
+    from tests.fixtures.refused_reads import NoFreeDescriptors
+
+    if not sys.platform.startswith("linux"):
+        pytest.skip("RLIMIT_NOFILE and /proc/self/fd")
+    root = tmp_path / "sources"
+    _kept_sources(root)
+    assert dl.holds_words("sources_dir", root) == ("Holds 3 source files.", None)
+    with NoFreeDescriptors():
+        state, step = dl.holds_words("sources_dir", root)
+    assert state == ("Its contents cannot be listed: "
+                     + "; ".join(f"{root / role} cannot be listed (the server has too many open "
+                                 "files)" for role in KEPT_SOURCES) + "."), state
+    assert step == NEXT_STEP[OPEN_FILES]
+    assert dl.holds_words("sources_dir", root) == ("Holds 3 source files.", None)
+
+
 def test_every_value_the_panel_shows_is_escaped(dl, monkeypatch, tmp_path):
     hostile = "<img src=x onerror=alert(1)>"
     folder = tmp_path / hostile.replace("/", "")
