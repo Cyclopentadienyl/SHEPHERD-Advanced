@@ -366,7 +366,10 @@ class _ServedCandidate(_Candidate):
         "a match the row lists records no observed frequency: 'Not requested · 1 not "
         "observed'. Direct matches whose edge records no observed frequency are "
         "named after a ' · ': 'Direct annotation 2/3 · 1 not observed', '… · 1 Excluded or "
-        "0.5%'. A record of the earlier rule reads 'Strong path support', 'Weak "
+        "0.5%'. Explanations on or off, 'not observed' is frequency 0 recorded (0 of n, "
+        "or 0%), and this graph keeps no count, so a small series is not told apart. "
+        "'Excluded or 0.5%' is 0.005 recorded, shared by Excluded, 0.5% and 1/200, and this "
+        "graph cannot tell which. A record of the earlier rule reads 'Strong path support', 'Weak "
         "path support' or 'Insufficient evidence': a grouping by the shortest path's length")
 
 

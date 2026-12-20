@@ -398,6 +398,21 @@ def test_the_api_names_a_direct_annotation_recorded_at_zero_or_as_excluded(
     assert all(c["evidence_package"] is None for c in off["candidates"])
 
 
+def test_the_api_says_what_each_recorded_kind_cannot_tell():
+    """N3 (fix round 2): with explanations off, `evidence_label` is all a row
+    carries of a match recorded at 0 or 0.005 ("Not requested · 1 not
+    observed"), and the field's description named the words but not their
+    limit. It now says what each records and what the graph cannot tell, in
+    the words the page uses; the response's shape is unchanged."""
+    from src.api.routes.diagnose import DiseaseTaskCandidate
+    from src.core import evidence_words as ev
+
+    described = " ".join(DiseaseTaskCandidate.model_json_schema()["properties"]
+                         ["evidence_label"]["description"].split())
+    for kind in ev.RECORDED_KINDS:
+        assert f"'{ev.RECORDED_WORDS[kind]}' is {ev.recorded_said(kind)}" in described
+
+
 # ------------------------------------------------------------------ R08
 def _dravet_unread(monkeypatch, pipeline):
     """The served graph's read of Dravet's incoming `phenotype_of_disease`

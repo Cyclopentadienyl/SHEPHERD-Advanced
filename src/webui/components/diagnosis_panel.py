@@ -376,6 +376,14 @@ def _unnamed_lines(counts: Mapping[str, int]) -> list[str]:
             for kind, n in counts.items()]
 
 
+def _unnamed_said(candidate: Mapping[str, Any]) -> str:
+    """`_unnamed_lines` of a row with no package, then that which phenotype is
+    not named, in plain words: the report's line under the matches and the
+    CSV's `evidence_summary` (N3, fix round 2); "" for any other row."""
+    unnamed = _unnamed_recorded(candidate)
+    return " ".join(_unnamed_lines(unnamed) + [RECORDED_UNNAMED_MD]) if unnamed else ""
+
+
 def _qualifier(kind: str | None) -> str:
     """A match's or an exact path's qualifier in plain words: " · not
     observed" (the report's; the page draws `_SEP`), or ""."""
@@ -1597,7 +1605,9 @@ def _build_results_csv(result: Dict[str, Any]) -> str:
             "evidence_label": _csv_text(c.get("evidence_label") or (
                 "" if pkg else NOT_REQUESTED_WORDS)),
             "evidence_mode": _csv_text((pkg or {}).get("mode") or ""),
-            "evidence_summary": _csv_text(((pkg or {}).get("summary") or "")
+            # With no package, what a listed match recorded at 0 or 0.005
+            # stands for, as the report says it (N3, fix round 2).
+            "evidence_summary": _csv_text(((pkg or {}).get("summary") or _unnamed_said(c))
                                           .replace("\n", " ").strip()),
             "min_path_length": (pkg or {}).get("min_path_length", ""),
             # Empty where unknown, never 0: no package, or a row whose direct
@@ -1699,11 +1709,10 @@ def _build_results_report_md(result: Dict[str, Any]) -> str:
                      for t in c.get("matching_phenotypes") or []]
             lines += [f"**Phenotypes annotated to this disease** ({match[0]} of {match[1]} "
                       f"used): {', '.join(found) or 'none'}", ""]
-            unnamed = _unnamed_recorded(c)
+            unnamed = _unnamed_said(c)
             if unnamed:
                 # Explanations off: how many, not which (F1, fix round 1).
-                lines += ["*" + _md_text(" ".join(_unnamed_lines(unnamed) + [RECORDED_UNNAMED_MD]))
-                          + "*", ""]
+                lines += ["*" + _md_text(unnamed) + "*", ""]
         lines += [
             "**Evidence**",
             "",

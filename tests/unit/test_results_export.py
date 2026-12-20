@@ -1887,8 +1887,32 @@ def test_the_diagnosis_csv_names_such_a_match_with_explanations_off_too():
     assert [r["evidence_label"] for r in rows] == [
         "Not requested · 1 not observed", "Not requested · 1 Excluded or 0.5%", "Not requested"]
     assert [r["matching_phenotypes"] for r in rows] == ["HP:0000001"] * 3
-    assert {r["evidence_summary"] + r["num_direct_paths"] + r["evidence_mode"]
-            for r in rows} == {""}
+    # `evidence_summary`: test_the_diagnosis_csv_says_the_limit_with_explanations_off_too.
+    assert {r["num_direct_paths"] + r["evidence_mode"] for r in rows} == {""}
+
+
+def test_the_diagnosis_csv_says_the_limit_with_explanations_off_too():
+    """N3 (fix round 2): with explanations off, the zero's and the Excluded
+    one's `evidence_label` named the kind, but no cell said its limit (the
+    report did, under the matches, and `evidence_summary` does with
+    explanations on). `evidence_summary` now says it, in the report's words:
+    what was recorded, what the graph cannot tell, and that which phenotype
+    is not named. The 0.9 row's stays empty."""
+    pytest.importorskip("gradio")
+    from src.webui.components import diagnosis_panel as dp
+    from tests.unit import test_diagnosis_panel as t
+
+    result = t._recorded_result(t._RECORDED, targets=("D1", "D2", "D3"), explanations=False)
+    rows = list(csv.DictReader(io.StringIO(dp._build_results_csv(result))))
+    unnamed = "Explanations were off for this run, so which phenotype is not named."
+    assert [r["evidence_summary"] for r in rows] == [
+        f"1 not observed: {t._ZERO_SAID}. {unnamed}",
+        f"1 Excluded or 0.5%: {t._EXCLUDED_SAID}. {unnamed}", ""]
+    # The report's line under the matches says the same.
+    md = dp._build_results_report_md(result)
+    assert all(f"*{r['evidence_summary']}*" in md for r in rows[:2])
+    assert [r["evidence_label"] for r in rows] == [
+        "Not requested · 1 not observed", "Not requested · 1 Excluded or 0.5%", "Not requested"]
 
 
 def test_the_diagnosis_csv_tells_the_r08_states_apart(monkeypatch):
