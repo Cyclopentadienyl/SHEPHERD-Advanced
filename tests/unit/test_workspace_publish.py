@@ -29,6 +29,7 @@ Module: tests/unit/test_workspace_publish.py
 from __future__ import annotations
 
 import errno
+import functools
 import hashlib
 import os
 import shutil
@@ -534,7 +535,9 @@ def test_the_same_files_build_the_graph_recorded_at_f5f7f28(tmp_path, which):
 
 
 # ---------------------------------------------------------------------------
-# What KG K01-K03 must keep: a default build's graph, relations and dataset
+# What KG K01-K03 must keep (a default build's graph and relations), and what
+# K01 and K02 may move only in a recorded change (its dataset record and
+# fingerprint)
 # ---------------------------------------------------------------------------
 HISTORY = REPO / "tests" / "fixtures" / "history" / "4f634d2" / "workspace"
 #: The annotation cases' default build (tests/fixtures/annotation_cases, the sources fixture's budget), written at
@@ -576,42 +579,66 @@ def _features_by_rule(workspace: Path) -> bytes:
     return features_file_by_rule(counts, BUDGET["feature_dim"])
 
 
-def test_the_k00_store_still_builds_the_graph_and_dataset_4f634d2_wrote(default_builds):
-    """**An invariant for KG K01-K03** (2026-12-20). The four files `4f634d2` stored (the K00 fixture), built
-    with today's default build and the budget `4f634d2` built them with, give the `kg.json` and dataset record
-    `4f634d2` wrote, byte for byte, the dataset fingerprint it recorded (`fc3af7adba2b…`, its features digest
-    taken as recorded) and only today's ten relation keys in the tensors. K01 (source versions), K02 (mappings
-    as data) and K03 (raw relations kept apart) must leave all of it as it is: the raw evidence goes beside the
-    graph, never into its bytes or its tensors. A change here is a change of every such workspace's identity."""
-    import json
-
+def test_the_k00_store_still_builds_the_graph_4f634d2_wrote(default_builds):
+    """**An invariant K01-K03 keep** (2026-12-20). The four files `4f634d2` stored (the K00 fixture), built with
+    today's default build and the budget `4f634d2` built them with, give the `kg.json` `4f634d2` wrote, byte for
+    byte, the node features by rule and only today's ten relation keys in the tensors. K01 (source versions), K02
+    (mappings as data) and K03 (raw relations kept apart) put what they add beside the graph, never into its bytes
+    or its tensors; every OMIM and Orphanet cross-reference of this MONDO names one term, so a mapping read as
+    data gives these files the same graph. A change here is a change of every such workspace's graph. The
+    dataset record and fingerprint are not in this invariant: K01 and K02 are given changes to them (the next
+    test)."""
     from tests.fixtures.relations_today import TODAY_RELATIONS, tensor_relations
 
     workspace = default_builds["k00"]
-    for name in ("kg.json", "kg.provenance.json"):
-        assert (workspace / name).read_bytes() == (HISTORY / name).read_bytes(), name
+    assert (workspace / "kg.json").read_bytes() == (HISTORY / "kg.json").read_bytes()
+    assert (workspace / "node_features.pt").read_bytes() == _features_by_rule(workspace)
+    assert set(tensor_relations(workspace)) == TODAY_RELATIONS
+
+
+def test_the_k00_store_still_builds_the_dataset_record_and_fingerprint_4f634d2_wrote(default_builds):
+    """**A pin that detects change, not an invariant** (2026-12-20). The same build gives the dataset record
+    (`kg.provenance.json`) `4f634d2` wrote, byte for byte, and the dataset fingerprint it recorded
+    (`fc3af7adba2b…`, its features digest taken as recorded). K01 and K02 are given changes that move both:
+    phenotype.hpoa's declared version in its source entry (K00 §6.1 and §7 item 3; Codex R9's triage row 3) and
+    counters by reason, the gene file's among them (K00 §6.2 and §7 item 4; triage row 4). Each may move this pin
+    only in a recorded change: the commit that makes it updates the pin and says why (Codex R9: "重建位元組或指紋變動
+    必須明示"). Nothing else may move it."""
+    import json
+
+    workspace = default_builds["k00"]
+    assert (workspace / "kg.provenance.json").read_bytes() == (HISTORY / "kg.provenance.json").read_bytes()
     recorded = (HISTORY / "split_manifest.json").read_bytes()
     features = json.loads(recorded)["artifacts"]["node_features"]
     assert _fingerprint_as_drawn_on(workspace, features) == hashlib.sha256(recorded).hexdigest() == (
         "fc3af7adba2b7e0a0728150f003f546a62faf1a5221fcd9abe5c9c9d0c9a788b")
-    assert (workspace / "node_features.pt").read_bytes() == _features_by_rule(workspace)
-    assert set(tensor_relations(workspace)) == TODAY_RELATIONS
 
 
-def test_the_annotation_cases_build_the_pinned_graph_and_dataset(default_builds):
-    """**An invariant for KG K01-K03** (2026-12-20). The annotation cases, every kind of evidence today's graph
-    cannot tell apart (a NOT row, Excluded, 0/n, 0.5 % and 1/200, a low positive, missing, unparsable and a true
-    100 %, a conflict, one pair from two rows, a gene with no mapped disease), give the pinned `kg.json` and
-    dataset fingerprint and only today's ten relation keys. K03 keeps their raw rows apart from this graph; this
-    build must not move. (If K03 makes a duplicated pair independent of row order, the strict xfail in
-    test_data_pipeline.py, these digests move with it: a new, recorded build rule.)"""
+def test_the_annotation_cases_build_the_pinned_graph(default_builds):
+    """**An invariant K01-K03 keep, with one exception for K03** (2026-12-20). The annotation cases, every kind of
+    evidence today's graph cannot tell apart (a NOT row, Excluded, 0/n, 0.5 % and 1/200, a low positive, missing,
+    unparsable and a true 100 %, a conflict, one pair from two rows, a gene with no mapped disease), give the
+    pinned `kg.json`, the node features by rule and only today's ten relation keys. K03 keeps their raw rows apart
+    from this graph. The exception: the pair from two source rows gets its weight from the parse's first-seen rule
+    (the strict xfail in test_data_pipeline.py). If K03 replaces that rule in the default build, `kg.json` may
+    move, depending on the rule it picks: a rule that gives the pair 0.0 (its first row's, as today) leaves it, one
+    that gives 0.9 moves it. Either way it is a new, recorded build rule. The dataset fingerprint is the next
+    test's."""
     from tests.fixtures.relations_today import TODAY_RELATIONS, tensor_relations
 
     workspace = default_builds["cases"]
     assert _sha(workspace / "kg.json") == CASES_KG_JSON
-    assert _fingerprint_as_drawn_on(workspace, CASES_FEATURES_X86_64) == CASES_FINGERPRINT
     assert (workspace / "node_features.pt").read_bytes() == _features_by_rule(workspace)
     assert set(tensor_relations(workspace)) == TODAY_RELATIONS
+
+
+def test_the_annotation_cases_build_the_pinned_dataset_fingerprint(default_builds):
+    """**A pin that detects change, not an invariant** (2026-12-20). The annotation cases' dataset fingerprint
+    binds their dataset record, which K01 and K02 are given changes to (as the K00 store's above), and their
+    `kg.json`, which K03's rule for a pair from two rows may move (above). Each may move it only in a recorded
+    change that updates this pin and says why."""
+    workspace = default_builds["cases"]
+    assert _fingerprint_as_drawn_on(workspace, CASES_FEATURES_X86_64) == CASES_FINGERPRINT
 
 
 @pytest.mark.parametrize("which", ["k00", "cases"])
@@ -627,6 +654,58 @@ def test_no_relation_outside_todays_edge_types_is_in_the_tensors(default_builds,
         source, relation, target = key.split("|")
         assert {source, target} <= {"disease", "gene", "phenotype"}, key
         assert relation.removeprefix("rev_") in TODAY_EDGE_TYPES, key
+
+
+#: The tests above that K01-K03 keep green, and those that detect a change K01 and K02 may make in a recorded
+#: change, each called with the default builds.
+KEPT_BY_K01_TO_K03 = (
+    test_the_k00_store_still_builds_the_graph_4f634d2_wrote,
+    test_the_annotation_cases_build_the_pinned_graph,
+    *(functools.partial(test_no_relation_outside_todays_edge_types_is_in_the_tensors, which=which)
+      for which in ("k00", "cases")),
+)
+DETECT_A_RECORDED_CHANGE = (
+    test_the_k00_store_still_builds_the_dataset_record_and_fingerprint_4f634d2_wrote,
+    test_the_annotation_cases_build_the_pinned_dataset_fingerprint,
+)
+
+
+@pytest.mark.parametrize("change", ["phenotype.hpoa's declared version", "a count of the gene file's rows"])
+def test_a_record_change_k01_or_k02_is_given_keeps_the_invariants_and_is_detected(
+        tmp_path, monkeypatch, change):
+    """**The probe of `296595f2`, F1** (2026-12-20). A dataset record change K01 or K02 is given, made by the
+    default build itself (patched in here; the product is untouched): phenotype.hpoa's declared version in its
+    source entry (K00 §7 item 3, triage row 3), or a counter of the gene file's rows (K00 §7 item 4, triage row
+    4; the counter's name is made up, K02 names it). Both fixtures built with it keep every invariant K01-K03 keep,
+    and every pin that detects change catches it. At `296595f2` the invariants held the record's bytes and the
+    fingerprint, so a change K01 and K02 are given failed them."""
+    import src.kg.provenance as provenance
+    import src.kg.workspace_build as workspace_build
+    from tests.fixtures.relations_today import FIXTURES, build, fixture_files
+
+    if change == "phenotype.hpoa's declared version":
+        entry = provenance.source_entry
+
+        def source_entry(role, path, digest, declared_version=None):
+            if role == "phenotype_hpoa" and declared_version is None:
+                declared_version = "2026-12-20"  # K01 records the file's own `#version:` line
+            return entry(role=role, path=path, digest=digest, declared_version=declared_version)
+
+        monkeypatch.setattr(provenance, "source_entry", source_entry)
+    else:
+        write = workspace_build.write_workspace
+
+        def write_workspace(*args, source_counters, **kwargs):
+            counters = {**source_counters, "genes_to_phenotype_rows_skipped_no_mapped_disease": 1}
+            return write(*args, source_counters=counters, **kwargs)
+
+        monkeypatch.setattr(workspace_build, "write_workspace", write_workspace)
+    changed = {which: build(fixture_files(which), tmp_path / which) for which in FIXTURES}
+    for kept in KEPT_BY_K01_TO_K03:
+        kept(changed)
+    for detector in DETECT_A_RECORDED_CHANGE:
+        with pytest.raises(AssertionError):
+            detector(changed)
 
 
 # ---------------------------------------------------------------------------

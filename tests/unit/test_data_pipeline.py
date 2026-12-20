@@ -369,6 +369,9 @@ CONFLICT_ROWS = ("OMIM:100800\tAchondroplasia\tNOT\tHP:0000729\t",
                  "OMIM:100800\tAchondroplasia\t\tHP:0000729\t")
 DUPLICATE_ROWS = ("OMIM:300672\tCDKL5 deficiency disorder\t\tHP:0002311\t",
                   "ORPHA:1934\tCDKL5 deficiency disorder\t\tHP:0002311\t")
+#: Two adjacent rows of two different pairs (Dravet's two controls, HP:0001250 and HP:0001263).
+DIFFERENT_PAIR_ROWS = ("OMIM:607208\tDravet syndrome\t\tHP:0001250\t",
+                       "OMIM:607208\tDravet syndrome\t\tHP:0001263\t")
 
 
 def _swapped(directory: Path, rows) -> Path:
@@ -396,8 +399,9 @@ def _weights(graph, phenotype, disease):
 @pytest.fixture(scope="module")
 def cases_world(tmp_path_factory):
     """The annotation cases (tests/fixtures/annotation_cases) parsed once with the sources fixture's MONDO, and
-    built by the default build, graph only, as they are and with each swap: the parse, the counters, `kg.json`'s
-    bytes and data, and the dataset record's counters, by variant."""
+    built by the default build, graph only, as they are and with each swap: the parse, the phenotype.hpoa parse's
+    counters (taken before the gene file is read), `kg.json`'s bytes and data, and the dataset record's counters,
+    by variant."""
     pytest.importorskip("pronto")
     pytest.importorskip("torch")
     from src.ontology.loader import OntologyLoader
@@ -408,17 +412,19 @@ def cases_world(tmp_path_factory):
     files = fixture_files("cases")
     variants = {"as written": files["phenotype_hpoa"],
                 "conflict swapped": _swapped(base / "conflict", CONFLICT_ROWS),
-                "duplicate swapped": _swapped(base / "duplicate", DUPLICATE_ROWS)}
+                "duplicate swapped": _swapped(base / "duplicate", DUPLICATE_ROWS),
+                "different pairs swapped": _swapped(base / "different", DIFFERENT_PAIR_ROWS)}
     world = {}
     for name, hpoa in variants.items():
         parser = HPOAnnotationParser(mondo)
         annotations = parser.parse_phenotype_hpoa(hpoa)
+        counts = dict(parser.last_hpoa_counts)
         gene_pheno, gene_disease = parser.parse_genes_to_phenotype(files["genes_to_phenotype"])
         target = build({**files, "phenotype_hpoa": hpoa}, base / name.replace(" ", "-") / "ws",
                        generate_samples=False, num_train=None, num_val=None)
         kg_bytes = (target / "kg.json").read_bytes()
         world[name] = {
-            "annotations": annotations, "counts": dict(parser.last_hpoa_counts),
+            "annotations": annotations, "counts": counts,
             "gene_pheno": gene_pheno, "gene_disease": gene_disease, "kg_bytes": kg_bytes,
             "graph": json.loads(kg_bytes),
             "record_counters": json.loads((target / "kg.provenance.json").read_text())["counters"]}
@@ -522,8 +528,8 @@ class TestTheEvidenceKindsTodaysGraphCannotTellApart:
         0.0; the second row is dropped by the parse's first-seen dedup and counted nowhere (17 annotations from
         18 positive rows; no counter of the parse or the dataset record names it). With the two rows swapped the
         edge is 0.9 and `kg.json` differs: today's graph depends on the source rows' order (Codex R9: 67 pairs of
-        weight 0 with other non-NOT records). Desired: the same graph in either order, the strict xfail below
-        (K03)."""
+        weight 0 with other non-NOT records). Desired: the pair's edge the same in either order of its two rows,
+        the strict xfail below (K03)."""
         world, swapped = cases_world["as written"], cases_world["duplicate swapped"]
         assert _pairs(world["annotations"], "HP:0002311", CDKL5) == [0.0]
         assert _weights(world["graph"], "HP:0002311", CDKL5) == [0.0]
@@ -535,12 +541,16 @@ class TestTheEvidenceKindsTodaysGraphCannotTellApart:
         assert swapped["kg_bytes"] != world["kg_bytes"]
 
     @pytest.mark.xfail(strict=True, reason=(
-        "K03: today the first source row of a pair wins (parse_phenotype_hpoa's first-seen dedup), so the graph "
-        "depends on row order; Codex R9: duplicates and conflicts handled by their raw rows, the same result in "
-        "either order. Making the default build order-independent also moves the annotation cases' pinned kg.json "
-        "and fingerprint (test_workspace_publish.py): a new, recorded build rule, K03's design decides"))
+        "K03: today the first source row of a pair wins (parse_phenotype_hpoa's first-seen dedup), so the pair's "
+        "edge depends on the order of its rows; Codex R9: duplicates and conflicts handled by their raw rows, the "
+        "same result in either order. If K03 replaces that rule in the default build, the annotation cases' pinned "
+        "kg.json (test_workspace_publish.py) may move, depending on the rule it picks (0.0 for the pair leaves it, "
+        "0.9 moves it, and the fingerprint with it): a new, recorded build rule, K03's design decides"))
     def test_swapping_two_source_rows_of_one_pair_gives_the_same_graph(self, cases_world):
-        """Desired (K03): the same rows in another order give the same annotations and the same `kg.json`."""
+        """Desired (K03), and only this: the pair's two adjacent rows (CDKL5, HP:0002311) swapped give that pair
+        the same annotations and the same edge. With the two rows adjacent the edge keeps its place, so `kg.json`
+        is the same, byte for byte. Not asked: the same `kg.json` for any order of the rows (rows of different
+        pairs, the pin below)."""
         world, swapped = cases_world["as written"], cases_world["duplicate swapped"]
         assert _pairs(swapped["annotations"], "HP:0002311", CDKL5) == _pairs(
             world["annotations"], "HP:0002311", CDKL5)
@@ -550,14 +560,57 @@ class TestTheEvidenceKindsTodaysGraphCannotTellApart:
         """A genes_to_phenotype row of a gene whose only disease does not map (NOMAPGENE, OMIM:999999) is parsed
         as a gene-phenotype link but gives no gene-disease link, so the gene gets no node and its
         `gene_has_phenotype` edge is dropped by the builder, with no count in the parse or the dataset record
-        (K00 §7 item 4). The graph cannot say a gene's rows were lost."""
+        (K00 §7 item 4). The graph cannot say a gene's rows were lost. The count is looked for in the record's
+        `counters` (where K00 §6.2 puts counts by reason): they are exactly what the phenotype.hpoa parse counted
+        before the gene file was read, so a counter K03 adds to that parse leaves this pin, and a count of the
+        gene file's rows fails it."""
         world = cases_world["as written"]
         assert {"gene_id": "NOMAPGENE", "phenotype_id": "HP:0002360"} in world["gene_pheno"]
         assert not [link for link in world["gene_disease"] if link["gene_id"] == "NOMAPGENE"]
         assert not [n for n in world["graph"]["nodes"] if n["local_id"] == "NOMAPGENE"]
         assert not [e for e in world["graph"]["edges"] if "NOMAPGENE" in (e["source_lid"], e["target_lid"])]
-        assert sorted(world["record_counters"]) == [
-            "rows_parsed", "rows_skipped_negated", "rows_skipped_unresolved_disease_id"]
+        assert world["record_counters"] == world["counts"]
+
+    @pytest.mark.parametrize("pin_holds", [True, False], ids=[
+        "a phenotype.hpoa counter (K03: the duplicate rows it drops)", "a count of the gene file's rows (K02)"])
+    def test_the_gene_pin_fails_for_a_count_of_the_gene_rows_only(self, cases_world, pin_holds):
+        """**The probe of `296595f2`, F3** (2026-12-20). The pin above fails when the gene file's rows gain a count
+        in the dataset record, and not when the phenotype.hpoa parse gains one, such as a count of the duplicate
+        rows it drops (K03's and K02's work; the counters' names here are made up). At `296595f2` it compared the
+        record's counter names with today's three, so a new phenotype.hpoa counter failed it."""
+        world = cases_world["as written"]
+        if pin_holds:
+            world = {**world, "counts": {**world["counts"], "rows_skipped_duplicate_pair": 1},
+                     "record_counters": {**world["record_counters"], "rows_skipped_duplicate_pair": 1}}
+        else:
+            world = {**world, "record_counters": {
+                **world["record_counters"], "genes_to_phenotype_rows_skipped_no_mapped_disease": 1}}
+        pin = self.test_a_gene_with_no_mapped_disease_loses_its_phenotype_rows_uncounted
+        if pin_holds:
+            pin({"as written": world})
+        else:
+            with pytest.raises(AssertionError):
+                pin({"as written": world})
+
+    def test_rows_of_two_different_pairs_swapped_move_kg_json_bytes_but_no_edge(self, cases_world):
+        """**Where row order matters today, and where the swap the strict xfail asks for stops** (2026-12-20, the
+        probe of `296595f2`, F2). Two adjacent rows of different pairs (Dravet's two controls) swapped give the
+        same annotations, nodes and edges, each with its weight, but their edges in another order, so `kg.json`'s
+        bytes differ. The build writes edges in the order their pairs are first read, so the same `kg.json` for any
+        order of the rows would need a canonical edge order, which changes every graph's bytes (the invariants in
+        test_workspace_publish.py). The swap K03 is asked to make consistent is one pair's (the strict xfail)."""
+        world, swapped = cases_world["as written"], cases_world["different pairs swapped"]
+
+        def canonical(graph):
+            return {key: sorted(json.dumps(item, sort_keys=True) for item in value) if key in ("nodes", "edges")
+                    else value for key, value in graph.items()}
+
+        def key(annotation):
+            return annotation["phenotype_id"], annotation["disease_id"], annotation["frequency"]
+
+        assert sorted(map(key, swapped["annotations"])) == sorted(map(key, world["annotations"]))
+        assert canonical(swapped["graph"]) == canonical(world["graph"])
+        assert swapped["kg_bytes"] != world["kg_bytes"]
 
 
 # =============================================================================
