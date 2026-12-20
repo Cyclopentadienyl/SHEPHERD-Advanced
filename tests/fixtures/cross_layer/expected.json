@@ -1,0 +1,196 @@
+{
+  "what_this_is": "The cross-layer case's expected answers, written by hand from the rows (the K01-K03 design, revision 3, CROSS_LAYER_CASE.md sections 4 and 5, 2026-12-20), before any product code ran. Never regenerated from product output: a change is a recorded change, with a dated line in README.md. One column per step: 'today' (wt/k before K01, src = 768e217f) and 'k01' (KG K01, BACKLOG 123); K02 and K03 add theirs in their own tests-first commits. A column that is {\"same_as\": \"today\"} keeps every answer of today's.",
+  "written": "2026-12-20, KG K01 commit 1",
+  "letters": {
+    "A": "HP:0001250", "B": "HP:0002311", "C": "HP:0000729", "N": "HP:0000256", "E": "HP:0001263",
+    "X": "HP:0001290", "F": "HP:0000486", "G": "HP:0002360", "H": "HP:0002069", "Y": "HP:0001252"
+  },
+  "diseases": {
+    "D0": "MONDO:0000001", "D1": "MONDO:9000001", "D2": "MONDO:9000002", "D3": "MONDO:9000003",
+    "D4": "MONDO:9000004", "D5": "MONDO:9000005"
+  },
+  "build": {
+    "feature_dim": 64, "num_train": 200, "num_val": 50, "val_disease_fraction": 0.2, "sample_seed": 42,
+    "min_phenotypes": 2
+  },
+  "files": {
+    "mondo": {"file": "mondo.obo", "sha256": "4d603430371de8ee8f1873b00fa58ad37f7f25e80c3ebfc6eb2790208ad3aa60"},
+    "hpo": {"file": "../sources/hp.obo", "sha256": "620f4c4f08eccec82f115d48b68cea470e1a0ab9e146b96c35fb95bdfcbcbf9b"},
+    "phenotype_hpoa": {"file": "phenotype.hpoa", "sha256": "fe720685eb03d4c0305b735f7497522170ac8dedab81c27cb00504c286cfb54a"},
+    "genes_to_phenotype": {"file": "genes_to_phenotype.txt", "sha256": "9da41b1e40d4add5a53526b153683f647cbc640fd048c8a05644d1e4422bc16c"},
+    "variants": {
+      "swapped": {"how": "the data rows of phenotype.hpoa (lines 6-22) in reverse order", "sha256": "392d4670d5f6df2e23e1612c3416c4bbaeeea4de223a6d18978f8ef78bf80bb1"},
+      "qualifiers_removed": {"how": "column 3 of phenotype.hpoa's lines 8 and 10 emptied, nothing else", "sha256": "4f6de197530352a55fc83cfff769804b9d7e495c9b95bf5f9caf3508764eacf3"}
+    }
+  },
+  "E1": {
+    "today": {
+      "receipt_fields": ["format", "role", "sha256", "size_bytes", "filename", "declared_version", "verification", "method", "locator", "resolved", "counts", "acquired_at", "job_id"],
+      "declared_version": {"mondo": "releases/2026-11-03", "hpo": "hp/releases/2026-09-01", "phenotype_hpoa": "2026-12-20", "genes_to_phenotype": null},
+      "build_record_keys": ["built_at", "code_revision", "schema_version", "split_manifest_sha256", "what_this_is"],
+      "provenance": {
+        "schema_version": 1,
+        "annotation_declared_version": {"phenotype_hpoa": null, "genes_to_phenotype": null},
+        "counters": {"rows_parsed": 14, "rows_skipped_negated": 2, "rows_skipped_unresolved_disease_id": 0}
+      },
+      "counterexample": "Every phenotype.hpoa file reads as its #version: 2026-12-20, the base file and its two variants alike, with no mark; nothing ties it to HPO 2026-09-01"
+    },
+    "k01": {
+      "receipt_fields_added": ["release", "release_basis", "release_request", "product", "release_rule"],
+      "receipts": {
+        "mondo": {"release": "2026-11-03", "release_basis": "declared", "release_request": null, "product": "mondo.obo", "release_rule": "release-of/1"},
+        "hpo": {"release": "2026-09-01", "release_basis": "declared", "release_request": null, "product": "hp.obo", "release_rule": "release-of/1"},
+        "phenotype_hpoa": {"release": "2026-09-01", "release_basis": "declared", "release_request": null, "product": "phenotype.hpoa", "release_rule": "release-of/1"},
+        "genes_to_phenotype": {"release": null, "release_basis": "none", "release_request": null, "product": "genes_to_phenotype.txt", "release_rule": "release-of/1"}
+      },
+      "build_record_sources": {
+        "rule": "build-sources/1",
+        "named_by": {"mondo": "store", "hpo": "store", "phenotype_hpoa": "store", "genes_to_phenotype": "store"},
+        "filename": {"mondo": "mondo.obo", "hpo": "hp.obo", "phenotype_hpoa": "phenotype.hpoa", "genes_to_phenotype": "genes_to_phenotype.txt"},
+        "receipt_methods": {"mondo": ["server_file"], "hpo": ["server_file"], "phenotype_hpoa": ["server_file"], "genes_to_phenotype": ["server_file"]}
+      },
+      "hpo_trio": {
+        "ontology": {"release": "2026-09-01"},
+        "phenotype_hpoa": {"release": "2026-09-01"},
+        "genes_to_phenotype": {"release": null, "basis": "none"},
+        "verdict": "same",
+        "words": ["One HPO release: 2026-09-01", "Gene annotations: release not known"]
+      },
+      "provenance": {"same_as": "today"},
+      "build_record_keys_kept": ["built_at", "code_revision", "schema_version", "split_manifest_sha256", "what_this_is"],
+      "counterexample_removed": "The release is shown with its basis. The qualifiers-removed copy, kept beside the base file, gets the warning mark 'Another phenotype.hpoa file says release 2026-09-01 too' (K01 part 2, the Sources page)"
+    }
+  },
+  "E2": {
+    "today": {
+      "OMIM:600003": "MONDO:9000004, silently: no record and no count",
+      "edges_from_the_ambiguous_id": [["F", "D4"], ["G", "D4"]],
+      "rows_skipped_unresolved_disease_id": 0,
+      "mapping_record": null
+    },
+    "k01": {"same_as": "today"}
+  },
+  "E3": {
+    "today": {"evidence_record": null},
+    "k01": {"same_as": "today"}
+  },
+  "E4": {
+    "today": {
+      "nodes": {"disease": 6, "phenotype": 12, "gene": 2},
+      "genes": ["GENE1", "GENE2"],
+      "phenotype_of_disease": [
+        ["A", "D1", 0.9], ["B", "D1", 0.0], ["C", "D1", 0.55], ["E", "D2", 0.0], ["A", "D2", 0.5],
+        ["N", "D2", 0.55], ["X", "D2", 0.005], ["F", "D4", 0.55], ["G", "D4", 0.9], ["F", "D3", 0.1],
+        ["H", "D3", 0.9], ["H", "D4", 0.55], ["A", "D5", 0.9], ["Y", "D5", 0.55]
+      ],
+      "gene_associated_with_disease": [["GENE1", "D1"], ["GENE1", "D2"], ["GENE2", "D4"]],
+      "gene_has_phenotype": [["GENE1", "A"], ["GENE1", "B"], ["GENE1", "C"], ["GENE1", "E"], ["GENE1", "N"], ["GENE1", "X"], ["GENE2", "G"]],
+      "gene_has_phenotype_weight": 1.0,
+      "is_a": {"disease": 5, "phenotype": 11},
+      "edges": 40,
+      "tensors": {
+        "disease|is_a|disease": 5, "disease|rev_is_a|disease": 5,
+        "phenotype|is_a|phenotype": 11, "phenotype|rev_is_a|phenotype": 11,
+        "phenotype|phenotype_of_disease|disease": 14, "disease|rev_phenotype_of_disease|phenotype": 14,
+        "gene|gene_associated_with_disease|disease": 3, "disease|rev_gene_associated_with_disease|gene": 3,
+        "gene|gene_has_phenotype|phenotype": 7, "phenotype|rev_gene_has_phenotype|gene": 7
+      },
+      "tensors_hold_weights": false,
+      "counterexample": "B-D1 (0/5), C-D1 (a NOT beside it) and X-D2 (Excluded) are ordinary edges, and ordinary neighbours in the tensors; F-D4 and G-D4 come from an ID MONDO gives to two diseases"
+    },
+    "k01": {"same_as": "today"}
+  },
+  "E5": {
+    "today": {
+      "pools": {"D1": ["A", "B", "C", "E", "N", "X"], "D2": ["A", "B", "C", "E", "N", "X"], "D3": ["F", "H"], "D4": ["F", "G", "H"], "D5": ["A", "Y"]},
+      "k": {"D1": 4, "D2": 4, "D3": 2, "D4": 2, "D5": 2},
+      "ineligible": ["D0"],
+      "eligible": 5,
+      "allocation": {"train": 4, "val": 1},
+      "each_sample_a_subset_of_its_pool": true,
+      "train_and_val_disjoint": true,
+      "counterexample": "D1's patients can carry N, which D1's own row says NOT, and E and X, which come only from D2's zero and Excluded rows; D1's pool is D2's"
+    },
+    "k01": {"same_as": "today"}
+  },
+  "E6": {
+    "today": {
+      "queries": {"Q1": {"phenotypes": ["B", "N"], "target": "D1"}, "Q2": {"phenotypes": ["A", "E"], "target": "D2"}, "Q3": {"phenotypes": ["F", "G"], "target": "D3"}},
+      "matching_phenotypes": {
+        "Q1": {"D0": [], "D1": ["B"], "D2": ["N"], "D3": [], "D4": [], "D5": []},
+        "Q2": {"D0": [], "D1": ["A"], "D2": ["A", "E"], "D3": [], "D4": [], "D5": ["A"]},
+        "Q3": {"D0": [], "D1": [], "D2": [], "D3": ["F"], "D4": ["F", "G"], "D5": []}
+      },
+      "k_plus_1": "The first case (Q1-Q3, then each validation sample in file order) whose target's served rank r is 2 or lower is shown at Top-K = r - 1: the target is in no row shown (the API's candidates, the CSV's rows, the Markdown's result rows), is not in the CSV at all, and is at r in the whole ranking. No such case: 'not exercised', a failure",
+      "explanation_offline": "Not recorded"
+    },
+    "k01": {"same_as": "today"}
+  },
+  "E7a": {
+    "today": {
+      "csv_row_Q1_D1": {"evidence_label": "Strong path support", "evidence_mode": "direct_path", "matching_phenotypes": "HP:0002311"}
+    },
+    "k01": {"same_as": "today"}
+  },
+  "E7b": {
+    "today": {
+      "package_format": "shepherd-package/1",
+      "source_entry_keys": 6,
+      "workspace_build_json": "copied byte for byte",
+      "build_record_has_sources": false,
+      "derived_member": false
+    },
+    "k01": {
+      "package_format": "shepherd-package/1",
+      "source_entry_keys": 6,
+      "workspace_build_json": "copied byte for byte",
+      "build_record_has_sources": true,
+      "derived_member": false
+    }
+  },
+  "E8": {
+    "today": {
+      "versions": ["4f634d2", "232fa6be", "768e217f"],
+      "workspace_list": {"trainable": true, "dataset_record": "verified"},
+      "training_and_measurement_reads": "the ten relation keys of E4, the measurement read reaching its checkpoint",
+      "generated_import_preview": "reads, exit 0, nothing registered",
+      "package_import": "exit 0 into an empty server, workspace_build.json byte for byte, no derived member",
+      "rollback": {
+        "settings_file": "read as written; an unknown sibling key survives its Save",
+        "store": "all four roles buildable",
+        "retry_of_an_unknown_choice": "skipped, 'no failed item', nothing fetched",
+        "derived_opened": false,
+        "own_rebuild": "a new workspace whose eight bound files equal the case workspace's; the case workspace untouched"
+      }
+    },
+    "k01": {"same_as": "today"}
+  },
+  "variants": {
+    "swapped": {
+      "today": {
+        "E4": {"changed_edges": [["E", "D2", 0.9]], "node_counts_same": true, "kg_json_same_bytes": false},
+        "E5": {"pools_same": true, "train_samples_same_bytes": true, "val_samples_same_bytes": true},
+        "E6": {"matching_phenotypes_same": true},
+        "counters": {"rows_parsed": 14, "rows_skipped_negated": 2, "rows_skipped_unresolved_disease_id": 0}
+      },
+      "k01": {"same_as": "today", "E1": "a file with another digest and the same release (2026-09-01)"}
+    },
+    "qualifiers_removed": {
+      "today": {
+        "E4": {"added_edges": [["N", "D1", 1.0]], "changed_edges": [["C", "D1", 1.0]], "phenotype_of_disease": 15},
+        "E5": {"pools_same": true, "train_samples_same_bytes": true, "val_samples_same_bytes": true},
+        "E6": {"Q1": {"D1": ["B", "N"]}},
+        "counters": {"rows_parsed": 15, "rows_skipped_negated": 0, "rows_skipped_unresolved_disease_id": 0}
+      },
+      "k01": {"same_as": "today", "E1": "same product (phenotype.hpoa), same release (2026-09-01), other bytes: the warning mark when both files are kept"}
+    },
+    "broken_read": {
+      "today": {
+        "receipt_refused": "the file is listed not usable, its problem naming the receipt; no other phenotype.hpoa file is offered in its place; restored, the listing is as before",
+        "data_file_refused": "the listing never opens a kept file, so it is unchanged; a --source build that reads it publishes nothing",
+        "build": "observed and pinned by test_cross_layer_case.py: what the command and the job print when the build's read of phenotype.hpoa is refused once (an OSError there is not one of the build's refusals); restored, the eight bound files equal the unbroken build's"
+      },
+      "k01": {"receipt_refused": "the role says 'not readable' in N3's words; no other file is offered; restored, the listing is as before"}
+    }
+  }
+}

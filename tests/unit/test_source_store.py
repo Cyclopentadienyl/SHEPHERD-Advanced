@@ -448,6 +448,94 @@ class TestListAndResolve:
             "phenotype_hpoa": "2026-09-02", "genes_to_phenotype": None}
 
 
+#: The store's download receipts 4f634d2 wrote (KG K01 commit 1, 2026-12-20; the fixture's README says how).
+HISTORY_4F634D2_DOWNLOAD = HISTORY_4F634D2.parent / "4f634d2-download"
+#: The five optional plain fields K01 adds to a new receipt (the K01-K03 design, revision 3, D1.5).
+K01_RECEIPT_FIELDS = {"release": "2026-09-01", "release_basis": "declared",
+                      "release_request": None, "product": "phenotype.hpoa",
+                      "release_rule": "release-of/1"}
+
+
+class TestOlderSlotsStillRead:
+    """**What an older slot reads of a store K01 writes, pinned before K01 changes it** (KG K01 commit 1, BACKLOG
+    123, 2026-12-20; the K01-K03 design, revision 3, §2.1, §3.5, F2). The A/B slots and an in-place rollback read
+    the same source files folder. Today's reader (`768e217f`'s, and `4f634d2`'s and `232fa6be`'s, which the
+    old-reader check reads with) checks the format, the 13 required fields, the role, the method and the level,
+    and never an extra key; any receipt it cannot read makes that whole digest folder unusable for it. So K01 keeps
+    the format, the methods, the levels, the roles and the 13 fields as they are, and adds only optional plain
+    fields, which an older slot ignores. These pins hold before and after K01."""
+
+    def test_the_receipt_contract_is_768e217fs(self):
+        from src.config.kg_sources import SOURCE_ROLES as ROLES
+
+        assert source_store.RECEIPT_FORMAT == "shepherd-source-receipt/1"
+        assert source_store.METHODS == ("download", "upload", "server_file", "adopted")
+        assert source_store.LEVELS == ("received", "format_ok", "buildable")
+        assert ROLES == ("mondo", "hpo", "phenotype_hpoa", "genes_to_phenotype")
+        assert source_store._RECEIPT_FIELDS == (
+            "format", "role", "sha256", "size_bytes", "filename", "declared_version", "verification",
+            "method", "locator", "resolved", "counts", "acquired_at", "job_id")
+
+    def _kept(self, root, data: bytes = b"#description: x\nOMIM:1\tx\t\tHP:1\n") -> source_store.StoredSource:
+        return source_store.publish(root, "phenotype_hpoa", _staged(root / ".incoming" / "j", data),
+                                    _receipt(data))
+
+    def test_a_receipt_with_extra_plain_fields_reads_lists_and_resolves(self, root):
+        """K01's five fields, and a field no version knows, beside the 13: the file stays buildable and
+        resolves (an older slot ignores what it does not know)."""
+        kept = self._kept(root)
+        [path] = kept.path.parent.glob("receipt-*.json")
+        document = json.loads(path.read_text(encoding="utf-8"))
+        path.write_text(json.dumps({**document, **K01_RECEIPT_FIELDS, "a_later_field": "plain"}),
+                        encoding="utf-8")
+
+        [entry] = source_store.list_store(root)
+        assert entry.problem is None and entry.buildable
+        assert source_store.resolve(root, "phenotype_hpoa", kept.sha256) == kept.path
+        assert entry.receipts[0].sha256 == document["sha256"]
+
+    @pytest.mark.parametrize("field,value", [
+        ("format", "shepherd-source-receipt/2"),
+        ("verification", "release_checked"),
+        ("method", "release_download"),
+    ])
+    def test_another_format_level_or_method_beside_a_valid_receipt_makes_the_file_unbuildable(
+            self, root, field, value):
+        """Today's rule, which is why K01 adds none: a second receipt of another format, level or method beside
+        a valid one is a receipt this reader cannot read, and the whole file is then not usable for it."""
+        kept = self._kept(root)
+        [path] = kept.path.parent.glob("receipt-*.json")
+        document = json.loads(path.read_text(encoding="utf-8"))
+        later = kept.path.parent / "receipt-20261221T090000Z-sources-2.json"
+        later.write_text(json.dumps({**document, field: value, "job_id": "sources-2",
+                                     "acquired_at": "2026-12-21T09:00:00Z"}), encoding="utf-8")
+
+        [entry] = source_store.list_store(root)
+        assert not entry.buildable and later.name in entry.problem
+        with pytest.raises(SourceRefused):
+            source_store.resolve(root, "phenotype_hpoa", kept.sha256)
+
+    def test_a_store_4f634d2_wrote_by_download_lists_and_resolves_as_it_was_written(self, root):
+        """`KG_K00_INVENTORY.md` §5.3's gap: a `download` receipt an older version wrote. The store 4f634d2's own
+        `acquire_sources.py` wrote over a loopback server (`tests/fixtures/history/4f634d2-download`) lists each
+        file with its one receipt, ready to build, and resolves for a build."""
+        shutil.copytree(HISTORY_4F634D2_DOWNLOAD / "sources", root, dirs_exist_ok=True)
+
+        entries = source_store.list_store(root)
+        assert [(e.role, e.problem, e.buildable) for e in entries] == [
+            (role, None, True) for role in SOURCE_ROLES]
+        for entry in entries:
+            [receipt] = entry.receipts
+            assert (receipt.method, receipt.verification) == ("download", "buildable")
+            assert receipt.locator == f"http://127.0.0.1:18741/sources/{entry.filename}"
+            assert receipt.resolved == () and receipt.job_id == "sources-20261220-212223-18c6c0"
+            assert receipt.sha256 == hashlib.sha256(entry.path.read_bytes()).hexdigest()
+            assert source_store.resolve_entry(root, entry.role, entry.sha256).path == entry.path
+        assert {e.role: e.declared_version for e in entries} == {
+            "mondo": "releases/2026-11-03", "hpo": "hp/releases/2026-09-01",
+            "phenotype_hpoa": "2026-09-02", "genes_to_phenotype": None}
+
+
 class TestTheServerListers:
     """`list_sources` and `resolve_source` over the source files folder."""
 

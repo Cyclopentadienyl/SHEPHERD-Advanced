@@ -829,6 +829,37 @@ class TestRetryReadsTheRecord:
         monkeypatch.setattr(source_acquisition, "training_manager", self._Runner(None))
         assert "No job" in source_acquisition.retry("sources-x")["error"]
 
+    @pytest.mark.parametrize("choice", ["release", "a-choice-of-a-later-version"])
+    def test_a_choice_this_version_does_not_know_is_skipped_and_nothing_is_fetched(self, monkeypatch,
+                                                                                   choice):
+        """**What an in-place rollback's Retry does with a job a later version recorded** (KG K01 commit 1,
+        BACKLOG 123, 2026-12-20; the K01-K03 design, revision 3, D1.6, §3.5, R4). Job records are per checkout and
+        settings file, so only a rollback in place reads one. A failed item of a choice this version does not
+        know matches no branch of `retry`: alone, Retry is refused with "no failed item" and nothing starts, so
+        no latest file is fetched in a release's place; beside an item it knows, only that one is retried. K01
+        commit 4 adds the choice ``release``: from then on this version knows it, the ``release`` case leaves
+        this test, and the older versions' Retry of it is checked on their own code (the old-reader check)."""
+        status = self._status(inputs={"sources_dir": "/srv/sources", "allowed_hosts": [], "items": [
+            {"role": "hpo", "choice": choice, "release": "2026-09-01",
+             "urls": ["https://purl.example/hp/releases/2026-09-01/hp.obo"], "address": "configured"}]},
+            progress={"items": {"hpo": {"level": "none", "reason": "404"}}})
+        monkeypatch.setattr(source_acquisition, "training_manager", self._Runner(status))
+        started = []
+        monkeypatch.setattr(source_acquisition, "start", lambda items: started.append(items) or {
+            "success": True, "job_id": "sources-20261129-010000-abcdef", "status": "running",
+            "error": None})
+        answer = source_acquisition.retry("sources-20261129-000000-abcdef")
+        assert not answer["success"] and started == []
+        assert answer["error"] == ("Job sources-20261129-000000-abcdef has no failed item; nothing was "
+                                   "started.")
+
+        status["inputs"]["items"].append({"role": "mondo", "choice": "configured",
+                                          "urls": ["https://a.example/m.obo"]})
+        status["progress"]["items"]["mondo"] = {"level": "none", "reason": "404"}
+        answer = source_acquisition.retry("sources-20261129-000000-abcdef")
+        assert answer["success"] and started == [[RequestItem("mondo", "configured")]]
+        assert "not_retried" not in answer
+
 
 class TestAStoreThatCannotBeWritten:
 

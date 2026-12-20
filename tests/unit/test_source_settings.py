@@ -1034,6 +1034,99 @@ def _applies_later() -> str:
 
 
 # ---------------------------------------------------------------------------
+# What an older slot reads of the settings file (KG K01 commit 1)
+# ---------------------------------------------------------------------------
+class _Starts:
+    """A stand-in job runner for a start's settings reads: each start is recorded and answered as started,
+    and nothing runs."""
+
+    def __init__(self):
+        self.started = []
+
+    def new_job_id(self, kind):
+        return f"{kind}-20261220-000000-{len(self.started):06x}"
+
+    def start_data_job(self, kind, **kwargs):
+        self.started.append((kind, kwargs))
+        return {"success": True, "job_id": kwargs["job_id"], "status": "running", "error": None}
+
+    def job_status(self, job_id):
+        return {"job_id": job_id, "kind": "sources", "noun": "A source download", "status": "failed",
+                "inputs": {"items": [{"role": "hpo", "choice": "server_file", "intake_name": "hp.obo"}]},
+                "progress": {"items": {"hpo": {"level": "none", "reason": "not there"}}}}
+
+
+class TestOlderSlotsStillReadTheSettingsFile:
+    """**The saved settings file an older slot shares, pinned before K01** (BACKLOG 123, 2026-12-20; the K01-K03
+    design, revision 3, D1.1, F1, §3.5). The A/B slots and an in-place rollback read one file. An older version
+    keeps an unknown key beside `source_urls` when it rewrites the file, and refuses the whole file for a new
+    role or a new shape of `source_urls`, losing every data location it reads from there. So K01 adds no key and
+    no shape: a release is chosen per Get and recorded in the job's record and the receipt. These pins hold before
+    and after K01."""
+
+    def test_the_settings_contract_is_768e217fs(self):
+        assert FORMAT == "shepherd-deployment-settings/1"
+        assert ds.SETTING_KEYS == ("workspaces_root", "registry", "intake_dir", "sources_dir", "transfer_dir",
+                                   "training_evidence_dirs", "source_urls")
+        assert kg_sources.SOURCE_ROLES == ("mondo", "hpo", "phenotype_hpoa", "genes_to_phenotype")
+
+    def test_an_unknown_sibling_key_survives_save_apply_and_a_cleared_role(self, folders, service):
+        later = {"hpo": {"release": "2026-09-01", "for": [HPO]}}
+        _write({"source_urls": {"hpo": [HPO]}, "a_later_key": later})
+
+        assert service.save_source_urls("mondo", [f"{MIRROR}/mondo.obo"]).apply.applied
+        assert {part: _read()[part]["a_later_key"] for part in ("saved", "applied")} == {
+            "saved": later, "applied": later}
+        cleared = service.save_source_urls("hpo", [])
+        assert cleared.save.saved and cleared.apply.applied
+        assert _read()["applied"]["source_urls"] == {"mondo": [f"{MIRROR}/mondo.obo"]}
+        assert service.save_and_apply({"sources_dir": str(folders["sources"])}).apply.applied
+        assert {part: _read()[part]["a_later_key"] for part in ("saved", "applied")} == {
+            "saved": later, "applied": later}
+        assert ds.read_saved().problem is None
+
+    @pytest.mark.parametrize("source_urls", [
+        {"hpo": [HPO], "hpo_release": [HPO]},
+        {"hpo": {"urls": [HPO], "release": "2026-09-01"}},
+        {"hpo": [{"url": HPO, "release": "2026-09-01"}]},
+    ], ids=["a-new-role", "a-mapping-for-a-role", "an-item-that-is-not-a-url"])
+    def test_a_new_role_or_shape_of_source_urls_makes_the_whole_file_unreadable(self, folders, source_urls):
+        """F1: why K01 never writes a release into `source_urls`. The whole file is refused, so the folders it
+        also holds are lost to that reader."""
+        _write({"sources_dir": str(folders["sources"]), "source_urls": source_urls})
+        read = ds.read_saved()
+        assert read.problem and read.repairable
+        assert "sources_dir" not in read.applied
+
+    def test_a_get_its_retry_and_a_build_leave_the_settings_file_as_it_was(self, folders, service,
+                                                                          monkeypatch):
+        """A Get, a Retry and a build read the settings once and write nothing to the file: its bytes are the
+        same after each start, an unknown sibling key among them."""
+        from src.api.services import source_acquisition, workspace_builds
+        from src.api.services.source_acquisition import RequestItem
+
+        (folders["intake"] / "hp.obo").write_bytes((REPO / "tests" / "fixtures" / "sources" / "hp.obo")
+                                                   .read_bytes())
+        path = _write({"source_urls": {"hpo": [HPO]}, "a_later_key": {"kept": True},
+                       "sources_dir": str(folders["sources"]), "intake_dir": str(folders["intake"]),
+                       "workspaces_root": str(folders["workspaces"])})
+        before = path.read_bytes()
+        starts = _Starts()
+        monkeypatch.setattr(source_acquisition, "training_manager", starts)
+        monkeypatch.setattr(workspace_builds, "training_manager", starts)
+
+        assert source_acquisition.start([RequestItem("hpo", "configured"),
+                                         RequestItem("mondo", "url", url=f"{MIRROR}/mondo.obo")])["success"]
+        assert path.read_bytes() == before
+        assert source_acquisition.retry("sources-20261220-000000-000000")["success"]
+        assert path.read_bytes() == before
+        answer = workspace_builds.start_build(workspace_builds.BuildForm("fresh", {}))
+        assert not answer["success"] and set(answer["problems"]) >= set(kg_sources.SOURCE_ROLES)
+        assert path.read_bytes() == before
+        assert [kind for kind, _ in starts.started] == ["sources", "sources"]
+
+
+# ---------------------------------------------------------------------------
 # One file, read alike (A02, A03)
 # ---------------------------------------------------------------------------
 _SAVER = r"""

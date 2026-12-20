@@ -1,0 +1,22 @@
+#description: "A synthetic test fixture for the cross-layer case (tests/fixtures/cross_layer/README.md). Not an HPO release."
+#version: 2026-12-20
+#tracker: none (test fixture)
+#hpo-version: http://purl.obolibrary.org/obo/hp/releases/2026-09-01/hp.json
+database_id	disease_name	qualifier	hpo_id	reference	evidence	onset	frequency	sex	modifier	aspect	biocuration
+OMIM:600001	Cross-layer disease one		HP:0001250	PMID:0000001	PCS		HP:0040281			P	HPO:fixture[2026-12-20]
+OMIM:600001	Cross-layer disease one		HP:0002311	PMID:0000001	PCS		0/5			P	HPO:fixture[2026-12-20]
+OMIM:600001	Cross-layer disease one	NOT	HP:0000729	PMID:0000001	PCS					P	HPO:fixture[2026-12-20]
+OMIM:600001	Cross-layer disease one		HP:0000729	PMID:0000001	PCS		HP:0040282			P	HPO:fixture[2026-12-20]
+OMIM:600001	Cross-layer disease one	NOT	HP:0000256	PMID:0000001	PCS					P	HPO:fixture[2026-12-20]
+OMIM:600002	Cross-layer disease two		HP:0001263	PMID:0000001	PCS		0/4			P	HPO:fixture[2026-12-20]
+ORPHA:9002	Cross-layer disease two		HP:0001263	PMID:0000001	PCS		HP:0040281			P	HPO:fixture[2026-12-20]
+OMIM:600002	Cross-layer disease two		HP:0001250	PMID:0000001	PCS		1/2			P	HPO:fixture[2026-12-20]
+OMIM:600002	Cross-layer disease two		HP:0000256	PMID:0000001	PCS		HP:0040282			P	HPO:fixture[2026-12-20]
+OMIM:600002	Cross-layer disease two		HP:0001290	PMID:0000001	PCS		HP:0040285			P	HPO:fixture[2026-12-20]
+OMIM:600003	Cross-layer disease three		HP:0000486	PMID:0000001	PCS		HP:0040282			P	HPO:fixture[2026-12-20]
+OMIM:600003	Cross-layer disease three		HP:0002360	PMID:0000001	PCS		HP:0040281			P	HPO:fixture[2026-12-20]
+ORPHA:9003	Cross-layer disease three		HP:0000486	PMID:0000001	PCS		HP:0040283			P	HPO:fixture[2026-12-20]
+ORPHA:9003	Cross-layer disease three		HP:0002069	PMID:0000001	PCS		HP:0040281			P	HPO:fixture[2026-12-20]
+ORPHA:9004	Cross-layer disease four		HP:0002069	PMID:0000001	PCS		HP:0040282			P	HPO:fixture[2026-12-20]
+OMIM:600005	Cross-layer disease five		HP:0001250	PMID:0000001	PCS		HP:0040281			P	HPO:fixture[2026-12-20]
+OMIM:600005	Cross-layer disease five		HP:0001252	PMID:0000001	PCS		HP:0040282			P	HPO:fixture[2026-12-20]

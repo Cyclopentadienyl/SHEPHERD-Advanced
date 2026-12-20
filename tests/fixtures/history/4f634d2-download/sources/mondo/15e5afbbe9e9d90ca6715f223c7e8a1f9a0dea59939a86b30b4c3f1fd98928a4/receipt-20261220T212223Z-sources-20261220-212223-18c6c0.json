@@ -1,0 +1,17 @@
+{
+  "format": "shepherd-source-receipt/1",
+  "role": "mondo",
+  "sha256": "15e5afbbe9e9d90ca6715f223c7e8a1f9a0dea59939a86b30b4c3f1fd98928a4",
+  "size_bytes": 988,
+  "filename": "mondo.obo",
+  "declared_version": "releases/2026-11-03",
+  "verification": "buildable",
+  "method": "download",
+  "locator": "http://127.0.0.1:18741/sources/mondo.obo",
+  "resolved": [],
+  "counts": {
+    "terms": 7
+  },
+  "acquired_at": "2026-12-20T21:22:23Z",
+  "job_id": "sources-20261220-212223-18c6c0"
+}

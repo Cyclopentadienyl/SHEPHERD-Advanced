@@ -1,0 +1,17 @@
+{
+  "format": "shepherd-source-receipt/1",
+  "role": "hpo",
+  "sha256": "620f4c4f08eccec82f115d48b68cea470e1a0ab9e146b96c35fb95bdfcbcbf9b",
+  "size_bytes": 1189,
+  "filename": "hp.obo",
+  "declared_version": "hp/releases/2026-09-01",
+  "verification": "buildable",
+  "method": "download",
+  "locator": "http://127.0.0.1:18741/sources/hp.obo",
+  "resolved": [],
+  "counts": {
+    "terms": 12
+  },
+  "acquired_at": "2026-12-20T21:22:23Z",
+  "job_id": "sources-20261220-212223-18c6c0"
+}

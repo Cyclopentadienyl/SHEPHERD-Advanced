@@ -1,0 +1,18 @@
+{
+  "format": "shepherd-source-receipt/1",
+  "role": "genes_to_phenotype",
+  "sha256": "64a4eda1bc53d33118e1c781a894c6dd6b447c4927493336c10889b9de903479",
+  "size_bytes": 1337,
+  "filename": "genes_to_phenotype.txt",
+  "declared_version": null,
+  "verification": "buildable",
+  "method": "download",
+  "locator": "http://127.0.0.1:18741/sources/genes_to_phenotype.txt",
+  "resolved": [],
+  "counts": {
+    "rows": 21,
+    "rows_with_hp_id": 21
+  },
+  "acquired_at": "2026-12-20T21:22:23Z",
+  "job_id": "sources-20261220-212223-18c6c0"
+}

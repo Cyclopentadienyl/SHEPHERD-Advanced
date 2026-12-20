@@ -1,0 +1,42 @@
+format-version: 1.2
+data-version: releases/2026-11-03
+ontology: mondo
+default-namespace: mondo
+remark: A synthetic test fixture for the cross-layer case (tests/fixtures/cross_layer/README.md). Not a MONDO release.
+
+[Term]
+id: MONDO:0000001
+name: disease
+
+[Term]
+id: MONDO:9000001
+name: cross-layer disease one
+xref: OMIM:600001
+is_a: MONDO:0000001 ! disease
+
+[Term]
+id: MONDO:9000002
+name: cross-layer disease two
+xref: OMIM:600002
+xref: Orphanet:9002
+is_a: MONDO:0000001 ! disease
+
+[Term]
+id: MONDO:9000003
+name: cross-layer disease three
+xref: OMIM:600003 {source="MONDO:equivalentTo"}
+xref: Orphanet:9003
+is_a: MONDO:0000001 ! disease
+
+[Term]
+id: MONDO:9000004
+name: cross-layer disease four
+xref: OMIM:600003 {source="MONDO:relatedTo"}
+xref: Orphanet:9004
+is_a: MONDO:0000001 ! disease
+
+[Term]
+id: MONDO:9000005
+name: cross-layer disease five
+xref: OMIM:600005
+is_a: MONDO:0000001 ! disease

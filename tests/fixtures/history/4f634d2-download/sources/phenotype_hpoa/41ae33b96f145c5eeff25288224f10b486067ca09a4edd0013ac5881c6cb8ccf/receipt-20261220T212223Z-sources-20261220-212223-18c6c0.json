@@ -1,0 +1,18 @@
+{
+  "format": "shepherd-source-receipt/1",
+  "role": "phenotype_hpoa",
+  "sha256": "41ae33b96f145c5eeff25288224f10b486067ca09a4edd0013ac5881c6cb8ccf",
+  "size_bytes": 2771,
+  "filename": "phenotype.hpoa",
+  "declared_version": "2026-09-02",
+  "verification": "buildable",
+  "method": "download",
+  "locator": "http://127.0.0.1:18741/sources/phenotype.hpoa",
+  "resolved": [],
+  "counts": {
+    "rows": 24,
+    "rows_with_hp_id": 24
+  },
+  "acquired_at": "2026-12-20T21:22:23Z",
+  "job_id": "sources-20261220-212223-18c6c0"
+}
