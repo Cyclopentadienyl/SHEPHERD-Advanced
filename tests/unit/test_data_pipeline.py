@@ -649,6 +649,139 @@ class TestTheEvidenceKindsTodaysGraphCannotTellApart:
         assert swapped["kg_bytes"] != world["kg_bytes"]
 
 
+#: **R0** (2026-12-20, before KG K01): the cases the annotation cases lack, written inline as `TRICKY_HPOA` is
+#: (test_annotation_format.py), so tests/fixtures/annotation_cases and its pinned digests stay as they are. Read with
+#: the sources fixture's ontologies, in which OMIM:999999 maps to no MONDO term. phenotype.hpoa: a control row, a
+#: `-0/7` row, and a NOT row and a positive row of the unmapped disease; genes_to_phenotype.txt: a `0/7` and an
+#: Excluded (HP:0040285) gene row, and MIXGENE with one row of a mapped disease and one of the unmapped disease.
+R0_HPOA = (
+    "#description: R0's inline phenotype.hpoa (tests/unit/test_data_pipeline.py). Not an HPO release.\n"
+    "#version: 2026-12-20\n"
+    "database_id\tdisease_name\tqualifier\thpo_id\treference\tevidence\tonset\tfrequency\tsex\tmodifier\taspect"
+    "\tbiocuration\n"
+    "OMIM:607208\tDravet syndrome\t\tHP:0001250\tPMID:0000001\tPCS\t\tHP:0040281\t\t\tP\tHPO:r0[2026-12-20]\n"
+    "OMIM:607208\tDravet syndrome\t\tHP:0001263\tPMID:0000001\tPCS\t\t-0/7\t\t\tP\tHPO:r0[2026-12-20]\n"
+    "OMIM:999999\tUnmapped disease\tNOT\tHP:0000256\tPMID:0000001\tPCS\t\t\t\t\tP\tHPO:r0[2026-12-20]\n"
+    "OMIM:999999\tUnmapped disease\t\tHP:0002311\tPMID:0000001\tPCS\t\tHP:0040281\t\t\tP\tHPO:r0[2026-12-20]\n"
+)
+R0_G2P = (
+    "ncbi_gene_id\tgene_symbol\thpo_id\thpo_name\tfrequency\tdisease_id\n"
+    "6323\tSCN1A\tHP:0001250\tSeizure\t0/7\tOMIM:607208\n"
+    "4204\tMECP2\tHP:0001263\tGlobal developmental delay\tHP:0040285\tOMIM:312750\n"
+    "999998\tMIXGENE\tHP:0000256\tMacrocephaly\t-\tOMIM:607208\n"
+    "999998\tMIXGENE\tHP:0002360\tSleep abnormality\t-\tOMIM:999999\n"
+)
+
+
+def _links(graph, edge_type, source):
+    return sorted((e["target_lid"], e["weight"]) for e in graph["edges"]
+                  if e["edge_type"] == edge_type and e["source_lid"] == source)
+
+
+@pytest.fixture(scope="module")
+def r0_world(tmp_path_factory):
+    """R0's two inline files parsed once with the sources fixture's MONDO and built by the default build, graph
+    only, with the sources fixture's ontologies: the parse, the phenotype.hpoa parse's counters, the gene file's
+    two link lists, `kg.json`'s bytes and data, and the dataset record's counters."""
+    pytest.importorskip("pronto")
+    pytest.importorskip("torch")
+    from src.ontology.loader import OntologyLoader
+    from tests.fixtures.relations_today import build, fixture_files
+
+    base = tmp_path_factory.mktemp("r0")
+    mondo = OntologyLoader(cache_dir=base / "cache").load(FIXTURES / "sources" / "mondo.obo", expect="mondo")
+    (base / "in").mkdir()
+    files = {**fixture_files("cases"), "phenotype_hpoa": base / "in" / "phenotype.hpoa",
+             "genes_to_phenotype": base / "in" / "genes_to_phenotype.txt"}
+    files["phenotype_hpoa"].write_bytes(R0_HPOA.encode("utf-8"))
+    files["genes_to_phenotype"].write_bytes(R0_G2P.encode("utf-8"))
+    parser = HPOAnnotationParser(mondo)
+    annotations = parser.parse_phenotype_hpoa(files["phenotype_hpoa"])
+    counts = dict(parser.last_hpoa_counts)
+    gene_pheno, gene_disease = parser.parse_genes_to_phenotype(files["genes_to_phenotype"])
+    target = build(files, base / "ws", generate_samples=False, num_train=None, num_val=None)
+    kg_bytes = (target / "kg.json").read_bytes()
+    return {"annotations": annotations, "counts": counts, "gene_pheno": gene_pheno, "gene_disease": gene_disease,
+            "kg_bytes": kg_bytes, "graph": json.loads(kg_bytes),
+            "record_counters": json.loads((target / "kg.provenance.json").read_text())["counters"]}
+
+
+class TestWhatTheAnnotationCasesLack:
+    """**R0: pins of today, ahead of KG K01-K03** (2026-12-20; the owner: "負向與零觀察證據請提前建立回歸測試"; the
+    K01-K03 design's R0). What the annotation cases (the class above) do not hold: a NOT row of an unmapped
+    disease, zero and Excluded frequencies in the gene file, a gene with one mapped and one unmapped disease row, and
+    frequency tokens off the plain forms. K02 changes the parse loops these pass through (a count by reason) and K03
+    reads every row of both files (its kinds and one frequency reading), so each is pinned before them, at the parse
+    and the build. They pass today by design; a pin that fails means the parse or the default build changed."""
+
+    def test_a_not_row_of_an_unmapped_disease_is_counted_as_negated_not_as_unmapped(self, r0_world):
+        """The parse tests the qualifier before it resolves the disease, so the NOT row of OMIM:999999 (no MONDO
+        term) is counted in `rows_skipped_negated`, and only that disease's positive row in
+        `rows_skipped_unresolved_disease_id`; neither gives an annotation or an edge. Today the negated count
+        includes NOT rows of diseases the graph does not have, and the unmapped count leaves them out, in the parse
+        and the dataset record alike: K02's accounts by reason and K03's row kinds start from this split."""
+        world = r0_world
+        assert world["counts"]["rows_skipped_negated"] == 1
+        assert world["counts"]["rows_skipped_unresolved_disease_id"] == 1
+        assert world["counts"]["rows_parsed"] == 2
+        assert world["record_counters"].items() >= world["counts"].items()
+        assert sorted((a["phenotype_id"], a["disease_id"]) for a in world["annotations"]) == [
+            ("HP:0001250", DRAVET), ("HP:0001263", DRAVET)]
+        assert not [e for e in world["graph"]["edges"] if e["edge_type"] == "phenotype_of_disease"
+                    and e["source_lid"] in ("HP:0000256", "HP:0002311")]
+
+    def test_gene_rows_with_0_of_7_and_excluded_frequency_make_gene_has_phenotype_edges_of_weight_1(
+            self, r0_world):
+        """A genes_to_phenotype row's frequency is never read: a `0/7` row (SCN1A, HP:0001250) and an Excluded
+        row (MECP2, HP:0001263, `HP:0040285`) each give a gene-phenotype link with no frequency, and the build a
+        `gene_has_phenotype` edge of weight 1.0, the weight of a gene row with no frequency (MIXGENE's `-`). The
+        graph shows a gene with zero observations, or one excluded, as plain positive gene evidence."""
+        world = r0_world
+        assert {"gene_id": "SCN1A", "phenotype_id": "HP:0001250"} in world["gene_pheno"]
+        assert {"gene_id": "MECP2", "phenotype_id": "HP:0001263"} in world["gene_pheno"]
+        assert all(set(link) == {"gene_id", "phenotype_id"} for link in world["gene_pheno"])
+        assert _links(world["graph"], "gene_has_phenotype", "SCN1A") == [("HP:0001250", 1.0)]
+        assert _links(world["graph"], "gene_has_phenotype", "MECP2") == [("HP:0001263", 1.0)]
+        assert ("HP:0000256", 1.0) in _links(world["graph"], "gene_has_phenotype", "MIXGENE")
+
+    def test_a_gene_with_a_mapped_and_an_unmapped_disease_row_keeps_both_phenotype_links_and_drops_one_uncounted(
+            self, r0_world):
+        """MIXGENE has a row of Dravet (mapped) and a row of OMIM:999999 (unmapped). The gene gets its node from
+        the Dravet link, so both rows' phenotype links become `gene_has_phenotype` edges, the unmapped disease's
+        row's (HP:0002360) among them; the unmapped gene-disease link is dropped, and nothing counts it, in the
+        parse or the dataset record (whose counters are exactly the phenotype.hpoa parse's, as the gene pin above
+        compares them). So a gene's phenotypes can rest on a row whose disease the graph does not have."""
+        world = r0_world
+        assert [link for link in world["gene_pheno"] if link["gene_id"] == "MIXGENE"] == [
+            {"gene_id": "MIXGENE", "phenotype_id": "HP:0000256"},
+            {"gene_id": "MIXGENE", "phenotype_id": "HP:0002360"}]
+        assert [link["disease_id"] for link in world["gene_disease"] if link["gene_id"] == "MIXGENE"] == [DRAVET]
+        assert _links(world["graph"], "gene_has_phenotype", "MIXGENE") == [("HP:0000256", 1.0), ("HP:0002360", 1.0)]
+        assert [target for target, _ in _links(world["graph"], "gene_associated_with_disease", "MIXGENE")] == [
+            DRAVET]
+        assert world["record_counters"] == world["counts"]
+
+    def test_minus_0_of_7_parses_to_minus_0_and_0_of_0_0_0_of_7_and_1e_3_percent_as_today(self, r0_world):
+        """`'-0/7'` parses to -0.0 (the sign kept: `float('-0') / 7`), and its row's annotation and edge carry it:
+        `kg.json` writes ``-0.0``. `'0/0'` falls back to 1.0 (a division by zero), `'0.0/7'` is +0.0 and
+        `'1e-3%'` is 1e-05. None of them is a plain form; K03's single frequency reading keeps these values (the
+        K01-K03 design, D3.3), and this pins them before it."""
+        import math
+
+        parse = HPOAnnotationParser.parse_frequency
+        minus = parse("-0/7")
+        assert minus == 0.0 and math.copysign(1.0, minus) == -1.0
+        assert parse("0/0") == 1.0
+        zero = parse("0.0/7")
+        assert zero == 0.0 and math.copysign(1.0, zero) == 1.0
+        assert parse("1e-3%") == 1e-05
+
+        world = r0_world
+        [annotated] = _pairs(world["annotations"], "HP:0001263", DRAVET)
+        [weight] = _weights(world["graph"], "HP:0001263", DRAVET)
+        assert math.copysign(1.0, annotated) == math.copysign(1.0, weight) == -1.0
+        assert b'"weight": -0.0' in world["kg_bytes"]
+
 # =============================================================================
 # Sample Generator Tests
 # =============================================================================
