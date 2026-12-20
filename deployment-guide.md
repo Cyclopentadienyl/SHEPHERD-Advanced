@@ -3918,6 +3918,17 @@ is running.」）。頁面在每次打開、切換檢視以及 shell 快速計�
   then try again."（那裡的伺服器路徑和以前一樣都隱藏）；Get 則在 "The source settings cannot be read: " 之後
   說明。之前兩者都顯示系統的原文（"(<它的訊息>)"、"(OSError: [Errno 24] Too many open files: …)"）。服務日誌記錄
   檔案與例外；原因消除後，下一次畫面會重新讀取檔案；內容無效的收據或 YAML 檔保留它自己的說明。
+  *2026-12-20（BACKLOG 122，N3 修正第 1 輪）：* 系統拒絕列出或檢查某個角色的資料夾時，不再清空整個清單：該角色
+  顯示「✕ Cannot be read」，它的 Files 顯示 "<sources>/hpo cannot be listed (the system could not list it). Ask
+  the administrator to check the service log for the cause, then try again."，Get 預設不勾選它，其他角色照樣列出
+  且可用（之前顯示 "The source files folder cannot be listed (…)"，任何角色的檔案都不列出）。已保存的檔案旁有一份
+  系統拒絕讀取的收據時，再次 Get 同一個檔案會顯示「✕ Not kept. The copy kept as … is not usable while its folder
+  cannot be read (the server has too many open files).」，唯一的下一步是該原因給管理員的步驟；之前顯示 "Remove
+  that receipt from the source files folder, then retry."，刪除一份有效的收據會失去它的來源紀錄
+  （`acquire_sources` 指令的說法相同）。系統拒絕檢查 `configs/deployment.yaml` 是否存在時（服務帳號無法搜尋
+  的資料夾、I/O 錯誤），會顯示在每個角色的位址："<repository>/configs/deployment.yaml could not be checked
+  (permission to check it is denied). Ask the administrator to check the file's permissions, then try again"，
+  Get 的拒絕訊息也一樣；之前會直接拋出例外，頁面只顯示 "Error"。
 - **Add a file**：標題下方是從匯入資料夾中該角色的檔案挑選（本體為 `.obo` 或 `.owl`，註解檔為 `.hpoa`、`.txt` 或
   `.tsv`；挑選欄位不畫出自己的標籤，螢幕閱讀器讀到的名稱是「File in the import folder」），再按 **Add**；下方寫「The
   import folder is on the server, set in Settings › Data locations. Up to 1 GB. Copied, never moved, and checked as

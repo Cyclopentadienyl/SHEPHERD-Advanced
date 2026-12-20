@@ -4099,6 +4099,21 @@ with no receipt); **Version**, what the newest ready file declares, or "Not decl
   be read: ". Both said the system's text ("(<its message>)", "(OSError: [Errno 24] Too many open
   files: …)"). The service log has the file and the exception, and the next drawing, the cause
   gone, reads the file again; a receipt or a YAML file whose content is invalid keeps its own words.
+  *2026-12-20 (BACKLOG 122, N3 fix round 1):* a role's folder the system refuses to list or check
+  no longer empties the list: that role reads "✕ Cannot be read", its Files say
+  "<sources>/hpo cannot be listed (the system could not list it). Ask the administrator to check
+  the service log for the cause, then try again.", Get leaves it unticked, and the other roles
+  stay listed and usable (it had said "The source files folder cannot be listed (…)" with no file
+  of any role). A Get of a file kept beside a receipt the system refuses to read reads "✕ Not
+  kept. The copy kept as … is not usable while its folder cannot be read (the server has too many
+  open files)." with that cause's step for the administrator as its one way forward; it had said
+  "Remove that receipt from the source files folder, then retry.", which loses a valid receipt's
+  provenance (the `acquire_sources` command says the same). The check that
+  `configs/deployment.yaml` is there, refused by the system (a folder the service's account
+  cannot search, an I/O error), is said in every role's address, "<repository>/configs/
+  deployment.yaml could not be checked (permission to check it is denied). Ask the administrator
+  to check the file's permissions, then try again", and in a Get's refusal; it had raised, and
+  the page said a bare "Error".
 - **Add a file**: the title over a pick among the import folder's files of that role (`.obo` or
   `.owl` for an ontology, `.hpoa`, `.txt` or `.tsv` for the annotations; the pick draws no label
   of its own, and a screen reader names it "File in the import folder"), then **Add**; "The
