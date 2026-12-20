@@ -504,6 +504,88 @@ class TestTheFourLayers:
                            match=r"is present and is not valid YAML \("):
             settings_module.load_ontology_settings()
 
+    @pytest.mark.parametrize("errno_name, words, step", [
+        ("EMFILE", "the server has too many open files", "check the open-file limit"),
+        ("ENFILE", "the server has too many open files", "check the open-file limit"),
+        ("EIO", "the system could not check it", "check the service log for the cause"),
+        ("EACCES", "permission to check it is denied", "check the file's permissions"),
+        ("EPERM", "permission to check it is denied", "check the file's permissions"),
+    ])
+    def test_a_yaml_check_the_system_refuses_says_its_class_to_both_levels_and_the_next_reads(
+            self, folders, tmp_path, monkeypatch, caplog, errno_name, words, step):
+        """**N3 fix round 1, F3** (BACKLOG 122, 2026-12-20; the probe of wt/n3's head
+        7e7f3435): `load_ontology_settings` checked that configs/deployment.yaml is there
+        before its read's catch, so a check the system refused (a folder the service's
+        account cannot search, an I/O error) raised the system's own error out of it, of the
+        source settings' view, of Datasets › Sources for both levels and of a Get; the page
+        said a bare "Error", no role's files were drawn and the service log never had our
+        line. The check is said at its stage, by its class and the administrator's step, in
+        every role's address for both levels and in a Get's refusal; it still fails closed
+        (no role takes the saved or built-in URLs), the store's files stay listed, the log
+        has the file and the exception once a read, and the next read, the cause gone, is the
+        file's."""
+        import errno
+        import logging
+
+        from src.api.services import data_locations as service
+        from src.api.services import source_acquisition
+        from src.api.services.training_manager import training_manager as runner
+        from src.ontology import settings as settings_module
+        from src.webui.components import sources_view as sv
+
+        monkeypatch.setattr(runner, "last_job", lambda kind: None)
+        monkeypatch.setattr(runner, "running_jobs", lambda: [])
+        monkeypatch.setattr(runner, "busy_reason", lambda resource="gpu": None)
+        marker = f"N3_SYNTHETIC_YAML_CHECK_{errno_name}"
+        _write({"source_urls": {"hpo": [f"{MIRROR}/hp.obo"]},
+                "sources_dir": str(folders["sources"])})
+        legacy = tmp_path / "deployment.yaml"
+        legacy.write_text(f"ontology:\n  sources:\n    mondo:\n      - {MIRROR}/yaml/mondo.obo\n")
+        monkeypatch.setattr(settings_module, "DEFAULT_CONFIG_PATH", legacy)
+        (folders["sources"] / "hpo" / ("a" * 64)).mkdir(parents=True)
+        real = Path.stat
+        armed = {"on": True}
+
+        def refused_stat(path, *args, **kwargs):
+            if armed["on"] and Path(path) == legacy:
+                raise OSError(getattr(errno, errno_name), marker, str(path))
+            return real(path, *args, **kwargs)
+
+        monkeypatch.setattr(Path, "stat", refused_stat)
+        with caplog.at_level(logging.WARNING):
+            with pytest.raises(settings_module.OntologySettingsError) as caught:
+                settings_module.load_ontology_settings()
+            assert [rec for rec in caplog.records
+                    if marker in str(rec.exc_info and rec.exc_info[1])
+                    and str(legacy) in rec.getMessage()] != []
+            assert len(caplog.records) == 1, "logged once, where it is caught"
+            view = service.source_settings_view()
+            get = source_acquisition.start([source_acquisition.RequestItem("hpo", "configured")])
+            pages = {operator: sv.read_sources(operator=operator) for operator in (False, True)}
+            html = {operator: "".join(sv.details_html(data, role, {}, operator)
+                                      for role in kg_sources.SOURCE_ROLES)
+                    for operator, data in pages.items()}
+        said = [str(caught.value), get["error"], *(row.problem for row in view.values()),
+                *(json.dumps(data["sources"], default=str) for data in pages.values()),
+                *html.values()]
+        assert [text for text in said if marker in text or "Errno" in text
+                or "OSError" in text or "Error:" in text] == []
+        assert str(caught.value) == (f"{legacy} could not be checked ({words}). "
+                                     f"Ask the administrator to {step}, then try again")
+        assert all(row.problem == str(caught.value) and row.urls == () for row in view.values())
+        assert (get["success"], get["error"]) == (
+            False, f"The source settings cannot be read: {caught.value}.")
+        for operator, data in pages.items():
+            shown = data["sources"]["hpo"]["problem"]
+            assert shown.endswith(f"could not be checked ({words}). Ask the administrator to "
+                                  f"{step}, then try again."), (operator, shown)
+            assert str(tmp_path) not in shown and str(tmp_path) not in html[operator]
+            assert (data["problem"], [f["role"] for f in data["files"]]) == (None, ["hpo"])
+        armed["on"] = False
+        settings = settings_module.load_ontology_settings()
+        assert settings.urls_for("mondo") == (f"{MIRROR}/yaml/mondo.obo",)
+        assert service.source_settings_view()["hpo"].problem is None
+
     @pytest.mark.skipif(not Path("/proc/self/fd").is_dir(), reason="RLIMIT_NOFILE, /proc/self/fd")
     def test_a_yaml_read_with_no_descriptor_free_says_the_open_file_words(self, folders,
                                                                           tmp_path, monkeypatch):

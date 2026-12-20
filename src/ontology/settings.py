@@ -357,14 +357,28 @@ def load_ontology_settings(config_path: Any = None) -> OntologySettings:
 
     Raises:
         OntologySettingsError: the file is present and a key in it is
-            malformed, or the system refused its read (said by the class and
-            the next step, `src.config.system_refusals`; N3, BACKLOG 122), or
-            the saved settings file cannot be read.
+            malformed, or the system refused its read or the check that it is
+            there (said at that stage by the class and the next step,
+            `src.config.system_refusals`; N3, BACKLOG 122, and its fix round 1),
+            or the saved settings file cannot be read.
     """
     explicit = config_path is not None
     path = Path(config_path) if explicit else DEFAULT_CONFIG_PATH
 
-    if not path.exists():
+    try:
+        present = path.exists()
+    except OSError as exc:
+        # The check that the file is there, refused by the system (N3 fix round 1, F3,
+        # 2026-12-20: a folder the service's account cannot search, an I/O error; Python's
+        # `Path.exists` raises every errno but a missing file's). It escaped as the system's
+        # own error out of every caller, Datasets › Sources for both levels and a Get among
+        # them. Said at its stage, by its class, the next step for the administrator; the
+        # file and the exception in the service log, once, here. Never the defaults instead.
+        said, step = system_refusals.refused_words(exc, system_refusals.CHECK)
+        logger.warning("%s could not be checked (%s).", path, said, exc_info=exc)
+        raise OntologySettingsError(
+            f"{path} could not be checked ({said}). {step.rstrip('.')}") from None
+    if not present:
         logger.debug("no deployment configuration at %s; using defaults", path)
         sources, layers = _layered({}, explicit=explicit)
         return OntologySettings(config_path=None, sources=sources, url_layers=layers)
