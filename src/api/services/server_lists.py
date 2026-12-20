@@ -107,7 +107,7 @@ from pathlib import Path, PurePosixPath
 from typing import Any, Callable, Dict, List, Mapping, Optional, Tuple
 
 from src.api.services.response_models import UNEXPECTED_IN_LOG
-from src.config import server_settings
+from src.config import server_settings, system_refusals
 
 __all__ = [
     "CASES",
@@ -1869,17 +1869,21 @@ def list_sources(environ: Optional[Mapping[str, str]] = None) -> Listing:
     """The source files kept in the source files folder, by role and digest
     (`SourceItem`), from the store's one lister (`source_store.list_store`:
     stats and receipts, nothing hashed). No folder set, or one that cannot be
-    listed: no item, and why."""
+    listed: no item, and why; a listing the system refused by its class and next
+    step, never its text, the exception logged here (N3, BACKLOG 122)."""
     from src.kg import source_store
 
     try:
         root = _sources_directory(environ)
-        stored = source_store.list_store(root)
     except ServerListRefused as exc:
         return Listing((), str(exc))
+    try:
+        stored = source_store.list_store(root)
     except OSError as exc:
-        return Listing((), f"the source files folder cannot be listed "
-                           f"({type(exc).__name__}: {exc.strerror or exc})")
+        said, step = system_refusals.refused_words(exc, system_refusals.LIST)
+        logger.warning("The source files folder %s cannot be listed (%s).", root, said,
+                       exc_info=exc)
+        return Listing((), f"the source files folder cannot be listed ({said}); {step}")
     return Listing(tuple(
         SourceItem(role=entry.role, sha256=entry.sha256, size_bytes=entry.size_bytes,
                    filename=entry.filename, declared_version=entry.declared_version,

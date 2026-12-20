@@ -583,6 +583,101 @@ def test_a_receipt_that_cannot_be_read_is_named_as_what_to_remove(store, monkeyp
     assert third.kept and third.stored.buildable
 
 
+#: N3 (BACKLOG 122): each errno a test injects, by its class, and its next step.
+N3_CLASS = {"EMFILE": "open_files", "ENFILE": "open_files", "EIO": "other",
+            "EACCES": "permission", "EPERM": "permission"}
+N3_STEP = {"open_files": "Ask the administrator to check the open-file limit, then try again.",
+           "other": "Ask the administrator to check the service log for the cause, then try "
+                    "again.",
+           "permission": "Ask the administrator to check the file's permissions, then try again."}
+
+
+def _n3_words(errno_name: str, verb: str) -> str:
+    return {"open_files": "the server has too many open files",
+            "other": f"the system could not {verb} it",
+            "permission": f"permission to {verb} it is denied"}[N3_CLASS[errno_name]]
+
+
+@pytest.mark.parametrize("stage", ["receipt", "listing", "check", "folder"])
+@pytest.mark.parametrize("errno_name", sorted(N3_CLASS))
+def test_a_store_read_the_system_refuses_says_its_stage_and_class_to_both_levels_then_reads(
+        store, monkeypatch, caplog, stage, errno_name):
+    """**N3, a receipt read** (BACKLOG 122; Codex's R9 review of 2026-12-20, CHECKS "設定與拒絕訊息",
+    its sources probe): an EIO on one HPO receipt put the system's text (its ``strerror``) into
+    the HPO file's row and its Details › Why, for an operator and a read-only viewer alike,
+    by `source_store._digest_entry` → `server_lists.list_sources` → `sources_view`; the
+    store's other reads did the same (the digest folder's listing, the file's check, the
+    role folder's listing: "(<strerror>)", "(<type>: <strerror>)"). Each says its stage, the
+    class in our words and the next step for the administrator, at both levels, the root
+    never shown; the file is not usable, the other roles stay usable, the service log has
+    the place and the exception, and once the cause is gone the next drawing reads it."""
+    import errno
+    import json
+    import logging
+
+    root, sha = store["root"], store["shas"]["hpo"]
+    directory = root / "hpo" / sha
+    [receipt] = directory.glob("receipt-*.json")
+    [kept] = [p for p in directory.iterdir() if not p.name.startswith("receipt-")]
+    marker = f"N3_SYNTHETIC_STORE_{stage}_{errno_name}"
+    code = getattr(errno, errno_name)
+    armed = {"on": True}
+    real_open, real_iterdir, real_lstat = Path.open, Path.iterdir, Path.lstat
+
+    def refused(path):
+        raise OSError(code, marker, str(path))
+
+    def opened(path, *args, **kwargs):
+        if armed["on"] and stage == "receipt" and path == receipt:
+            refused(path)
+        return real_open(path, *args, **kwargs)
+
+    def listed(path):
+        if armed["on"] and path == {"listing": directory, "folder": root / "hpo"}.get(stage):
+            refused(path)
+        return real_iterdir(path)
+
+    def checked(path):
+        if armed["on"] and stage == "check" and path == kept:
+            refused(path)
+        return real_lstat(path)
+
+    monkeypatch.setattr(Path, "open", opened)
+    monkeypatch.setattr(Path, "iterdir", listed)
+    monkeypatch.setattr(Path, "lstat", checked)
+    verb = {"receipt": "read", "listing": "list", "check": "check", "folder": "list"}[stage]
+    words, step = _n3_words(errno_name, verb), N3_STEP[N3_CLASS[errno_name]]
+    said = {"receipt": f"The receipt {receipt.name} cannot be read ({words}). {step}",
+            "listing": f"cannot be listed ({words}). {step}",
+            "check": f"{kept.name} cannot be checked ({words}). {step}",
+            "folder": f"The source files folder cannot be listed ({words}). {step}"}[stage]
+    with caplog.at_level(logging.WARNING):
+        for operator in (False, True):
+            data = sv.read_sources(operator=operator)
+            html = (sv.roles_table_html(data, "hpo", {}, {}, ticks_on=operator)
+                    + sv.details_html(data, "hpo", {}, operator))
+            shown = json.dumps({"files": data["files"], "problem": data["problem"]}) + html
+            assert [text for text in (marker, "Errno", "OSError", str(root)) if text in shown] == []
+            if stage == "folder":
+                assert (data["problem"], data["files"]) == (said, []), operator
+                continue
+            [item] = sv.role_files(data, "hpo")
+            assert item["problem"].endswith(said) and not item["buildable"], (operator, item)
+            assert said.rsplit(". Ask", 1)[0] in _text(html)
+            assert sum(f["buildable"] for f in data["files"] if f["role"] != "hpo") == 2
+        if stage != "folder":
+            with pytest.raises(source_store.SourceRefused) as caught:
+                source_store.resolve(root, "hpo", sha)
+            assert marker not in str(caught.value) and words in str(caught.value)
+    assert marker in caplog.text, "the service log has the exception"
+    armed["on"] = False
+    data = sv.read_sources(operator=False)
+    assert data["problem"] is None
+    [item] = sv.role_files(data, "hpo")
+    assert item["buildable"] and item["problem"] is None
+    assert sum(f["buildable"] for f in data["files"]) == 3
+
+
 def test_a_source_url_in_the_settings_file_that_is_not_text_never_takes_the_view_down(
         store, tmp_path, monkeypatch):
     """Review fix R12S-2, the reviewer's probe through the Sources view's answer: the saved

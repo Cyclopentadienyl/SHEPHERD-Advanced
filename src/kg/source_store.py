@@ -50,7 +50,14 @@ given (`expect_sha256`, the build lane). Only `publish` writes, after the file
 has been checked (`src.kg.acquire.verify_source`), and it hashes a file the
 store already keeps under that digest before it adds a receipt to it (review
 fix DS-R3, 2026-12-01). **What a receipt carries is plain data**
-(`read_receipt`, review fix DS-R1, 2026-12-01).
+(`read_receipt`, review fix DS-R1, 2026-12-01). **A read the system refuses**
+while the store is listed (a digest folder's listing, a receipt's read, the
+file's check) is the entry's problem in our words: its stage, the class and
+the next step for the administrator (`src.config.system_refusals`), never the
+system's text, which went to every viewer's Sources row and Details; the
+exception goes to the service log once, where it is caught (N3, BACKLOG 122;
+Codex's R9 review of 2026-12-20). The other entries stay usable, and the next
+listing reads it again.
 
 **A file from a package** (the package round, 2026-12-01;
 `docs/working/packages/SPEC.md` A.3, C.3) is acquired as any import-folder
@@ -65,6 +72,7 @@ Module: src/kg/source_store.py
 from __future__ import annotations
 
 import json
+import logging
 import os
 import re
 import stat
@@ -72,11 +80,14 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any, Dict, List, Mapping, Optional, Tuple
 
+from src.config import system_refusals
 from src.config.atomic_json import write_json_atomic
 from src.config.kg_sources import SOURCE_ROLES
 from src.utils.checkpoint_paths import NotPlainData, plain_data, shown_path, text_problem
 from src.utils.file_modes import place_new
 from src.utils.fingerprint import file_sha256
+
+logger = logging.getLogger(__name__)
 
 __all__ = [
     "CANONICAL_NAMES",
@@ -398,8 +409,19 @@ def read_receipt(path: Path) -> Receipt:
                    counts=dict(counts), acquired_at=text("acquired_at"), job_id=text("job_id"))
 
 
+def _refused(exc: OSError, verb: str, what: str) -> Tuple[str, str]:
+    """A read of the store the system refused (N3): its class in our words for `verb`
+    and its next step (`system_refusals.refused_words`); `what` (the stage and its
+    place) and the exception written to the service log here, once."""
+    said, step = system_refusals.refused_words(exc, verb)
+    logger.warning("%s (%s).", what, said, exc_info=exc)
+    return said, step
+
+
 def _digest_entry(root: Path, role: str, directory: Path) -> StoredSource:
-    """One digest directory, read by stats and its receipts; never hashed."""
+    """One digest directory, read by stats and its receipts; never hashed. A read the
+    system refuses is its problem in our words (the module docstring): its stage, the
+    class and, once after the entry's problems, the next step."""
     sha256 = directory.name
     if text_problem(sha256) is not None:
         # A name the file system listed that is not text (a byte that is not
@@ -413,18 +435,22 @@ def _digest_entry(root: Path, role: str, directory: Path) -> StoredSource:
     try:
         entries = sorted(directory.iterdir(), key=lambda p: p.name)
     except OSError as exc:
+        said, step = _refused(exc, system_refusals.LIST, f"{directory} cannot be listed")
         return StoredSource(role, sha256, None, None,
-                            problem=f"{directory} cannot be listed ({exc.strerror or exc})")
+                            problem=f"{directory} cannot be listed ({said}); {step}")
     files = [p for p in entries if p.name in known]
     receipt_paths = [p for p in entries if _RECEIPT_NAME.fullmatch(p.name)]
     receipts: List[Receipt] = []
     problems: List[str] = []
+    steps: List[str] = []
     for receipt_path in receipt_paths:
         try:
             receipt = read_receipt(receipt_path)
         except OSError as exc:
-            problems.append(f"the receipt {receipt_path.name} cannot be read "
-                            f"({exc.strerror or type(exc).__name__})")
+            said, step = _refused(exc, system_refusals.READ,
+                                  f"The receipt {receipt_path} cannot be read")
+            problems.append(f"the receipt {receipt_path.name} cannot be read ({said})")
+            steps += [step] if step not in steps else []
             continue
         except ValueError as exc:
             problems.append(f"the receipt {receipt_path.name} cannot be read ({exc})")
@@ -445,8 +471,9 @@ def _digest_entry(root: Path, role: str, directory: Path) -> StoredSource:
     try:
         info = path.lstat()
     except OSError as exc:
+        said, step = _refused(exc, system_refusals.CHECK, f"{path} cannot be checked")
         return StoredSource(role, sha256, path, None, tuple(receipts),
-                            f"{path.name} cannot be checked ({exc.strerror or exc})")
+                            f"{path.name} cannot be checked ({said}); {step}")
     if not os.path.isfile(path) or path.is_symlink():
         return StoredSource(role, sha256, path, None, tuple(receipts),
                             f"{path.name} is not a regular file")
@@ -456,7 +483,7 @@ def _digest_entry(root: Path, role: str, directory: Path) -> StoredSource:
                             f"bytes named {receipt.filename}, and the file is {info.st_size:,} "
                             f"bytes named {path.name}")
     return StoredSource(role, sha256, path, info.st_size, tuple(receipts),
-                        "; ".join(problems) if problems else None)
+                        "; ".join(problems + steps) if problems else None)
 
 
 def list_store(root: Path) -> List[StoredSource]:
