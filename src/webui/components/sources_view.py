@@ -130,7 +130,7 @@ import gradio as gr
 from src.api.services import data_locations as locations
 from src.api.services import server_lists, source_acquisition
 from src.api.services.training_manager import training_manager
-from src.config import deployment_settings, server_settings
+from src.config import deployment_settings, server_settings, system_refusals
 from src.config.kg_sources import MAX_URLS_PER_ROLE, SOURCE_ROLES, check_source_url
 from src.kg.source_store import (CANONICAL_NAMES, KEPT_RECEIPT_UNUSABLE, READ_REFUSED_LEAD,
                                  RECEIPT_IN_THE_WAY, SIZE_LIMITS, way_forward)
@@ -217,6 +217,12 @@ NEXT_AFTER_RELEASE_FAILURE = ("Retry asks the same address again. Get a releaseâ
 #: answer's ``release_addresses`` (`source_acquisition.retry`), by its host as the Get line says it.
 RETRIED_FROM = ("{name} is fetched again from the address its Get recorded, on {host}, whatever "
                 "its source is now.")
+#: Beside a dimmed Get while the deployment configuration cannot be read (K01 part 2, fix round 2,
+#: P3-2): every Get reads it first, a release with its own address too, so changing a source
+#: cannot help; the step is the read's class's (`system_refusals.NEXT_STEP`), else where it is said.
+SETTINGS_UNREAD = r.need_words("the deployment configuration cannot be read, and a Get reads it "
+                               "first")
+SETTINGS_UNREAD_WHY = "Selected source says why."
 #: **The way forward for an item an older job record holds as a file sent from a browser**
 #: (`source_acquisition.UPLOAD_RETIRED`): the owner's rule of 2026-12-01 retired that path, so
 #: such an item is never retried and never left unsaid. Until 2026-12-02: "Send the file again
@@ -1085,14 +1091,16 @@ def plan(data: Mapping[str, Any], override: Mapping[str, bool], choices: Mapping
         if not items:
             out["line"] = r.marked_line("neutral", TICK_A_FILE, control=GET_ID)
         else:
-            # A configured item whose source is refused; any item of the source settings when
-            # they cannot be read, which the service refuses at its plan whatever the item, a
-            # release with its address given among them (K01 part 2, fix round 1, F3).
-            refused = [i["role"] for i in items
-                       if (i["method"] == "configured"
-                           and ((data.get("sources") or {}).get(i["role"]) or {}).get("problem"))
-                       or (i["method"] == "release" and ((data.get("sources") or {}).get(
-                           i["role"]) or {}).get("readable") is False)]
+            # Any item while the source settings cannot be read, which the service refuses at
+            # its plan whatever the item, a release with its address given among them (K01 part
+            # 2, fix round 1, F3), said by that read's step (fix round 2, P3-2: it said "Change the
+            # source of MONDO first.", which cannot help); a configured item whose source is
+            # refused.
+            settings = data.get("sources") or {}
+            unread = [i["role"] for i in items
+                      if (settings.get(i["role"]) or {}).get("readable") is False]
+            refused = unread or [i["role"] for i in items if i["method"] == "configured"
+                                 and (settings.get(i["role"]) or {}).get("problem")]
             # A release item whose configured source names no release address now (P2-3).
             nowhere = [i for i in items if i["method"] == "release" and release_address_now(
                 data, i["role"], i.get("release"), i.get("url")) is None]
@@ -1103,8 +1111,11 @@ def plan(data: Mapping[str, Any], override: Mapping[str, bool], choices: Mapping
                              data, i["role"], i.get("release"), i.get("url"))), control=GET_ID))]
             out.update(act="get", label=f"Get {_files_word(len(items))}", items=items,
                        interactive=not refused and not nowhere and not unfetched)
-            out["line"] = (r.marked_line("neutral", r.need_words(
-                f"change the source of {ROLE_NAMES[refused[0]]} first"), control=GET_ID) if refused
+            out["line"] = (r.marked_line("neutral", _settings_unread(
+                (settings.get(unread[0]) or {}).get("problem")), control=GET_ID) if unread
+                else r.marked_line("neutral", r.need_words(
+                    f"change the source of {ROLE_NAMES[refused[0]]} first"), control=GET_ID)
+                if refused
                 else r.marked_line("neutral", release_line(data, nowhere[0]["role"],
                                                            nowhere[0].get("release")),
                                    words_html=True, control=GET_ID) if nowhere
@@ -1114,6 +1125,16 @@ def plan(data: Mapping[str, Any], override: Mapping[str, bool], choices: Mapping
         out.update(interactive=False, ticks_on=False,
                    line=r.phrase_line("d8", control=GET_ID, lock=True))
     return out
+
+
+def _settings_unread(problem: Any) -> str:
+    """Why Get is dimmed while the deployment configuration cannot be read (`SETTINGS_UNREAD`),
+    then the step that applies: the read's class's next step for the administrator, which the
+    settings' own problem ends with (`system_refusals.NEXT_STEP`), else where it is said."""
+    text = " ".join(str(problem or "").split())
+    step = next((step for step in system_refusals.NEXT_STEP.values() if text.endswith(step)),
+                SETTINGS_UNREAD_WHY)
+    return f"{SETTINGS_UNREAD} {step}"
 
 
 def foot_note_html(drawn: Mapping[str, Any], data: Mapping[str, Any],

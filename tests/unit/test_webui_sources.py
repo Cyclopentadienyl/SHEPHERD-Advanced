@@ -2803,7 +2803,11 @@ def test_get_a_release_of_a_role_whose_configured_source_is_refused_says_what_th
     given_choice = {"hpo": {"method": "release", "release": "2026-09-01", "url": given}}
     dimmed = sv.plan(unread, {"hpo": True}, given_choice, OPERATOR)
     assert dimmed["interactive"] is False
-    assert "Change the source of HPO first." in _said(dimmed["line"])
+    # K01 part 2, fix round 2 (P3-2, 2026-12-21): said by the unread configuration's own line,
+    # never "Change the source of HPO first.", which cannot make it readable.
+    assert "Change the source" not in _said(dimmed["line"]), dimmed["line"]
+    assert _said(dimmed["line"]) == f"○ {sv.SETTINGS_UNREAD} {sv.SETTINGS_UNREAD_WHY}"
+
 
 # ---------------------------------------------------------------------------
 # K01 part 2, fix round 2 (BACKLOG 123, 2026-12-21): F6, F9, P3-2, P3-3, P3-4
@@ -2852,3 +2856,47 @@ def test_a_retry_of_a_release_item_says_it_fetches_from_the_address_its_get_reco
         "MONDO is fetched again from the address its Get recorded, on mirror.example, whatever "
         "its source is now.")}
     assert _said(sv.foot_note_html(drawn, data, said)).startswith("○ MONDO is fetched again")
+
+
+def test_get_while_the_configuration_cannot_be_read_says_the_step_that_applies(
+        store, monkeypatch, tmp_path):
+    """**P3-2**: while the deployment configuration cannot be read, every Get is refused at the
+    service's plan, a release item with its own address among them, and the page dims Get beside
+    the line that applies: the configuration cannot be read, and the read's class's step for the
+    administrator (`system_refusals.NEXT_STEP`), never "Change the source of MONDO first.", which
+    cannot make the file readable; a configured item alike. At ba21901c the line said "○ Change
+    the source of MONDO first." (the second probe's P3-2)."""
+    from src.config import system_refusals
+    from src.ontology import settings as settings_module
+
+    config = tmp_path / "deployment.yaml"
+    config.write_text("ontology:\n  sources:\n    mondo:\n      - https://mirror.example/mondo.obo\n")
+    monkeypatch.setattr(settings_module, "DEFAULT_CONFIG_PATH", config)
+    real = Path.read_text
+
+    def refused(path, *args, **kwargs):
+        if Path(path) == config:
+            raise PermissionError(13, "SYSTEM_TEXT_P32", str(path))
+        return real(path, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "read_text", refused)
+    real_open = Path.open
+
+    def refused_open(path, *args, **kwargs):
+        if Path(path) == config:
+            raise PermissionError(13, "SYSTEM_TEXT_P32", str(path))
+        return real_open(path, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "open", refused_open)
+    data = sv.read_sources(operator=True)
+    assert data["sources"]["mondo"]["readable"] is False, data["sources"]["mondo"]
+    step = system_refusals.NEXT_STEP[system_refusals.PERMISSION]
+    own = {"mondo": {"method": "release", "release": "2026-11-03",
+                     "url": "https://mirror.example/mondo/releases/2026-11-03/mondo.obo"}}
+    for choices in (own, {}):
+        drawn = sv.plan(data, {"mondo": True}, choices, OPERATOR)
+        assert drawn["interactive"] is False
+        assert "Change the source" not in drawn["line"] and "SYSTEM_TEXT_P32" not in drawn["line"]
+        assert _said(drawn["line"]).endswith(step), drawn["line"]
+        assert _said(drawn["line"]) == f"○ {sv.SETTINGS_UNREAD} {step}", drawn["line"]
+        assert f'data-for="{sv.GET_ID}"' in drawn["line"]
