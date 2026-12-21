@@ -1200,7 +1200,8 @@ download phase alone); the browser; the GB10; the whole suite; an external revie
 - `test_dataset_record_required::test_the_build_stops_rather_than_record_an_input_as_missing` fails at `739cb3cd`
   (it passes at `55cb6e32`). Its stub patches `workspace_build.select_and_load`, which `_build_into` has not called
   since fix round 5 (`fa117fc0`: `_chosen`, `_loaded`). The guard it pins (`_check_digest`, `unidentified_source`)
-  is still called.
+  is still called. *Fixed 2026-12-21, after the R17 package:* the stub now patches `_loaded`; the test passes, and
+  fails again with the `_check_digest` call taken out of `_build_into`.
 - `cohort_registry.py:2805` in a package job: a refused read of a data version's `cohort.json` leaves "An unexpected
   error … Ref: PermissionError" in a finished export's tail, and an import says that version "holds other data".
 - A checkpoint read the system refuses, in an export's or import's run check, is said by its kind ("Ref:

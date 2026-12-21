@@ -553,7 +553,9 @@ def test_the_build_stops_rather_than_record_an_input_as_missing(monkeypatch, tmp
 
     import src.kg.workspace_build as workspace_build
 
-    monkeypatch.setattr(workspace_build, "select_and_load",
+    # The build chooses both slots, then loads each (`_loaded`; fix round 5, BACKLOG 123): the
+    # load is what returns an ontology the build cannot identify.
+    monkeypatch.setattr(workspace_build, "_loaded",
                         lambda loader, name, *a, **k: Unidentified())
 
     with pytest.raises(SystemExit, match="mondo ontology this build parsed cannot be identified"):
