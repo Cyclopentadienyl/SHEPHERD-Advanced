@@ -433,8 +433,13 @@ def _said(exc: BaseException | str) -> str:
     cut at `_SAID_MAX` characters. **Only a refusal this program words** (a
     reader's, by its type); an exception a broad handler caught says its kind
     only (`_checks_said`, `_read_model`; the owner's supplement, LR-S 三)."""
-    text = " ".join(str(exc).split()) or type(exc).__name__
+    text = _one_line(str(exc)) or type(exc).__name__
     return text if len(text) <= _SAID_MAX else text[:_SAID_MAX - 1].rstrip() + "…"
+
+
+def _one_line(text: str) -> str:
+    """`text` on one line: each run of white space one space."""
+    return " ".join(text.split())
 
 
 def _checks_said(exc: Exception, checked: str) -> str:
@@ -1022,10 +1027,13 @@ def _checked_sources(request: ExportRequest, record: Any, copies: List[_Copy]
                 # step is the administrator's, said once by it (`refusal_words`), never the
                 # Get that ``kept_source`` leads to; the store's words, the fact alone (the
                 # store logged the read). Its steps are the store's field, each said once
-                # (N3 fix round 7, P7-1: the first read's class gave the only step).
+                # (N3 fix round 7, P7-1: the first read's class gave the only step). The facts
+                # are the store's own words, one per refused read: said whole, never cut at
+                # `_SAID_MAX`, a reader's own text's cap (N3 fix round 8, P8-1: a third read's
+                # fact was cut mid-word while its step was said).
                 facts = system_refusals.facts_of(str(exc), exc.steps)
                 raise TransferRefused(f"the kept {ROLE_WORDS[role]} file cannot be used: "
-                                      f"{_said(facts)}.", reason=exc.cause, stage="checking",
+                                      f"{_one_line(facts)}.", reason=exc.cause, stage="checking",
                                       steps=exc.steps) from None
             raise _export_refused(f"the kept {ROLE_WORDS[role]} file cannot be used: "
                                   f"{_said(exc)}", "kept_source", "checking") from None

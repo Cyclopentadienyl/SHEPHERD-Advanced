@@ -1507,6 +1507,89 @@ def test_the_export_s_own_check_of_a_kept_source_with_two_receipts_refused_says_
     assert _export(request).path.name == request.name
 
 
+@pytest.mark.parametrize("reads", [
+    (("receipt", "EMFILE"), ("receipt", "EACCES"), ("check", "EIO")),
+    (("receipt", "EIO"), ("receipt", "EACCES"), ("receipt", "EMFILE")),
+    (("receipt", "EACCES"),) * 3],
+    ids=lambda reads: "+".join(f"{what}-{name}" for what, name in reads))
+def test_the_export_s_own_check_says_every_refused_read_of_a_kept_source_whole(
+        mine, monkeypatch, caplog, reads):
+    """**N3 fix round 8, P8-1** (BACKLOG 122; probe 8 of wt/n3's head 77439966, 2026-12-21):
+    three reads of the kept HPO file the system refuses: three receipts, or two receipts and
+    then the file's check (which fix round 7 says beside them). The export job's own check
+    (`_checked_sources`) cut the store's facts at 300 characters (`_said`, the cap of a
+    reader's own text), so the last read's fact was lost mid-word in the refusal's words, its
+    item, the last words and the card's ✕ line and Why row, while that read's step was still
+    said. The facts are the store's own words, one per read: said whole, then each distinct
+    step once; each read logged once; the next export goes."""
+    import logging
+    import shutil
+
+    from src.config import system_refusals
+    from src.evaluation.package_transfer import record_refusal, refusal_words
+    from src.kg.source_store import READ_REFUSED
+    from tests.fixtures.refused_reads import CLASSES
+
+    world, drive = mine
+    digest = world.sources / "hpo" / world.digests["hpo"]
+    [first] = digest.glob("receipt-*.json")
+    kept = next(path for path in digest.iterdir() if not path.name.startswith("receipt-"))
+    marker = "N3R8_CHECK"
+    faults, facts, classes = {}, [], []
+    for index, (what, name) in enumerate(reads):
+        refused = CLASSES[name]
+        if what == "check":
+            path = kept
+            facts.append(f"{kept.name} cannot be checked "
+                         f"({system_refusals.words(refused, system_refusals.CHECK)})")
+        else:
+            path = first.with_name(first.name.replace("receipt-2", f"receipt-{index + 2}", 1))
+            if index:
+                shutil.copyfile(first, path)
+            else:
+                path = first
+            facts.append(f"the receipt {path.name} cannot be read "
+                         f"({system_refusals.words(refused, system_refusals.READ)})")
+        faults[(what, path)] = getattr(errno, name)
+        classes.append(refused)
+    real = {"open": Path.open, "lstat": Path.lstat}
+
+    def opener(self, *args, **kwargs):
+        if ("receipt", self) in faults:
+            raise OSError(faults["receipt", self], marker, str(self))
+        return real["open"](self, *args, **kwargs)
+
+    def checker(self):
+        if ("check", self) in faults:
+            raise OSError(faults["check", self], marker, str(self))
+        return real["lstat"](self)
+
+    steps = tuple(dict.fromkeys(system_refusals.next_step(refused) for refused in classes))
+    words = f"the kept HPO file cannot be used: {'; '.join(facts)}."
+    assert len(words) > 300, words
+    request = export_request(world, drive)
+    with monkeypatch.context() as patched, caplog.at_level(logging.WARNING):
+        patched.setattr(Path, "open", opener)
+        patched.setattr(Path, "lstat", checker)
+        error = _refused(request, READ_REFUSED[classes[0]])
+    assert (error.words, error.steps, error.stage) == (words, steps, "checking")
+    assert refusal_words(error) == f"{words} {' '.join(steps)}"
+    logged = [rec for rec in caplog.records if rec.exc_info and marker in str(rec.exc_info[1])]
+    assert len(logged) == len(reads), [rec.getMessage() for rec in caplog.records]
+    recorded = _Recorded()
+    record_refusal(recorded, error)
+    assert recorded.items["refusal"]["reason"] == words
+    card = _ended_card(drive, world.sources, recorded.items, "checking")
+    assert f"✕ Not exported: {words} No package was written. {' '.join(steps)}" in card, card
+    why = card.split(" Why ", 1)[1]
+    assert why.startswith("The kept HPO file cannot be used: "), card
+    assert [fact for fact in facts if fact[1:] not in why] == [], card
+    assert [card.count(step) for step in steps] == [1] * len(steps), card
+    shown = card + refusal_words(error) + json.dumps(recorded.items)
+    assert [text for text in ("…", "\\u2026", marker, "Errno", "OSError") if text in shown] == []
+    assert _export(request).path.name == request.name
+
+
 #: A driver for the real command: every `os.open` of the file `N3_SERVED` refused with
 #: ``OSError(N3_ERRNO, N3_MARK)``, as the service account meets a kept file it may stat but
 #: not read (probe 5's `p5_export_tail.py`).
