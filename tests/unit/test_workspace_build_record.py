@@ -442,7 +442,12 @@ class TestTheSourcesSection:
         has been written. Nothing was written." and no step."""
         from src.evaluation.workspace_check import verify_workspace
         from src.kg.workspace import SampleBudget
-        from src.kg.workspace_build import BuildRefused, SourceInput, WorkspaceBuildRequest, build_workspace
+        from src.kg.workspace_build import (
+            BuildRefused,
+            SourceInput,
+            WorkspaceBuildRequest,
+            build_workspace,
+        )
 
         fixture = REPO_ROOT / "tests" / "fixtures" / "sources"
         files = {"mondo": "mondo.obo", "hpo": "hp.obo", "phenotype_hpoa": "phenotype.hpoa",
