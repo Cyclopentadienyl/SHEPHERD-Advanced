@@ -193,11 +193,24 @@ class ServerListRefused(ValueError):
     refused** carries its class (`refused`, `system_refusals.CLASSES`; None for
     every other refusal), so a reader that says no path still says that
     refusal, never that the name is not listed (N3 fix round 5, P4-3,
-    2026-12-20; the workspaces root's listing, R1)."""
+    2026-12-20; the workspaces root's listing, R1). **A stored file the store
+    refused** (`resolve_source_entry`) carries the store's next steps
+    (`steps`, `SourceRefused.steps`), which its words end with: a reader says
+    the facts (`system_refusals.facts_of`) and then each step, never a full
+    stop of its own after them (2026-12-21, after the N3 merge: the build's
+    ``--source`` and the Datasets build's check said "…then try again..")."""
 
-    def __init__(self, *args: Any, refused: str | None = None) -> None:
+    def __init__(self, *args: Any, refused: str | None = None,
+                 steps: tuple[str, ...] = ()) -> None:
         super().__init__(*args)
         self.refused = refused
+        self.steps = tuple(steps)
+
+    def sentences(self) -> str:
+        """The words as sentences: the facts (`system_refusals.facts_of`) with one
+        full stop, then each step, its own sentence."""
+        facts = system_refusals.facts_of(str(self), self.steps).rstrip().rstrip(".")
+        return " ".join([f"{facts}.", *self.steps])
 
 
 @dataclass(frozen=True)
@@ -2000,7 +2013,7 @@ def resolve_source_entry(role: Any, sha256: Any, *, root: Path | None = None,
 
     Raises:
         ServerListRefused: no folder given or set, or no usable file of that
-            role and digest (why).
+            role and digest (why), with the store's next steps (`steps`).
     """
     from src.kg import source_store
 
@@ -2008,7 +2021,7 @@ def resolve_source_entry(role: Any, sha256: Any, *, root: Path | None = None,
     try:
         return source_store.resolve_entry(folder, role, sha256)
     except source_store.SourceRefused as exc:
-        raise ServerListRefused(str(exc)) from None
+        raise ServerListRefused(str(exc), steps=exc.steps) from None
 
 
 # ---------------------------------------------------------------------------

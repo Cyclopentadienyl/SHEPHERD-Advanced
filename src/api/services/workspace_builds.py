@@ -176,7 +176,9 @@ def _resolved(form: BuildForm, environ: Optional[Mapping[str, str]],
             # the folder read above, never a second reading of the settings.
             path = server_lists.resolve_source(role, digest, environ=environ, root=sources_root)
         except server_lists.ServerListRefused as exc:
-            problems[role] = f"{ROLE_NAMES[role]}: {exc}."
+            # The store's facts, then each of its steps (`ServerListRefused.steps`; 2026-12-21:
+            # a full stop of its own after them said "…then try again..").
+            problems[role] = f"{ROLE_NAMES[role]}: {exc.sentences()}"
             continue
         chosen[role] = SourceInput(Path(path), digest)
     extra = sorted(str(role) for role in (form.sources or {}) if role not in SOURCE_ROLES)

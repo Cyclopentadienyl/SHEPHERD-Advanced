@@ -689,6 +689,84 @@ def test_a_sources_dir_whose_check_the_system_refuses_is_said_by_its_class(world
     assert not (world["root"] / "refused-check").exists() and _hidden(world["root"]) == []
 
 
+#: The build command with the opens of some files refused in its own process (`Path.open`, which
+#: `source_store.read_receipt` reads a receipt with): each path's errno, by name, and a marker as its
+#: text, from the environment (P8-2).
+REFUSED_OPEN_DRIVER = textwrap.dedent('''
+    import errno, json, os, pathlib, runpy, sys
+    sys.path.insert(0, {repo!r})
+    refused, marker = json.loads(os.environ["BUILD_TEST_REFUSED_OPENS"]), os.environ["BUILD_TEST_MARKER"]
+    real = pathlib.Path.open
+    def opened(path, *args, **kwargs):
+        if str(path) in refused:
+            raise OSError(getattr(errno, refused[str(path)]), marker, str(path))
+        return real(path, *args, **kwargs)
+    pathlib.Path.open = opened
+    sys.argv = [{script!r}, *sys.argv[1:]]
+    runpy.run_path({script!r}, run_name="__main__")
+''')
+
+
+@pytest.mark.parametrize("errnos", [("EACCES",), ("EIO", "EACCES")], ids=["one", "two-classes"])
+def test_a_stored_file_the_store_refuses_is_said_with_each_step_once_and_no_double_stop(
+        world, monkeypatch, tmp_path, errnos):
+    """**P8-2** (BACKLOG 122's open list, pre-existing; 2026-12-21, after the N3 merge `0dee47b4`): the one
+    resolution of a stored file (`server_lists.resolve_source_entry`) kept the store's words and dropped its
+    next steps (`SourceRefused.steps`), and its two readers each added a full stop of their own after the
+    store's last step: the build's ``--source`` said "…then try again.. Nothing was read or written." and the
+    Datasets build's check (`check_build_form`, the start's answer) "HPO: …then try again..". Now the
+    refusal carries the steps (`ServerListRefused.steps`), and each reader says the facts, then each step
+    once, its own sentence, as every reader of the store's words does since N3 fix round 7; never the
+    system's text. One receipt refused, and two refused by two classes."""
+    import errno
+
+    from src.api.services.workspace_builds import check_build_form
+    from src.config.system_refusals import NEXT_STEP, words
+    from src.kg.acquire import AcquireItem, acquire
+    from src.ontology.download import DestinationPolicy
+    from tests.fixtures.refused_reads import CLASSES
+
+    directory = world["sources"] / "hpo" / world["digests"]["hpo"]
+    if len(errnos) == 2:
+        [again] = acquire(world["sources"], [AcquireItem(role="hpo", method="server_file",
+                                                         path=FIXTURE / FILES["hpo"])],
+                          job_id="sources-20261129-000001-abcdef", policy=DestinationPolicy())
+        assert again.kept, again
+    receipts = sorted(directory.glob("receipt-*.json"))
+    assert len(receipts) == len(errnos)
+    marker = "P8_2_" + "_".join(errnos)
+    facts = "; ".join(f"the receipt {receipt.name} cannot be read ({words(CLASSES[name], 'read')})"
+                      for receipt, name in zip(receipts, errnos, strict=True))
+    steps = " ".join(dict.fromkeys(NEXT_STEP[CLASSES[name]] for name in errnos))
+    said = f"{facts}. {steps}"
+
+    driver = tmp_path / "refusing_open.py"
+    driver.write_text(REFUSED_OPEN_DRIVER.format(repo=str(REPO), script=str(SCRIPT)))
+    monkeypatch.setenv("BUILD_TEST_REFUSED_OPENS", json.dumps(
+        {str(receipt): name for receipt, name in zip(receipts, errnos, strict=True)}))
+    monkeypatch.setenv("BUILD_TEST_MARKER", marker)
+    done = subprocess.run([sys.executable, str(driver), "--workspace", str(tmp_path / "w" / "x"),
+                           "--sources-dir", str(world["sources"]), *_by_source(world["digests"]),
+                           *BUDGET], cwd=str(REPO), capture_output=True, text=True, timeout=600)
+    assert done.returncode == 1, done.stderr[-3000:]
+    last = done.stderr.strip().splitlines()[-1]
+    assert last == f"--source hpo: {said} Nothing was read or written.", last
+    assert ".." not in last and ".;" not in last and marker not in last
+    assert not (tmp_path / "w").exists()
+
+    real = Path.open
+
+    def opened(path, *args, **kwargs):
+        if path in receipts:
+            raise OSError(getattr(errno, errnos[receipts.index(path)]), marker, str(path))
+        return real(path, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "open", opened)
+    problem = check_build_form(_form(world, name="refused-receipt"))["hpo"]
+    assert problem == f"HPO: {said}", problem
+    assert ".." not in problem and marker not in problem
+
+
 @pytest.mark.parametrize("edit", ["job-id-holds-a-slash", "a-basis-held-alone"])
 def test_a_file_the_store_lists_as_buildable_is_built_with_its_receipts_as_read(world, edit):
     """K01 fix round 3 (2026-12-21), through the service's build job and the command alike.

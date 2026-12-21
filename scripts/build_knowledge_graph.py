@@ -398,8 +398,11 @@ def _named_files(args: argparse.Namespace, root: Path | None = None) -> tuple:
             try:
                 entry = resolve_source_entry(role, digest, root=root)
             except ServerListRefused as exc:
-                raise SystemExit(f"--source {role}: {exc}. Nothing was read or written.") \
-                    from None
+                # The store's facts, then each of its steps once, each its own sentence
+                # (`ServerListRefused.sentences`; P8-2, 2026-12-21: a full stop of this
+                # reader's own after them said "…then try again.. Nothing was read or written.").
+                raise SystemExit(f"--source {role}: {exc.sentences()} Nothing was read or "
+                                 "written.") from None
             paths[role] = str(entry.path)
             expected[role] = digest
             named_by[role] = "store"
