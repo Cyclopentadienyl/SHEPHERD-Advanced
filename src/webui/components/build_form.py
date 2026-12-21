@@ -162,6 +162,9 @@ BASIS_FACTS = {"declared": "release declared", "requested": "release asked",
 ONE_RELEASE = "One HPO release: {release}"
 MADE_WITH = "The {part} were made with HPO {release}; the ontology is {ontology}"
 NOT_KNOWN = "{name}: release not known"
+#: A trio part whose receipts record two releases (K01 part 2, fix round 2, F5): a warning, as
+#: under its select, never "release not known" (§6: summarising never demotes a warning).
+DISAGREE = "{name}: receipts disagree, {releases}"
 #: The trio's two annotation parts, as the warning names them.
 TRIO_PARTS = (("phenotype_hpoa", "disease annotations"), ("genes_to_phenotype", "gene annotations"))
 #: **Match the HPO release** (D1.9; operator only): each annotation select takes the one ready
@@ -488,7 +491,12 @@ def _release_tail(facts: Mapping[str, Any]) -> str:
 def _not_known_line(name: str, facts: Mapping[str, Any], control: str | None = None) -> str:
     """A trio part whose release is not known, neutral; for a read the system refused, by its
     class's words and its step (N3's classes, D1.12), never the system's text. `control`: the
-    dimmed Match the HPO release it says the cause of (the ontology's line)."""
+    dimmed Match the HPO release it says the cause of (the ontology's line). **A part whose
+    receipts disagree** is a warning naming the two releases (`DISAGREE`), as the line under its
+    select says it (K01 part 2, fix round 2, F5: it read "○ … release not known")."""
+    if facts.get("basis") == "disagree":
+        return r.marked_line("warn", DISAGREE.format(name=name, releases=" and ".join(
+            f"release {x}" for x in facts.get("releases") or ())), control=control)
     words = NOT_KNOWN.format(name=name)
     if facts.get("said"):
         words += f" ({facts['said']}). {facts.get('step') or ''}".rstrip()
@@ -506,7 +514,9 @@ def trio_html(values: Mapping[str, Any], data: Mapping[str, Any], *,
     The disease annotations were made with HPO 2026-08-01 (read now); the ontology is
     2026-09-01" for each part of another release (a mixed trio is said, never refused);
     "○ Gene annotations: release not known" for each part whose release is not known, a read
-    the system refused said by its class. A value read now says so, "(read now)". `tie`: the
+    the system refused said by its class; "▲ Gene annotations: receipts disagree, release
+    2026-06-01 and release 2026-08-01" for a part whose receipts record two (K01 part 2, fix
+    round 2, F5). A value read now says so, "(read now)". `tie`: the
     control the ontology's "release not known" line is the cause of (Match the HPO release,
     dimmed by it: said once, `match_html`)."""
     from src.kg.artifacts import hpo_trio_verdict
@@ -525,7 +535,8 @@ def trio_html(values: Mapping[str, Any], data: Mapping[str, Any], *,
     for role, words, _item in parts:
         mine = facts[role]
         if not mine["release"]:
-            plain.append(_not_known_line(r.SOURCE_ROLE_NAMES[role], mine))
+            (warn if mine.get("basis") == "disagree" else plain).append(
+                _not_known_line(r.SOURCE_ROLE_NAMES[role], mine))
         elif mine["release"] != known["release"]:
             warn.append(r.marked_line("warn", MADE_WITH.format(
                 part=words, release=_release_tail(mine), ontology=_release_tail(known))))

@@ -3958,6 +3958,44 @@ def test_the_hpo_trio_line_says_one_release_a_mixed_trio_and_what_is_not_known(r
     assert "2026-08-01" not in str(bf.pick_choices(refused, "phenotype_hpoa"))
 
 
+def test_the_trio_keeps_a_parts_disagreeing_receipts_a_warning(releases):
+    """**K01 part 2, fix round 2 (F5; BACKLOG 123, 2026-12-21)**: a chosen file whose receipts record
+    two releases (two release Gets of the same bytes) is "▲ Receipts disagree: release 2026-06-01 and
+    release 2026-08-01" under its select; the trio says the same warning, "▲ Gene annotations:
+    receipts disagree, release 2026-06-01 and release 2026-08-01", never the neutral "○ Gene
+    annotations: release not known" (§6: summarising never demotes a warning); an HPO file whose
+    receipts disagree alike, Match the HPO release dimmed and tied to that line. At ba21901c both
+    read "○ … release not known" (the UI probe's F5)."""
+    d = releases
+    data = bf.fresh_files({})
+
+    def torn(sha, first="2026-06-01", second="2026-08-01"):
+        item = next(f for f in data["source_files"] if f["sha256"] == sha)
+        receipt = item["receipts"][-1]
+        return {**item, "receipts": [{**receipt, "release": first, "release_basis": "requested"},
+                                     {**receipt, "release": second, "release_basis": "requested",
+                                      "acquired_at": "2026-12-21T09:00:00Z"}]}
+
+    genes = torn(d["genes"])
+    mixed = {**data, "source_files": [f for f in data["source_files"] if f["sha256"] != d["genes"]]
+             + [genes]}
+    drawn = _draw(mixed, values=_values(name="w", mondo=d["mondo"], hpo=d["hp"],
+                                        phenotype_hpoa=d["hpoa"], genes_to_phenotype=d["genes"]))
+    line = ("▲ Gene annotations: receipts disagree, release 2026-06-01 and release 2026-08-01 ● One "
+            "HPO release: 2026-09-01")
+    assert _trio(drawn["trio"]) == line, drawn["trio"]
+    assert "shep-st-warn" in drawn["trio"] and "shep-st-neutral" not in drawn["trio"]
+    assert _text(drawn["note_genes_to_phenotype"]).startswith(
+        "▲ Receipts disagree: release 2026-06-01 and release 2026-08-01")
+    hpo = torn(d["hp"], "2026-06-01", "2026-09-01")
+    both = {**data, "source_files": [f for f in data["source_files"] if f["sha256"] != d["hp"]]
+            + [hpo]}
+    drawn = _draw(both, values=_values(name="w", hpo=d["hp"], phenotype_hpoa=d["hpoa"]))
+    assert _trio(drawn["trio"]) == "▲ HPO: receipts disagree, release 2026-06-01 and release 2026-09-01"
+    assert f'data-for="{bf.MATCH_ID}"' in drawn["trio"]
+    assert re.search(rf'<button[^>]*id="{bf.MATCH_ID}"[^>]*disabled', drawn["trio"]), drawn["trio"]
+
+
 def test_match_the_hpo_release_fills_the_one_file_of_each_and_otherwise_says_how_many(
         releases, monkeypatch):
     """**D1.9**: Match the HPO release (operator only) sets each annotation select to the one
