@@ -36,9 +36,12 @@ No torch, no pronto, no network.
 """
 from __future__ import annotations
 
+import errno
 import hashlib
 import logging
+import os
 import re
+from collections.abc import Callable
 from dataclasses import dataclass
 from xml.etree import ElementTree
 from pathlib import Path
@@ -51,12 +54,18 @@ logger = logging.getLogger(__name__)
 
 __all__ = [
     "AmbiguousOntologyError",
+    "BESIDE",
+    "FOLDER",
     "IMPORT_WITHOUT_TARGET",
+    "NAMED",
     "NoOntologyCandidateError",
     "OntologyCandidate",
     "OntologyReadRefusedError",
     "OntologyResolutionError",
+    "STAGES",
     "canonical_ontology_name",
+    "checked_exists",
+    "checked_resolve",
     "declared_imports",
     "enumerate_candidates",
     "scan_identity",
@@ -159,17 +168,32 @@ class AmbiguousOntologyError(OntologyResolutionError):
         self.candidates = tuple(candidates)
 
 
-class OntologyReadRefusedError(OntologyResolutionError):
-    """**A check or read of an ontology file the system refused** (`scan_identity`), in the
-    resolver's own words for a caller that knows no role ("<path> cannot be read (permission to
-    read it is denied). <step>", `_system_refused`); `path`, `error` (the `OSError`, logged where
-    it was caught) and `verb` (`system_refusals.READ` or `CHECK`) let a caller that knows the file's
-    role say it by that role and the class (the build's `workspace_build._read_refused`; K01 part 2,
-    fix round 3, the third probe's A and B; BACKLOG 123, 2026-12-21)."""
+#: **Where a refused path stands for the selection** (`OntologyReadRefusedError.where`; K01 part 2,
+#: fix round 4, 2026-12-21): the file named, chosen or checked for the slot, or one under a root
+#: whose name names the slot (`NAMED`: a caller says it by the slot's role); another file under a
+#: root (`BESIDE`: by its file name, in a folder searched for the slot); a root (`FOLDER`).
+NAMED, BESIDE, FOLDER = "named", "beside", "folder"
+#: The step a refusal stopped at, by what the system refused (`system_refusals.READ`, `CHECK`,
+#: `LIST`): "cannot be read", "cannot be checked", "cannot be listed".
+STAGES: dict[str, str] = {system_refusals.READ: "cannot be read",
+                          system_refusals.CHECK: "cannot be checked",
+                          system_refusals.LIST: "cannot be listed"}
 
-    def __init__(self, message: str, path: Path, error: OSError, verb: str):
+
+class OntologyReadRefusedError(OntologyResolutionError):
+    """**A check, read or listing the system refused**, of an ontology file or of a folder searched
+    for one, in the resolver's own words for a caller that knows no role ("<path> cannot be read
+    (permission to read it is denied). <step>", `_system_refused`); `path`, `error` (the `OSError`,
+    logged where it was caught), `verb` (`system_refusals.READ`, `CHECK` or `LIST`) and `where`
+    (`NAMED`, `BESIDE`, `FOLDER`) let a caller that knows the slot say it by that role, by the
+    file's name or as the folder, and the class (the build's `workspace_build._read_refused`; K01
+    part 2, fix round 3, the third probe's A and B; fix round 4, its E, F, G and H; BACKLOG 123,
+    2026-12-21)."""
+
+    def __init__(self, message: str, path: Path, error: OSError, verb: str,
+                 where: str = NAMED):
         super().__init__(message)
-        self.path, self.error, self.verb = path, error, verb
+        self.path, self.error, self.verb, self.where = path, error, verb, where
 
 
 class NoOntologyCandidateError(OntologyResolutionError):
@@ -383,7 +407,8 @@ def _clean_obo_value(raw: str) -> str:
     return re.sub(r"\s*\{[^{}]*\}\s*$", "", value).strip()
 
 
-def _system_refused(path: Path, exc: OSError, verb: str, stage: str) -> OntologyReadRefusedError:
+def _system_refused(path: Path, exc: OSError, verb: str, where: str = NAMED
+                    ) -> OntologyReadRefusedError:
     """**A check or read of `path` the system refused, said by its class** (K01 part 2, fix
     round 1, PI-1; BACKLOG 123, 2026-12-21): "<path> cannot be read (permission to read it is
     denied). Ask the administrator to check the file's permissions, then try again.", N3's
@@ -395,10 +420,48 @@ def _system_refused(path: Path, exc: OSError, verb: str, stage: str) -> Ontology
     (P1-1, 2026-12-21):* the record is marked as said (`logger.SAID`), so a build job's tail
     keeps its traceback for the service log alone and never calls it "An unexpected error".
     *K01 part 2, fix round 3 (A, B; 2026-12-21):* typed (`OntologyReadRefusedError`), so the build
-    says it by the file's role and its class, and the selection never passes such a file over."""
+    says it by the file's role and its class, and the selection never passes such a file over.
+    *Fix round 4 (2026-12-21):* the stage is the verb's (`STAGES`), and `where` says what the path
+    is to the selection."""
+    stage = STAGES[verb]
     said, step = system_refusals.refused_words(exc, verb)
     logger.warning("%s %s (%s).", path, stage, said, exc_info=exc, extra={SAID: True})
-    return OntologyReadRefusedError(f"{path} {stage} ({said}). {step}", path, exc, verb)
+    return OntologyReadRefusedError(f"{path} {stage} ({said}). {step}", path, exc, verb, where)
+
+
+def _checked[T](path: Path, check: Callable[[], T], where: str = NAMED) -> T:
+    """**`check` of `path` (its `exists`, `is_dir` or `resolve`), with a refusal of the system
+    typed** (K01 part 2, fix round 4, the fourth probe's E, F and H; BACKLOG 123, 2026-12-21):
+    whatever the check raises for the system, an `OSError` with an errno, or Python 3.12's
+    `RuntimeError` for a symlink loop from `Path.resolve` (an ``ELOOP``, the class `OTHER_CAUSE`),
+    is `OntologyReadRefusedError` (`system_refusals.CHECK`), logged once. Python's predicates keep
+    their own reading of a path that is not there (``ENOENT``, ``ENOTDIR``, ``EBADF`` and
+    ``ELOOP`` are False, not raised): nothing here adds a table of errnos."""
+    try:
+        return check()
+    except OSError as exc:
+        if exc.errno is None:
+            raise
+        raise _system_refused(path, exc, system_refusals.CHECK, where) from None
+    except RuntimeError as exc:
+        if type(exc) is not RuntimeError:
+            raise
+        loop = OSError(errno.ELOOP, os.strerror(errno.ELOOP), str(path))
+        loop.__cause__ = exc
+        raise _system_refused(path, loop, system_refusals.CHECK, where) from None
+
+
+def checked_exists(path: Any) -> bool:
+    """`Path.exists`, a refusal of the system `OntologyReadRefusedError` (`_checked`)."""
+    path = Path(path)
+    return _checked(path, path.exists)
+
+
+def checked_resolve(path: Any) -> Path:
+    """`Path.resolve`, a refusal of the system, a symlink loop included,
+    `OntologyReadRefusedError` (`_checked`)."""
+    path = Path(path)
+    return _checked(path, path.resolve)
 
 
 def scan_identity(path: Any) -> Dict[str, Any]:
@@ -422,7 +485,7 @@ def scan_identity(path: Any) -> Dict[str, Any]:
             )
         size = path.stat().st_size
     except OSError as exc:
-        raise _system_refused(path, exc, system_refusals.CHECK, "cannot be checked") from None
+        raise _system_refused(path, exc, system_refusals.CHECK) from None
 
     digest = hashlib.sha256()
     data_version: Optional[str] = None
@@ -432,7 +495,7 @@ def scan_identity(path: Any) -> Dict[str, Any]:
     try:
         is_obo = not _sniff_is_xml(path)
     except OSError as exc:
-        raise _system_refused(path, exc, system_refusals.READ, "cannot be read") from None
+        raise _system_refused(path, exc, system_refusals.READ) from None
     basis = "obo [Term] stanzas" if is_obo else "owl:Class declarations"
     in_header = True
     # **Fed the same bytes the digest sees, so it is still one pass.** And fed
@@ -497,7 +560,7 @@ def scan_identity(path: Any) -> Dict[str, Any]:
                 data_version = owl.data_version
                 declared = owl.declared
     except OSError as exc:
-        raise _system_refused(path, exc, system_refusals.READ, "cannot be read") from None
+        raise _system_refused(path, exc, system_refusals.READ) from None
     except ElementTree.ParseError as exc:
         raise OntologyResolutionError(
             f"{path} is not well-formed XML ({exc}); it cannot be identified as "
@@ -541,6 +604,8 @@ def _claims_ontology(candidate_name: Optional[str], declared: Optional[str], wan
 def enumerate_candidates(
     roots: Iterable[Any],
     ontology: Optional[str] = None,
+    *,
+    keep_refused: bool = False,
 ) -> List[OntologyCandidate]:
     """Every ontology file under every root, with its identity.
 
@@ -551,30 +616,47 @@ def enumerate_candidates(
     A file that cannot be read is logged and skipped rather than raising: one
     unreadable file in a directory of many is not a reason to refuse to describe
     the others, and the selection below refuses on its own terms.
+
+    **With `keep_refused`, nothing the system refuses is skipped** (K01 part 2, fix round 4;
+    BACKLOG 123, 2026-12-21): the first refused check or listing of a root, or check or read of a
+    file with an ontology suffix that is not hidden, whatever its name, is raised
+    (`OntologyReadRefusedError`, its `where` saying what it is to the slot). The selection
+    (`select_ontology_file`) and the loader's check of its cache before a download
+    (`OntologyLoader._download_ontology`) list so; this listing's default, for a person choosing
+    among the candidates, stays lenient.
     """
-    return _listed(roots, ontology)[0]
+    return _listed(roots, ontology, keep_refused=keep_refused)
 
 
 def _listed(roots: Iterable[Any], ontology: str | None, *, keep_refused: bool = False
-            ) -> tuple[list[OntologyCandidate], list[OntologyReadRefusedError]]:
-    """`enumerate_candidates`' listing, and, with `keep_refused`, apart from it, the refusal
-    of each file under the roots whose check or read the system refused and that its name
-    claims for `ontology` (a file whose declaration cannot be read is its name's, as one that
-    declares nothing is: `_claims_ontology`), never logged as skipped: the selection's own
-    (`select_ontology_file`; K01 part 2, fix round 3, the third probe's B, 2026-12-21)."""
+            ) -> list[OntologyCandidate]:
+    """`enumerate_candidates`' listing. **With `keep_refused`, the first refusal of the system is
+    raised** (K01 part 2, fix round 3, the third probe's B; fix round 4, its E, G and H; BACKLOG
+    123, 2026-12-21): a root whose check or listing is refused (`FOLDER`), a file whose check
+    (its `resolve`: a symlink loop) or identity scan is refused, `NAMED` when its name claims it for
+    `ontology` (a file whose declaration cannot be read is its name's, as one that declares nothing
+    is: `_claims_ontology`), else `BESIDE`. *Until fix round 4 a refused root was logged with the
+    system's text and skipped, a loop's `RuntimeError` escaped, and a refused file whose name did
+    not name the slot was skipped (the name rule), so a build downloaded another release in its
+    place.* Without it each is logged once, where it was refused, and skipped."""
     wanted = canonical_ontology_name(ontology) if ontology is not None else None
     found: list[OntologyCandidate] = []
-    refused: list[OntologyReadRefusedError] = []
     seen: set = set()
 
     for raw_root in roots:
         root = Path(raw_root)
         try:
-            if not root.is_dir():
+            if not _checked(root, root.is_dir, FOLDER):
                 continue
-            entries = sorted(root.iterdir())
-        except OSError as exc:
-            logger.warning("ontology root %s could not be listed (%s)", root, exc)
+            try:
+                entries = sorted(root.iterdir())
+            except OSError as exc:
+                if exc.errno is None:
+                    raise
+                raise _system_refused(root, exc, system_refusals.LIST, FOLDER) from None
+        except OntologyReadRefusedError:
+            if keep_refused:
+                raise
             continue
 
         for entry in entries:
@@ -586,20 +668,18 @@ def _listed(roots: Iterable[Any], ontology: str | None, *, keep_refused: bool = 
             # suffix; this is the second reason, not the only one.)
             if entry.name.startswith("."):
                 continue
-            try:
-                resolved = entry.resolve()
-            except OSError:
-                resolved = entry
-            if resolved in seen:
-                continue
             name = _name_from_path(entry)
             try:
+                resolved = _checked(entry, entry.resolve)
+                if resolved in seen:
+                    continue
                 identity = scan_identity(entry)
             except OntologyReadRefusedError as exc:
-                if keep_refused and wanted is not None and _claims_ontology(name, None, wanted):
-                    refused.append(exc)
-                else:
-                    logger.warning("skipping %s: %s", entry, exc)
+                if keep_refused:
+                    exc.where = (NAMED if wanted is not None and _claims_ontology(name, None, wanted)
+                                 else BESIDE)
+                    raise
+                logger.warning("skipping %s: %s", entry, exc)
                 continue
             except OntologyResolutionError as exc:
                 logger.warning("skipping %s: %s", entry, exc)
@@ -627,7 +707,7 @@ def _listed(roots: Iterable[Any], ontology: str | None, *, keep_refused: bool = 
                     **identity,
                 )
             )
-    return found, refused
+    return found
 
 
 def select_ontology_file(
@@ -648,7 +728,10 @@ def select_ontology_file(
     for this ontology (`_listed`) refuses the selection (`OntologyReadRefusedError`), before any
     candidate is taken or the caller downloads; until then it was logged and skipped, so a
     build took another candidate or downloaded another release in its place (a workspace
-    published with exit 0 from bytes the operator never chose).
+    published with exit 0 from bytes the operator never chose). *Fix round 4 (the fourth
+    probe's E, F, G and H, 2026-12-21): nor is anything else the system refuses on the way:
+    a root whose check or listing is refused, a file whatever its name (no name rule), a
+    symlink loop, and the named file's own check (its `exists`).*
 
     Args:
         ontology: the canonical name being selected for, e.g. `"mondo"`.
@@ -660,8 +743,8 @@ def select_ontology_file(
         The selected candidate, with its identity already read.
 
     Raises:
-        OntologyReadRefusedError: the system refused the check or read of the file named, or of a
-            file under the roots that its name claims for this ontology.
+        OntologyReadRefusedError: the system refused the check or read of the file named, or a
+            check or listing of a root, or a check or read of a file under the roots.
         OntologyResolutionError: an explicit path that is not a readable file.
         AmbiguousOntologyError: more than one candidate and nothing to choose by.
         NoOntologyCandidateError: none at all — the caller may download.
@@ -670,7 +753,7 @@ def select_ontology_file(
 
     if explicit_path is not None:
         path = Path(explicit_path)
-        if not path.exists():
+        if not checked_exists(path):
             raise OntologyResolutionError(
                 f"the explicitly named {wanted} file {path} does not exist. An "
                 "explicitly named file is not a hint: nothing falls back to a "
@@ -686,10 +769,7 @@ def select_ontology_file(
         return candidate
 
     roots = [Path(root) for root in roots]
-    candidates, refused = _listed(roots, wanted, keep_refused=True)
-
-    if refused:
-        raise refused[0]
+    candidates = _listed(roots, wanted, keep_refused=True)
 
     if not candidates:
         raise NoOntologyCandidateError(

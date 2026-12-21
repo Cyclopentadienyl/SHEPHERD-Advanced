@@ -365,6 +365,8 @@ class OntologyLoader:
 
         Raises:
             FileNotFoundError: the path is not there.
+            OntologyReadRefusedError: the system refused the path's check (K01 part 2, fix round
+                4; `resolver.checked_exists`); a refused open or read is its `OSError`.
             OntologyImportError: the file declares an import (see below).
             OntologyRoleError: `expect` was given and the file is not it.
 
@@ -390,13 +392,13 @@ class OntologyLoader:
         own provenance schema, and nothing measured says an artifact in use
         needs it.
         """
-        if not path.exists():
+        from src.ontology.resolver import IMPORT_WITHOUT_TARGET, checked_exists
+        from src.ontology.resolver import declared_imports as _listed_imports
+
+        if not checked_exists(path):
             raise FileNotFoundError(f"Ontology file not found: {path}")
 
         logger.info(f"Loading ontology from {path}")
-
-        from src.ontology.resolver import IMPORT_WITHOUT_TARGET
-        from src.ontology.resolver import declared_imports as _listed_imports
 
         # **One open, three readings of the same bytes.** The digest, the parse
         # and the import scan all go through this handle, so they describe one
@@ -598,6 +600,16 @@ class OntologyLoader:
         any fetch; and even this ontology's own file is replaced only after the
         new copy has been verified.
 
+        **The cache is checked as the selection checks it** (K01 part 2, fix round 4, the
+        fourth probe's E and fix round 3's recorded ``--force-download`` case; BACKLOG 123,
+        2026-12-21): listed with `keep_refused`, so a cache whose check or listing the system
+        refuses, or any file in it the system refuses to check or read, stops the download
+        before anything is fetched (`OntologyReadRefusedError`), and so does a refused check of
+        a target (`checked_exists`, `checked_resolve`: a symlink loop included). Until then a
+        refused listing left this ontology's own file out of the comparison (a cached ``hpo.obo``
+        "is not a hpo file"), a refused check of a target raised the system's error, and a
+        refused read of one was said "it declares '(unidentifiable)'".
+
         **No stale fallback.** A transfer that fails has nothing valid to fall
         back to: an acceptable file for this slot would have been selected
         without a download, and the files that were not selected were not
@@ -608,7 +620,13 @@ class OntologyLoader:
         from urllib.parse import urlsplit
 
         from src.ontology.download import DestinationPolicy
-        from src.ontology.resolver import enumerate_candidates, scan_identity
+        from src.ontology.resolver import (
+            OntologyReadRefusedError,
+            checked_exists,
+            checked_resolve,
+            enumerate_candidates,
+            scan_identity,
+        )
 
         settings = self.settings
         urls = settings.urls_for(ontology_name)
@@ -633,11 +651,14 @@ class OntologyLoader:
             suffix = ".owl" if urlsplit(url).path.lower().endswith(".owl") else ".obo"
             return self.cache_dir / f"{ontology_name}{suffix}"
 
-        own = {c.path.resolve() for c in enumerate_candidates([self.cache_dir], ontology=ontology_name)}
-        for target in {target_for(url) for url in urls}:
-            if target.exists() and target.resolve() not in own:
+        own = {checked_resolve(c.path) for c in enumerate_candidates(
+            [self.cache_dir], ontology=ontology_name, keep_refused=True)}
+        for target in sorted({target_for(url) for url in urls}):
+            if checked_exists(target) and checked_resolve(target) not in own:
                 try:
                     declared = scan_identity(target)["declared_ontology"]
+                except OntologyReadRefusedError:
+                    raise
                 except Exception:
                     declared = "(unidentifiable)"
                 raise OntologyFetchError(

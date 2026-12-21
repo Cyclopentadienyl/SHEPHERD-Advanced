@@ -1121,7 +1121,17 @@ class TestAFileTheSystemRefusesToReadIsNeverPassedOver:
         refused.add("hp.obo")
         loader = OntologyLoader(cache_dir=cache)
         # MONDO's selection: hp.obo's name claims it for HPO, so it is not MONDO's to stop.
-        assert select(ontology="mondo", cache_dir=cache, loader=loader).source_path == mondo
+        # *Fix round 4 (2026-12-21): it is. A file whose declaration cannot be read may be any
+        # ontology's, so a refused file in a folder searched stops every selection that searches
+        # it, named by its file name (`TestTheBuildsInputBoundary`); MONDO's own file still loads
+        # when its selection names it.*
+        with pytest.raises(BuildRefused) as beside:
+            select(ontology="mondo", cache_dir=cache, loader=loader)
+        assert str(beside.value) == ("The file hp.obo, in a folder searched for the MONDO ontology, "
+                                     "cannot be read (permission to read it is denied). Ask the "
+                                     "administrator to check the file's permissions, then try "
+                                     "again. Nothing was written."), str(beside.value)
+        assert select(ontology="mondo", explicit_path=mondo, loader=loader).source_path == mondo
         with pytest.raises(BuildRefused) as caught:
             select(ontology="hpo", cache_dir=cache, loader=loader)
         said = str(caught.value)
@@ -1142,3 +1152,306 @@ class TestAFileTheSystemRefusesToReadIsNeverPassedOver:
         said = str(caught.value)
         assert said == self.words("MONDO ontology (mondo.obo)"), said
         assert REFUSED_TEXT not in said and str(tmp_path) not in said
+
+
+#: The fixture source files (`tests/fixtures/sources/`).
+SOURCES = REPO / "tests" / "fixtures" / "sources"
+#: Each role's file as the fixtures name it.
+SOURCE_FILES = {"mondo": "mondo.obo", "hpo": "hp.obo", "phenotype_hpoa": "phenotype.hpoa",
+                "genes_to_phenotype": "genes_to_phenotype.txt"}
+
+
+class TestTheBuildsInputBoundary:
+    """**K01 part 2, fix round 4 (the fourth probe's E, F, G and H; BACKLOG 123, 2026-12-21).**
+    Three rounds of probes each found one more call on the build's inputs that a refusal of the
+    system slipped past. The boundary is fixed once, from a table of every file-system call the
+    build makes on its four inputs (the round's report): **every call that raises the system's
+    refusal** (an `OSError` with an errno; Python 3.12's `RuntimeError` for a symlink loop from
+    `Path.resolve`) is the build's refusal by N3's class, at its step ("cannot be read", "cannot be
+    checked", "cannot be listed"), the file named by its role where the role is known, else by its
+    file name, never a path; exit 1, nothing fetched, nothing published, no staging left. Python's
+    own predicates (`exists`, `is_file`, `is_dir`) keep reading a path that is not there as not
+    there. **The selection under the roots has no name rule any more**: a folder searched whose
+    check or listing is refused, and any refused file with an ontology suffix that is not hidden,
+    stop it before any candidate is taken or anything is fetched; so does the download's own check
+    of the cache (``--force-download`` and the fallback). One test per row; each failed at
+    182beac2 (a download published another release, Python's traceback, or other words)."""
+
+    @pytest.fixture
+    def refuse(self, monkeypatch):
+        """The system refuses (EACCES, `REFUSED_TEXT` as its text) a path's ``stat`` (every check:
+        `exists`, `is_file`, `is_dir`, `stat`), its listing, its ``exists`` alone, or its open (the
+        resolver's and the loader's): add the path, as a string, to that set."""
+        import builtins
+        import errno
+        from types import SimpleNamespace
+
+        from src.ontology import loader as loader_module
+        from src.ontology import resolver
+
+        sets = SimpleNamespace(stat=set(), listing=set(), exists=set(), open=set())
+        real_stat, real_iterdir, real_exists = Path.stat, Path.iterdir, Path.exists
+
+        def refusal(path):
+            return PermissionError(errno.EACCES, REFUSED_TEXT, os.fsdecode(path))
+
+        def stat(self, *args, **kwargs):
+            if str(self) in sets.stat:
+                raise refusal(self)
+            return real_stat(self, *args, **kwargs)
+
+        def iterdir(self):
+            if str(self) in sets.listing:
+                raise refusal(self)
+            return real_iterdir(self)
+
+        def exists(self, *args, **kwargs):
+            if str(self) in sets.exists:
+                raise refusal(self)
+            return real_exists(self, *args, **kwargs)
+
+        def opening(file, *args, **kwargs):
+            if isinstance(file, (str, os.PathLike)) and os.fsdecode(file) in sets.open:
+                raise refusal(file)
+            return builtins.open(file, *args, **kwargs)
+
+        monkeypatch.setattr(Path, "stat", stat)
+        monkeypatch.setattr(Path, "iterdir", iterdir)
+        monkeypatch.setattr(Path, "exists", exists)
+        monkeypatch.setattr(resolver, "open", opening, raising=False)
+        monkeypatch.setattr(loader_module, "open", opening, raising=False)
+        return sets
+
+    @pytest.fixture
+    def reachable(self, tmp_path, monkeypatch, select):
+        """A configured HPO source that would deliver another release: what it was asked."""
+        from src.ontology import download as download_module
+
+        path, settings_module = _config(
+            tmp_path,
+            "ontology:\n  sources:\n    hpo:\n      - https://mirror.test/hp.obo\n"
+            "    mondo: []\n  allowed_hosts:\n    - mirror.test\n",
+        )
+        monkeypatch.setattr(settings_module, "load_ontology_settings",
+                            lambda config_path=None: _genuine_settings(path))
+        calls: list = []
+        other = HPO_BODY.replace(b"hp/releases/2026-09-01", b"hp/releases/2099-01-01")
+        monkeypatch.setattr(download_module, "download_ontology", _recording_download(other, calls))
+        return calls
+
+    @staticmethod
+    def said(what: str, stage: str, refused: str = "permission") -> str:
+        from src.config.system_refusals import next_step, words
+
+        verb = {"cannot be read": "read", "cannot be checked": "check",
+                "cannot be listed": "list"}[stage]
+        return f"The {what} {stage} ({words(refused, verb)}). {next_step(refused)} Nothing was written."
+
+    def refused(self, run, tmp_path):
+        """The build's refusal `run` raises, its words free of the system's text and of paths."""
+        from src.kg.workspace_build import BuildRefused
+
+        with pytest.raises(BuildRefused) as caught:
+            run()
+        said = str(caught.value)
+        assert REFUSED_TEXT not in said and str(tmp_path) not in said and "Errno" not in said, said
+        return caught.value
+
+    @staticmethod
+    def hpo_cache(tmp_path, name="hp.obo"):
+        cache = tmp_path / "cache"
+        obo(cache / name, ontology="hp", version="hp/releases/2026-09-01", terms=("HP:0000001",))
+        return cache
+
+    # --- The selection under the roots (`resolver._listed`, `keep_refused`) ---------------
+
+    def test_a_folder_searched_whose_check_is_refused_stops_the_selection(
+            self, tmp_path, select, refuse, reachable):
+        cache = self.hpo_cache(tmp_path)
+        refuse.stat.add(str(cache))
+        refusal = self.refused(lambda: select(ontology="hpo", cache_dir=cache,
+                                              loader=OntologyLoader(cache_dir=cache)), tmp_path)
+        assert str(refusal) == self.said(
+            "folder cache, searched for the HPO ontology,", "cannot be checked"), str(refusal)
+        assert reachable == [], "a folder the system refused was passed over for a download"
+
+    def test_a_folder_searched_whose_listing_is_refused_stops_the_selection_and_nothing_is_fetched(
+            self, tmp_path, select, refuse, reachable):
+        """E (b1, b2): the folder could not be listed; it was logged, skipped, and another release
+        downloaded and published (exit 0), or the download's own check of it ended with Python's
+        traceback."""
+        from src.config.system_refusals import PERMISSION
+        from src.kg.source_store import READ_REFUSED
+
+        cache = self.hpo_cache(tmp_path)
+        refuse.listing.add(str(cache))
+        refusal = self.refused(lambda: select(ontology="hpo", cache_dir=cache,
+                                              loader=OntologyLoader(cache_dir=cache)), tmp_path)
+        assert str(refusal) == self.said(
+            "folder cache, searched for the HPO ontology,", "cannot be listed"), str(refusal)
+        assert refusal.reason == READ_REFUSED[PERMISSION]
+        refuse.listing.clear()
+        assert reachable == [] and sorted(p.name for p in cache.iterdir()) == ["hp.obo"]
+
+    def test_a_found_file_that_is_a_symlink_loop_stops_the_selection(
+            self, tmp_path, select, reachable):
+        """H: `Path.resolve` raises `RuntimeError` for a loop (Python 3.12), which the listing caught
+        as an `OSError` only: "RuntimeError: Symlink loop from '<path>'"."""
+        from src.config.system_refusals import OTHER_CAUSE
+
+        cache = tmp_path / "cache"
+        cache.mkdir()
+        os.symlink("hp.obo", cache / "hp.obo")
+        refusal = self.refused(lambda: select(ontology="hpo", cache_dir=cache,
+                                              loader=OntologyLoader(cache_dir=cache)), tmp_path)
+        assert str(refusal) == self.said("HPO ontology (hp.obo)", "cannot be checked",
+                                         OTHER_CAUSE), str(refusal)
+        assert reachable == []
+
+    @pytest.mark.parametrize("ontology,name,what", [
+        ("hpo", "hp_2026-09-01.obo", "file hp_2026-09-01.obo, in a folder searched for the HPO "
+                                     "ontology,"),
+        ("hpo", "hp.obo", "HPO ontology (hp.obo)"),
+        ("mondo", "hp.obo", "file hp.obo, in a folder searched for the MONDO ontology,"),
+    ], ids=["named-by-its-release", "named-for-the-slot", "named-for-another"])
+    def test_a_refused_file_whatever_its_name_stops_the_selection_and_nothing_is_fetched(
+            self, tmp_path, select, refuse, reachable, ontology, name, what):
+        """G: a refused file whose name does not name the slot (hp_2026-09-01.obo, declaring hp) was
+        logged and skipped, and another release downloaded and published with exit 0."""
+        cache = self.hpo_cache(tmp_path, name)
+        if ontology == "mondo":
+            obo(cache / "mondo.obo", ontology="mondo")
+        refuse.open.add(str(cache / name))
+        refusal = self.refused(lambda: select(ontology=ontology, cache_dir=cache,
+                                              loader=OntologyLoader(cache_dir=cache)), tmp_path)
+        assert str(refusal) == self.said(what, "cannot be read"), str(refusal)
+        assert reachable == []
+
+    def test_the_listing_others_use_stays_lenient_and_the_library_refuses(
+            self, tmp_path, refuse, reachable):
+        """`enumerate_candidates` (no caller in the build after this round: a listing for a person
+        to choose from) still logs and skips what the system refuses; the selection, which the
+        library's `load_hpo` uses too, refuses instead of downloading."""
+        from src.ontology.resolver import (
+            OntologyReadRefusedError,
+            enumerate_candidates,
+            select_ontology_file,
+        )
+
+        cache = self.hpo_cache(tmp_path)
+        obo(cache / "hp_other.obo", ontology="hp", terms=("HP:0000002",))
+        refuse.open.add(str(cache / "hp_other.obo"))
+        assert [c.path.name for c in enumerate_candidates([cache], ontology="hpo")] == ["hp.obo"]
+        with pytest.raises(OntologyReadRefusedError):
+            select_ontology_file("hpo", roots=[cache])
+        refuse.open.clear()
+        refuse.listing.add(str(cache))
+        assert enumerate_candidates([cache], ontology="hpo") == []
+        with pytest.raises(OntologyReadRefusedError):
+            OntologyLoader(cache_dir=cache).load_hpo()
+        assert reachable == []
+
+    # --- A file named for its role (path flags, --source, --external-dir) ----------------
+
+    @pytest.mark.parametrize("ontology", ["mondo", "hpo"])
+    def test_a_named_ontology_whose_check_is_refused_is_said_by_its_role(
+            self, tmp_path, select, refuse, ontology):
+        """F: the file named sits in a folder the account may not search; its `exists` raised
+        Python's "PermissionError: [Errno 13] …" with a traceback."""
+        named = tmp_path / "restricted" / SOURCE_FILES[ontology]
+        named.parent.mkdir()
+        named.write_bytes((SOURCES / SOURCE_FILES[ontology]).read_bytes())
+        refuse.stat.add(str(named))
+        refusal = self.refused(lambda: select(ontology=ontology, explicit_path=named), tmp_path)
+        words = {"mondo": "MONDO ontology (mondo.obo)", "hpo": "HPO ontology (hp.obo)"}[ontology]
+        assert str(refusal) == self.said(words, "cannot be checked"), str(refusal)
+
+    @pytest.mark.parametrize("role", ["phenotype_hpoa", "genes_to_phenotype"])
+    def test_a_named_annotation_file_whose_check_is_refused_is_said_by_its_role(
+            self, tmp_path, refuse, role):
+        """F: `check_request`'s check of an annotation file raised Python's error out of the
+        build's phase one (the command's traceback) and out of the service's form check."""
+        from src.config.system_refusals import PERMISSION
+        from src.kg.source_store import READ_REFUSED
+        from src.kg.workspace_build import (
+            SourceInput,
+            WorkspaceBuildRequest,
+            build_workspace,
+            check_request,
+        )
+
+        files = {}
+        for each, name in SOURCE_FILES.items():
+            files[each] = tmp_path / ("restricted" if each == role else "files") / name
+            files[each].parent.mkdir(exist_ok=True)
+            files[each].write_bytes((SOURCES / name).read_bytes())
+        refuse.stat.add(str(files[role]))
+        request = WorkspaceBuildRequest(target=tmp_path / "out" / "w",
+                                        sources={each: SourceInput(path)
+                                                 for each, path in files.items()})
+        what = {"phenotype_hpoa": "disease annotation file (phenotype.hpoa)",
+                "genes_to_phenotype": "gene annotation file (genes_to_phenotype.txt)"}[role]
+        words = self.said(what, "cannot be checked")
+        assert check_request(request) == {role: words.removesuffix(" Nothing was written.")}
+        refusal = self.refused(lambda: build_workspace(request, verify=lambda directory: None),
+                               tmp_path)
+        assert str(refusal) == words and refusal.reason == READ_REFUSED[PERMISSION]
+        assert not (tmp_path / "out").exists()
+
+    def test_the_loaders_check_of_the_file_it_opens_says_checked(self, tmp_path, select, refuse):
+        """The loader checks the file it is given before it opens it (`OntologyLoader.load`); a
+        refused check there was said "cannot be read"."""
+        cache = tmp_path / "cache"
+        mondo = obo(cache / "mondo.obo", ontology="mondo")
+        refuse.exists.add(str(mondo))
+        refusal = self.refused(lambda: select(ontology="mondo", cache_dir=cache,
+                                              loader=OntologyLoader(cache_dir=cache)), tmp_path)
+        assert str(refusal) == self.said("MONDO ontology (mondo.obo)", "cannot be checked")
+
+    # --- The download's own check of the cache (--force-download, the fallback) -----------
+
+    def force(self, select, cache):
+        return lambda: select(ontology="hpo", cache_dir=cache, force_download=True,
+                              loader=OntologyLoader(cache_dir=cache))
+
+    def test_force_download_with_the_cache_listing_refused_fetches_nothing(
+            self, tmp_path, select, refuse, reachable):
+        cache = self.hpo_cache(tmp_path, "hpo.obo")
+        refuse.listing.add(str(cache))
+        refusal = self.refused(self.force(select, cache), tmp_path)
+        assert str(refusal) == self.said(
+            "folder cache, searched for the HPO ontology,", "cannot be listed"), str(refusal)
+        assert reachable == []
+
+    def test_force_download_with_the_targets_check_refused_fetches_nothing(
+            self, tmp_path, select, refuse, reachable):
+        """E (b2): the download's check of its target (`target.exists()`) raised Python's error."""
+        cache = tmp_path / "cache"
+        obo(cache / "mondo.obo", ontology="mondo")
+        refuse.stat.add(str(cache / "hpo.obo"))
+        refusal = self.refused(self.force(select, cache), tmp_path)
+        assert str(refusal) == self.said("HPO ontology (hpo.obo)", "cannot be checked"), str(refusal)
+        assert reachable == []
+
+    def test_force_download_with_a_cached_file_that_is_a_symlink_loop_fetches_nothing(
+            self, tmp_path, select, reachable):
+        from src.config.system_refusals import OTHER_CAUSE
+
+        cache = tmp_path / "cache"
+        cache.mkdir()
+        os.symlink("hpo.obo", cache / "hpo.obo")
+        refusal = self.refused(self.force(select, cache), tmp_path)
+        assert str(refusal) == self.said("HPO ontology (hpo.obo)", "cannot be checked",
+                                         OTHER_CAUSE), str(refusal)
+        assert reachable == []
+
+    def test_force_download_with_a_cached_file_the_system_refuses_to_read_says_so(
+            self, tmp_path, select, refuse, reachable):
+        """Fix round 3's recorded case: the download's identity check of its target caught the
+        refusal as any error and said "is already there and is not a hpo file (it declares
+        '(unidentifiable)')", with the file's server path (exit 2)."""
+        cache = self.hpo_cache(tmp_path, "hpo.obo")
+        refuse.open.add(str(cache / "hpo.obo"))
+        refusal = self.refused(self.force(select, cache), tmp_path)
+        assert str(refusal) == self.said("HPO ontology (hpo.obo)", "cannot be read"), str(refusal)
+        assert reachable == [] and sorted(p.name for p in cache.iterdir()) == ["hpo.obo"]

@@ -61,6 +61,15 @@ annotation parser's read raised the system's `OSError`, so the command ended wit
 Python's traceback carrying the system's text and the file's path, and a job's
 record and the build form said "An unexpected error … Ref: PermissionError".
 
+**Every other call on the inputs' paths** (K01 part 2, fix round 4, the fourth
+probe's E, F, G and H; BACKLOG 123, 2026-12-21) is said the same way, at its step:
+an annotation file's check in phase one (`check_request`: "cannot be checked"), and
+the ontology selection's checks, listings and reads, the loader's check and its
+download's check of the cache, typed by the resolver
+(`resolver.OntologyReadRefusedError`) and said at the one boundary (`_selected`): a
+folder searched ("cannot be listed", "cannot be checked") and a file beside the
+slot's are named by their names, never by a path.
+
 Module: src/kg/workspace_build.py
 """
 from __future__ import annotations
@@ -360,6 +369,16 @@ def _value_fields(feature_dim: Any, samples: Optional[SampleBudget]) -> Dict[str
             in check_values(feature_dim, samples, dict.fromkeys(NUMBER_FIELDS, "")).items()}
 
 
+class _Problems(dict[str, str]):
+    """`check_request`'s problems, and, apart from the words, the class of each annotation
+    file's check the system refused (`refused`: role -> `system_refusals` class), for the
+    build's refusal reason (`_phase_one_refusal`)."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.refused: dict[str, str] = {}
+
+
 def check_request(request: WorkspaceBuildRequest) -> Dict[str, str]:
     """**The phase-one checks**, each field's own problem in words, or {} when
     a build can start: nothing is read but a stat of the target and of each
@@ -372,8 +391,18 @@ def check_request(request: WorkspaceBuildRequest) -> Dict[str, str]:
     ``num_train``, ``num_val``, ``val_disease_fraction``, ``sample_seed``,
     and a role for a source problem (``sources`` for a role that is not
     one).
+
+    **An annotation file whose check the system refuses** (K01 part 2, fix round 4, the
+    fourth probe's F; BACKLOG 123, 2026-12-21) is its role's problem by N3's class: "The gene
+    annotation file (genes_to_phenotype.txt) cannot be checked (permission to check it is
+    denied). Ask the administrator to check the file's permissions, then try again." (the
+    exception logged once, marked as said), the build's refusal reason that class's
+    (`_phase_one_refusal`). Until then the check raised the system's error out of the build's
+    phase one (the command's traceback) and out of the service's form check.
     """
-    problems: Dict[str, str] = {}
+    from src.config import system_refusals
+
+    problems = _Problems()
     target = Path(request.target)
     if os.path.lexists(target):
         problems["name"] = (
@@ -401,7 +430,16 @@ def check_request(request: WorkspaceBuildRequest) -> Dict[str, str]:
         given = request.sources.get(role)
         if given is None or given.path is None:
             problems[role] = f"No {_ROLE_WORDS[role]} is given; a build reads one."
-        elif not Path(given.path).is_file():
+            continue
+        try:
+            present = Path(given.path).is_file()
+        except OSError as exc:
+            if exc.errno is None:
+                raise
+            problems[role], problems.refused[role] = _refused_said(
+                role, given.path, exc, verb=system_refusals.CHECK)
+            continue
+        if not present:
             problems[role] = (f"{given.path} was not found: the {_ROLE_WORDS[role]} this build "
                               f"reads. {_where_to_get(role)}")
     return problems
@@ -434,8 +472,10 @@ def _where_to_get(role: str) -> str:
 
 def _phase_one_refusal(problems: Mapping[str, str], request: WorkspaceBuildRequest
                        ) -> BuildRefused:
+    refused = list(getattr(problems, "refused", {}).values())
     reason = "name_taken" if "name" in problems else (
-        "missing_source" if set(problems) <= set(ANNOTATION_ROLES) else "invalid_input")
+        (READ_REFUSED[refused[0]] if refused else "missing_source")
+        if set(problems) <= set(ANNOTATION_ROLES) else "invalid_input")
     return BuildRefused(" ".join(problems.values()) + " Nothing was written.",
                         reason=reason, problems=problems,
                         fields=_value_fields(request.feature_dim, request.samples))
@@ -508,13 +548,18 @@ def select_and_load(loader: Any, ontology: str, explicit_path: Any, cache_dir: A
     system refuses** is the build's refusal by its class (`_read_input`; K01
     part 2, fix round 2, P1-1), its identity scan's included (`_selected`; fix
     round 3, the third probe's A and B: a found file so refused is never passed
-    over for another or a download); the download's own reads and writes are
-    the download's (`OntologyLoader.fetch_ontology`).
+    over for another or a download). *Fix round 4 (the fourth probe's E, F, G and
+    H, 2026-12-21):* so is every other refusal the resolver types on the way
+    (`_selected` holds the whole step): a folder searched whose check or listing is
+    refused, any refused file in it whatever its name, a symlink loop, the named
+    file's check, the loader's check, and the download's check of its cache and
+    targets before anything is fetched. The download's writes are the download's
+    (`OntologyLoader.fetch_ontology`).
 
     Moved from the script (`_select_and_load`) with its callers: the build
     (`build_workspace`) and the deployment probe's download phase.
     """
-    from src.ontology.resolver import NoOntologyCandidateError, OntologyResolutionError
+    from src.ontology.resolver import OntologyResolutionError
 
     # **Typed errors, not SystemExit.** This is also called as a function —
     # `scripts/probe_deployment.py` does — and SystemExit is not an Exception:
@@ -527,8 +572,17 @@ def select_and_load(loader: Any, ontology: str, explicit_path: Any, cache_dir: A
             "fresh copy; those are two different instructions and this build "
             "will not guess which one you meant. Drop one of them."
         )
+    return _selected(ontology, lambda: _chosen_and_loaded(loader, ontology, explicit_path,
+                                                          cache_dir, force_download))
+
+
+def _chosen_and_loaded(loader: Any, ontology: str, explicit_path: Any, cache_dir: Any,
+                       force_download: bool) -> Any:
+    """`select_and_load`'s step inside its boundary (`_selected`)."""
+    from src.ontology.resolver import NoOntologyCandidateError, select_ontology_file
+
     if explicit_path is not None:
-        candidate = _selected(ontology, explicit_path=explicit_path)
+        candidate = select_ontology_file(ontology, explicit_path=explicit_path)
         return _read_input(ontology, candidate.path,
                            lambda: loader.load(candidate.path, expect=ontology))
 
@@ -551,7 +605,7 @@ def select_and_load(loader: Any, ontology: str, explicit_path: Any, cache_dir: A
         return loader.fetch_ontology(ontology, force_download=True, roots=roots)
 
     try:
-        candidate = _selected(ontology, roots=roots)
+        candidate = select_ontology_file(ontology, roots=roots)
     except NoOntologyCandidateError:
         logger.info(
             "no %s file under %s; falling back to the configured sources",
@@ -563,20 +617,26 @@ def select_and_load(loader: Any, ontology: str, explicit_path: Any, cache_dir: A
                        lambda: loader.load(candidate.path, expect=ontology))
 
 
-def _selected(ontology: str, **how: Any) -> Any:
-    """`resolver.select_ontology_file` (`how`: ``explicit_path=`` or ``roots=``), with **a check
-    or read of an ontology file that its identity scan had the system refuse** said as the
-    build's refusal by its class (`_read_refused`: the file named by its role, exit 1), as the
+def _selected[S](ontology: str, step: Callable[[], S]) -> S:
+    """**The build's one boundary for an ontology's selection, load and download** (`step`),
+    where **a check, read or listing the resolver typed as refused by the system**
+    (`resolver.OntologyReadRefusedError`) is said as the build's refusal by its class
+    (`_read_refused`, exit 1): the file named, chosen or found for the slot by its role, a file
+    beside it by its name, a folder searched as one (`OntologyReadRefusedError.where`), as the
     loader's read is (K01 part 2, fix round 3, the third probe's A; BACKLOG 123, 2026-12-21).
     Until then the scan's refusal stopped the build as "Ontology selection stopped the build:"
     with the file's server path (exit 2), and the role's words came only when the refusal began
-    after the scan. The resolver logged the exception where it caught it."""
-    from src.ontology.resolver import OntologyReadRefusedError, select_ontology_file
+    after the scan. *Fix round 4 (the fourth probe's E, F, G and H, 2026-12-21): it held
+    `select_ontology_file` alone; it holds the whole step now (`select_and_load`), so the
+    named file's check, the loader's, and the download's check of its cache are inside it.*
+    The resolver logged the exception where it caught it."""
+    from src.ontology.resolver import OntologyReadRefusedError
 
     try:
-        return select_ontology_file(ontology, **how)
+        return step()
     except OntologyReadRefusedError as exc:
-        raise _read_refused(ontology, exc.path, exc.error, verb=exc.verb, logged=True) from None
+        raise _read_refused(ontology, exc.path, exc.error, verb=exc.verb, logged=True,
+                            where=exc.where) from None
 
 
 # ---------------------------------------------------------------------------
@@ -647,8 +707,32 @@ def _check_digest(role: str, path: Any, digest: Optional[str],
         reason="digest_mismatch")
 
 
+def _refused_said(role: str, path: Any, exc: OSError, *, verb: str = "read",
+                  logged: bool = False, where: str = "named") -> tuple[str, str]:
+    """`_read_refused`'s words without "Nothing was written.", and the class (`system_refusals`):
+    for a caller that says them among others (`check_request`)."""
+    from src.config import system_refusals
+    from src.ontology.resolver import BESIDE, FOLDER, STAGES
+    from src.utils.logger import SAID
+
+    refused = system_refusals.cause_class(exc)
+    said = system_refusals.words(refused, verb)
+    stage = STAGES[verb]
+    name = Path(path).name if path else ""
+    if where == FOLDER:
+        what = f"folder {name}, searched for the {_ROLE_WORDS[role]},"
+    elif where == BESIDE:
+        what = f"file {name}, in a folder searched for the {_ROLE_WORDS[role]},"
+    else:
+        what = _ROLE_WORDS[role] + (f" ({name})" if role in ONTOLOGY_ROLES and path else "")
+    if not logged:
+        logger.warning("The %s %s (%s): %s", what, stage, said, path, exc_info=exc,
+                       extra={SAID: True})
+    return f"The {what} {stage} ({said}). {system_refusals.next_step(refused)}", refused
+
+
 def _read_refused(role: str, path: Any, exc: OSError, *, verb: str = "read",
-                  logged: bool = False) -> BuildRefused:
+                  logged: bool = False, where: str = "named") -> BuildRefused:
     """**A read of `role`'s input file the system refused, said by its class**: "The HPO
     ontology (hp.obo) cannot be read (permission to read it is denied). Ask the administrator
     to check the file's permissions, then try again. Nothing was written.", the file named by
@@ -660,20 +744,13 @@ def _read_refused(role: str, path: Any, exc: OSError, *, verb: str = "read",
     published: the staging is removed (`write_and_publish`). *K01 part 2, fix round 3 (A):*
     `verb` the system refused (`system_refusals.READ`, or `CHECK` for an identity scan's
     check: "cannot be checked"); `logged` for an exception its catcher logged already (the
-    identity scan's, `resolver._system_refused`), so it is logged once."""
-    from src.config import system_refusals
-    from src.utils.logger import SAID
-
-    refused = system_refusals.cause_class(exc)
-    said = system_refusals.words(refused, verb)
-    stage = "cannot be checked" if verb == system_refusals.CHECK else "cannot be read"
-    what = _ROLE_WORDS[role] + (f" ({Path(path).name})" if role in ONTOLOGY_ROLES and path else "")
-    if not logged:
-        logger.warning("The %s %s (%s): %s", what, stage, said, path, exc_info=exc,
-                       extra={SAID: True})
-    return BuildRefused(f"The {what} {stage} ({said}). "
-                        f"{system_refusals.next_step(refused)} Nothing was written.",
-                        reason=READ_REFUSED[refused])
+    identity scan's, `resolver._system_refused`), so it is logged once. *Fix round 4
+    (2026-12-21):* `LIST` too ("cannot be listed"), and `where` (`resolver.NAMED`, `BESIDE`,
+    `FOLDER`): a file beside the slot's under a folder searched is named by its file name, "The
+    file hp_2026-09-01.obo, in a folder searched for the HPO ontology, cannot be read (…)", a
+    folder so: "The folder cache, searched for the HPO ontology, cannot be listed (…)"."""
+    words, refused = _refused_said(role, path, exc, verb=verb, logged=logged, where=where)
+    return BuildRefused(f"{words} Nothing was written.", reason=READ_REFUSED[refused])
 
 
 def _read_input[R](role: str, path: Any, read: Callable[[], R]) -> R:
@@ -685,7 +762,7 @@ def _read_input[R](role: str, path: Any, read: Callable[[], R]) -> R:
     error: a ``--source``, path-flag or service build ended with Python's traceback carrying
     the system's text and the stored file's path, its job "An unexpected error … Ref:
     PermissionError". The scan that identifies an ontology first is said the same way
-    (`_selected`; fix round 3, A)."""
+    (`_selected`; fix round 3, A), and every other check on the way (fix round 4)."""
     try:
         return read()
     except OSError as exc:
