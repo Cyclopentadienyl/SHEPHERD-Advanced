@@ -2439,6 +2439,7 @@ def test_a_run_whose_placing_the_system_refuses_is_not_added_by_its_class(
 
     import src.evaluation.package_transfer as pt
     from src.config import system_refusals
+    from src.config.system_refusals import SAID
     from tests.fixtures.refused_reads import CLASSES
 
     _import(pkg("workspace"), b, name="fixture")
@@ -2463,6 +2464,9 @@ def test_a_run_whose_placing_the_system_refuses_is_not_added_by_its_class(
         f"{system_refusals.next_step(refused)}"}, reasons
     logged = [rec for rec in caplog.records if rec.exc_info and marker in str(rec.exc_info[1])]
     assert len(logged) == len(reasons), [rec.getMessage() for rec in caplog.records]
+    # K01 part 2 close-out, ID2-1 (2026-12-21): marked as said, so a job's tail keeps no
+    # "An unexpected error" line beside the run's words.
+    assert all(getattr(rec, SAID, False) for rec in logged), logged
     again = _import(gene, b, name=None, into="fixture",
                     job_id="package_import-20261201-000000-f6f6f6")
     assert {state for _l, _n, state in again.runs} == {"added"}
@@ -2483,6 +2487,7 @@ def test_a_registry_step_the_system_refuses_leaves_the_results_not_added_by_its_
 
     import src.evaluation.package_results as pr
     from src.config import system_refusals
+    from src.config.system_refusals import SAID
     from src.evaluation.package_transfer import REGISTRY_UNUSABLE
     from tests.fixtures.refused_reads import CLASSES
 
@@ -2519,6 +2524,7 @@ def test_a_registry_step_the_system_refuses_leaves_the_results_not_added_by_its_
     logged = [rec for rec in caplog.records if rec.exc_info and marker in str(rec.exc_info[1])]
     assert len(logged) == 1 and str(reg) in logged[0].getMessage(), \
         [rec.getMessage() for rec in caplog.records]
+    assert getattr(logged[0], SAID, False), "marked as said (ID2-1, 2026-12-21)"
     root, _sources = b
     assert (root / "fixture" / "split_manifest.json").is_file()
     shutil.rmtree(root / "fixture")
@@ -2711,3 +2717,41 @@ def test_a_new_workspace_s_staged_read_the_system_refuses_is_said_by_its_class(
     assert len(logged) == 1, [rec.getMessage() for rec in caplog.records]
     _untouched(b)
     assert _import(package, b).created is True
+
+
+def test_a_refusal_the_import_says_by_its_class_gets_no_unexpected_line_in_its_tail(pkg, b,
+                                                                                    tmp_path):
+    """**K01 part 2 close-out, ID2-1** (BACKLOG 123, 2026-12-21; fix round 4's I, the same
+    root): an `OSError` the import's words do not name (the import record's write in the
+    workspace's staging, refused) is said by its class (`package_transfer.unnamed_refusal`,
+    through `refused_by_system`), which logged the exception with its traceback unmarked: the
+    job's output tail (`training_manager.OutputTail`) said "An unexpected error … Ref:
+    PermissionError" beside the class's words, and the log record's own line named the
+    refused file by its server path. It is marked as said now (`system_refusals.SAID`): the
+    tail keeps the import's words alone; the output keeps the record for the service log."""
+    from src.api.services import training_manager as tm
+    from src.utils.logger import SAID_MARK, TRACEBACK_MARK
+
+    package = pkg()
+    request = _request(package, b)
+    marker = "ID2_1_IMPORT"
+    driver = tmp_path / "refusing.py"
+    driver.write_text(RECORD_REFUSED.format(repo=str(REPO), script=str(SCRIPT)))
+    progress = tmp_path / f"{JOB}.progress.json"
+    done = subprocess.run([sys.executable, str(driver), *_argv(request, progress)],
+                          stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+                          timeout=300, env=_env(N3_MARK=marker, N3_ERRNO="EACCES"))
+    tail = tm.OutputTail(request.job_id)
+    kept = [line for printed in done.stdout.splitlines()
+            for line in tail.feed(printed)] + tail.close()
+    assert done.returncode == 1, done.stdout[-3000:]
+    assert kept[-1].startswith("Not imported: a file of this import could not be read or "
+                               "written (permission to read or write it is denied)."), kept[-3:]
+    assert [line for line in kept if tm.is_unexpected_output_line(line)] == [], kept
+    root, _sources = b
+    assert [line for line in kept if "package-import-" in line or marker in line] == [], kept
+    named = [line for line in done.stdout.splitlines()
+             if "package-import-" in line or marker in line]
+    assert named and all(line.startswith(SAID_MARK) for line in named), named
+    assert not any(line.startswith(TRACEBACK_MARK) for line in done.stdout.splitlines())
+    assert os.listdir(root) == [], os.listdir(root)

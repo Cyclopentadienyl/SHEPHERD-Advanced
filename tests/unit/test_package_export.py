@@ -1620,8 +1620,9 @@ def test_the_command_says_a_kept_file_whose_open_the_system_refuses_by_its_class
     no refusal was recorded, and the end card, drawn from them, said the system's text with
     nothing logged. Now the last words are the copy's refusal by its class and the class's
     step, the progress holds it with the class's code, the card says it without the system's
-    text, the output logs the file and the exception once (its traceback, which the job's tail
-    keeps as one line naming its kind), and the same command without the fault exports."""
+    text, the output logs the file and the exception once (marked as said since the K01 part 2
+    close-out, ID2-1, 2026-12-21: the job's tail keeps no line for it; until then one line
+    naming its kind), and the same command without the fault exports."""
     from src.api.services import training_manager as tm
     from src.config import system_refusals
     from src.kg.source_store import READ_REFUSED
@@ -1860,3 +1861,46 @@ def test_the_command_says_a_workspace_read_its_check_meets_refused_by_its_class(
     again = subprocess.run([sys.executable, str(SCRIPT), *_argv(request, progress)],
                            capture_output=True, text=True, timeout=300, env=_env())
     assert again.returncode == 0, again.stderr[-2000:]
+
+
+@pytest.mark.parametrize("refused", ["copy", "manifest", "record"])
+def test_a_refusal_the_export_says_by_its_class_gets_no_unexpected_line_in_its_tail(
+        mine, tmp_path, refused):
+    """**K01 part 2 close-out, ID2-1** (BACKLOG 123, 2026-12-21; fix round 4's I, the same
+    root): a step of the export the system refused is said by its class
+    (`package_transfer.refused_by_system`: the kept file's copy, the check's read of
+    split_manifest.json; `artifacts.verify_dataset_record`: the dataset record's), and its
+    exception was logged with its traceback unmarked, so the job's output tail
+    (`training_manager.OutputTail`, which every reader of the job takes: its record, status
+    and card) said "An unexpected error … Ref: PermissionError" beside the class's words, and
+    the log record's own line named the refused file by its server path. Both are marked as
+    said now (`system_refusals.SAID`): the tail keeps the export's words alone; the output
+    keeps the record and its traceback after `SAID_MARK` for the service log."""
+    from src.api.services import training_manager as tm
+    from src.utils.logger import SAID_MARK, TRACEBACK_MARK
+
+    world, drive = mine
+    request = export_request(world, drive)
+    marker = f"ID2_1_{refused}"
+    if refused == "copy":
+        served, _member = _served(world, "source")
+        source, env = REFUSING_DRIVER, {"N3_SERVED": str(served)}
+    else:
+        served = _check_target(world, refused)
+        source, env = CHECK_REFUSING_DRIVER, {"N3_TARGET": str(served)}
+    driver = tmp_path / "refusing.py"
+    driver.write_text(source.format(repo=str(REPO), script=str(SCRIPT)))
+    progress = tmp_path / f"{request.job_id}.progress.json"
+    done = subprocess.run([sys.executable, str(driver), *_argv(request, progress)],
+                          stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=300,
+                          env=_env(N3_ERRNO="EACCES", N3_MARK=marker, **env))
+    tail = tm.OutputTail(request.job_id)
+    kept = [line for printed in done.stdout.splitlines()
+            for line in tail.feed(printed)] + tail.close()
+    assert done.returncode == 1, done.stdout[-3000:]
+    assert kept[-1].startswith("Not exported: ") and "permission to read it is denied" in kept[-1]
+    assert [line for line in kept if tm.is_unexpected_output_line(line)] == [], kept
+    assert [line for line in kept if str(served) in line or marker in line] == [], kept
+    named = [line for line in done.stdout.splitlines() if str(served) in line or marker in line]
+    assert named and all(line.startswith(SAID_MARK) for line in named), named
+    assert not any(line.startswith(TRACEBACK_MARK) for line in done.stdout.splitlines())

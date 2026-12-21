@@ -381,11 +381,15 @@ def refused_by_system(exc: OSError, subject: str, verb: str, stage: str, place: 
     (`source_store.READ_REFUSED`), so a page says the class's next step for the
     administrator by that code (`source_store.way_forward`) and the scripts' last words say
     it after the words (`refusal_words`). `place` (the file or folder) and the exception are
-    written to the log here, once, where it was caught."""
+    written to the log here, once, where it was caught, **marked as said**
+    (`system_refusals.SAID`; K01 part 2 close-out, ID2-1, BACKLOG 123, 2026-12-21: as fix round
+    4's I marked the build child's), so a job's output tail keeps the record for the service
+    log and never says "An unexpected error … Ref: PermissionError" beside these words, nor
+    the record's line naming `place` by its server path."""
     refused = system_refusals.cause_class(exc)
     said = system_refusals.words(refused, verb)
     logger.warning("%s: %s (%s).", place, subject, said,
-                   exc_info=(type(exc), exc, exc.__traceback__))
+                   exc_info=(type(exc), exc, exc.__traceback__), extra={system_refusals.SAID: True})
     return TransferRefused(f"{subject} ({said}).", reason=source_store.READ_REFUSED[refused],
                            stage=stage)
 
@@ -411,8 +415,9 @@ def _registry_why(exc: Exception, verb: str, what: str, registry: Any) -> str:
     if not isinstance(exc, OSError):
         return f"{REGISTRY_UNUSABLE} ({_said(exc)})"
     said, step = system_refusals.refused_words(exc, verb)
+    # Said by its class in the import's item: marked as said (ID2-1, 2026-12-21).
     logger.warning("%s: %s (%s).", registry, what, said,
-                   exc_info=(type(exc), exc, exc.__traceback__))
+                   exc_info=(type(exc), exc, exc.__traceback__), extra={system_refusals.SAID: True})
     return f"{REGISTRY_UNUSABLE}: {what} ({said}); {step}"
 
 
@@ -2436,10 +2441,12 @@ def _publish_run(workspace: Path, staged: Path, run: RunEntry,
         return "not_added", "another run of this name appeared meanwhile"
     except OSError as exc:
         # By its class and its step, never its text (N3 fix round 5; the cross-layer step's
-        # F2), the exception logged here once.
+        # F2), the exception logged here once, marked as said (K01 part 2 close-out, ID2-1,
+        # 2026-12-21: the run's item says it by its class).
         said, step = system_refusals.refused_words(exc, "place")
         logger.warning("The run %s could not be placed at %s (%s).", run.name, target, said,
-                       exc_info=(type(exc), exc, exc.__traceback__))
+                       exc_info=(type(exc), exc, exc.__traceback__),
+                       extra={system_refusals.SAID: True})
         return "not_added", f"it could not be placed ({said}); {step}"
     return "added", None
 

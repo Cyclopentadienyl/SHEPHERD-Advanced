@@ -595,9 +595,12 @@ def verify_dataset_record(manifest: ManifestRead, kg_digest: str) -> DatasetReco
     except OSError as exc:
         # A read the system refused (N3 fix round 3, R2, 2026-12-20): by its class with
         # the next step, never its text, which reached the workspace list and the Test
-        # and evaluation paths' refusals; the exception logged here, once.
+        # and evaluation paths' refusals; the exception logged here, once, marked as said (K01
+        # part 2 close-out, ID2-1, 2026-12-21: a package job says it by its class,
+        # `package_transfer._checks_refused`, so its tail keeps no "An unexpected error" line).
         said, step = system_refusals.refused_words(exc, system_refusals.READ)
-        logger.warning("The dataset record %s could not be read (%s).", path, said, exc_info=exc)
+        logger.warning("The dataset record %s could not be read (%s).", path, said, exc_info=exc,
+                       extra={system_refusals.SAID: True})
         raise DatasetRecordRefused(
             f"{path} could not be read ({said}), so whether it is the record {manifest_path} "
             f"binds cannot be established (unverifiable). {step}",
