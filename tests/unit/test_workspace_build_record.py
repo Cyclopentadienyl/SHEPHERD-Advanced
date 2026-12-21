@@ -340,6 +340,16 @@ class TestTheSourcesSection:
          "its roles.hpo.receipts[0].product is not readable here"),
         (lambda s: _receipt(s).update(_FACTS, release_rule="release-of/9"),
          "its roles.hpo.receipts[0].release_rule is not release-of/1: written by another version, not read"),
+        # K01 fix round 2 (K01-P2-1, 2026-12-20): a release whose rule is not text, or that has none, is not
+        # release-of/1 either, as the trio's (trio-no-rule); at d5651067 the null and absent rules were read.
+        (lambda s: _receipt(s).update(_FACTS, release_rule=2),
+         "its roles.hpo.receipts[0].release_rule is not release-of/1: written by another version, not read"),
+        (lambda s: _receipt(s).update(_FACTS, release_rule=None),
+         "its roles.hpo.receipts[0].release_rule is not release-of/1: written by another version, not read"),
+        (lambda s: _receipt(s).update({k: v for k, v in _FACTS.items() if k != "release_rule"}),
+         "its roles.hpo.receipts[0].release_rule is not release-of/1: written by another version, not read"),
+        (lambda s: _receipt(s).update(_FACTS, release_basis="read_now"),
+         "its roles.hpo.receipts[0].release_basis is not readable here"),
         (lambda s: _receipt(s).update(_FACTS, unreadable=["locator"]),
          "its roles.hpo.receipts[0].unreadable is not a list of the release facts it does not hold"),
         (lambda s: _receipt(s).update(_FACTS, unreadable=["release"]),
@@ -354,7 +364,8 @@ class TestTheSourcesSection:
             "receipt-without-name", "not-text", "trio-verdict", "trio-null", "trio-another-rule",
             "trio-no-rule", "trio-latest", "trio-basis", "trio-basis-without-its-release",
             "trio-verdict-not-its-releases", "fact-latest", "fact-basis", "fact-request-latest",
-            "fact-not-text", "fact-another-rule", "fact-unreadable-not-a-fact",
+            "fact-not-text", "fact-another-rule", "fact-rule-a-number", "fact-rule-null", "fact-no-rule",
+            "fact-basis-read-now", "fact-unreadable-not-a-fact",
             "fact-unreadable-but-held", "receipt-method", "receipt-acquired-at",
             "receipt-declared-version", "receipt-name-a-path"])
     def test_a_section_this_version_cannot_read_is_said_and_the_record_stays_recorded(
@@ -410,6 +421,41 @@ class TestTheSourcesSection:
         assert {key: _receipt(section).get(key) for key in (*_FACTS, "unreadable")} == {
             "release": None, "release_basis": None, "release_request": None, "product": "hp.obo",
             "release_rule": "release-of/9", "unreadable": ["release", "release_basis", "release_request"]}
+        (tmp_path / WORKSPACE_BUILD_FILENAME).write_bytes(encode_workspace_build(
+            built_at="2026-10-20T00:00:00Z", code_revision=_REVISION, split_manifest_sha256="c" * 64,
+            sources=section))
+        read = read_workspace_build(tmp_path, "c" * 64)
+        assert (read.state, read.sources, read.sources_problem) == ("recorded", section, None)
+
+    @pytest.mark.parametrize("held", [
+        {"release_rule": 2}, {"release_rule": {"name": "release-of", "version": 2}}, {"release_rule": ""},
+        {"release_rule": None}, {}, {"release_rule": "release-of/1", "release_basis": "read_now"},
+    ], ids=["rule-a-number", "rule-an-object", "rule-empty", "rule-null", "no-rule", "basis-read-now"])
+    def test_a_receipts_release_of_no_rule_it_knows_is_recorded_as_no_release(self, tmp_path, held):
+        """K01 fix round 2 (K01-P2-1, 2026-12-20; I2, §2.2): a receipt's release is read only under the rule
+        this version knows and with a basis it reads. A rule it cannot read, or none, or a basis it cannot read
+        (``read_now`` is never written, D1.12) leaves the receipt with no release, and the section a build
+        writes from it records none, as the trio's reader would. At d5651067 `read_receipt` read each as
+        release 2026-07-07, and a ``--source`` build recorded it so, read back ``recorded``."""
+        from src.kg import source_store
+        from src.kg.workspace_build import SourceInput, WorkspaceBuildRequest, sources_section
+
+        facts = {"release": "2026-07-07", "release_basis": "declared", "release_request": None,
+                 "product": "hp.obo", **held}
+        path = tmp_path / "receipt-20261221T090000Z-sources-1.json"
+        path.write_text(json.dumps({
+            "format": "shepherd-source-receipt/1", "role": "hpo", "sha256": "6" * 64, "size_bytes": 1,
+            "filename": "hp.obo", "declared_version": "hp/releases/2026-09-01", "verification": "buildable",
+            "method": "server_file", "locator": "hp.obo", "resolved": [], "counts": {"terms": 1},
+            "acquired_at": "2026-12-21T09:00:00Z", "job_id": "sources-1", **facts}), encoding="utf-8")
+        receipt = source_store.read_receipt(path)
+        assert (receipt.release, receipt.release_basis) == (None, None)
+        assert {"release", "release_basis"} <= set(receipt.unreadable)
+        request = WorkspaceBuildRequest(target=tmp_path / "ws", sources={"hpo": SourceInput(
+            path=tmp_path / "hp.obo", expect_sha256="6" * 64, named_by="store",
+            receipts=({**receipt.as_json(), "name": path.name},))})
+        section = sources_section(request, {"hpo": ("6" * 64, "hp.obo")})
+        assert (_receipt(section)["release"], _receipt(section)["release_basis"]) == (None, None)
         (tmp_path / WORKSPACE_BUILD_FILENAME).write_bytes(encode_workspace_build(
             built_at="2026-10-20T00:00:00Z", code_revision=_REVISION, split_manifest_sha256="c" * 64,
             sources=section))

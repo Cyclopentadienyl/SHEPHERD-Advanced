@@ -747,11 +747,14 @@ def _receipt_facts_problem(where: str, receipt: dict[str, Any]) -> str | None:
     name, its method one of the receipt methods, when it was got as text and what it
     declares as text or null, as `source_store.read_receipt` reads them; its release
     facts as `source_store.read_release_facts` reads a receipt's, so a fact a receipt
-    would read as not readable, or a release of another release rule, is never read
-    from a section either; and ``unreadable``, when held, naming only release facts it
-    does not hold. *K01 fix round 1 (K01-P1-1, 2026-12-20): only the name was read, so
-    a section carried a release "latest" and another rule's release as recorded.*"""
-    from src.config.kg_sources import RELEASE_RULE
+    would read as not readable, or a release whose rule is not ``release-of/1`` (another,
+    one it cannot read, or none: the trio's reading), is never read from a section
+    either; and ``unreadable``, when held, naming only release facts it does not hold.
+    *K01 fix round 1 (K01-P1-1, 2026-12-20): only the name was read, so a section
+    carried a release "latest" and another rule's release as recorded. K01 fix round 2
+    (K01-P2-1, 2026-12-20): a release with no rule, or a rule that is not text, was
+    read, here and in a receipt, as a release-of/1 release.*"""
+    from src.config.kg_sources import RELEASE_BASES, RELEASE_RULE
     from src.kg.source_store import METHODS, read_release_facts
 
     if not _is_file_name(receipt.get("name")):
@@ -763,10 +766,12 @@ def _receipt_facts_problem(where: str, receipt: dict[str, Any]) -> str | None:
         if not ((value is None and optional)
                 or (isinstance(value, str) and value and len(value) <= 4096)):
             return f"its {where}.{key} is not text{' or null' if optional else ''}"
-    rule = receipt.get("release_rule")
-    if (isinstance(rule, str) and rule != RELEASE_RULE
+    if (receipt.get("release_rule") != RELEASE_RULE
             and (receipt.get("release") is not None or receipt.get("release_basis") is not None)):
         return f"its {where}.release_rule is not {RELEASE_RULE}: written by another version, not read"
+    if receipt.get("release_basis") not in (None, *RELEASE_BASES):
+        # Named before its release, which a basis it cannot read leaves unread too.
+        return f"its {where}.release_basis is not readable here"
     facts = read_release_facts(receipt)
     del facts["unreadable"]
     for key, value in facts.items():

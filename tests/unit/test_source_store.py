@@ -454,6 +454,8 @@ HISTORY_4F634D2_DOWNLOAD = HISTORY_4F634D2.parent / "4f634d2-download"
 K01_RECEIPT_FIELDS = {"release": "2026-09-01", "release_basis": "declared",
                       "release_request": None, "product": "phenotype.hpoa",
                       "release_rule": "release-of/1"}
+#: A fact the receipt file does not hold at all (K01 fix round 2, 2026-12-20).
+_ABSENT = object()
 
 
 class TestOlderSlotsStillRead:
@@ -564,15 +566,30 @@ class TestOlderSlotsStillRead:
         # A release it cannot read leaves its basis ("declared") with no release: neither is read.
         ({"release": 20260901}, ("release", "release_basis")),
         ({"release": "v2026-09-01"}, ("release", "release_basis")),
-        ({"release_basis": "guessed"}, ("release_basis",)),
+        # A basis it cannot read leaves its release with no basis: neither is read (K01 fix round 2,
+        # K01-P2-1, 2026-12-20: at d5651067 the release was kept, its basis None).
+        ({"release_basis": "guessed"}, ("release", "release_basis")),
         ({"release_request": "../x"}, ("release_request",)),
         ({"product": ""}, ("product",)),
         ({"product": ["hp.obo"]}, ("product",)),
         ({"release_rule": "release-of/2"}, ("release", "release_basis")),
         ({"release": None, "release_basis": "declared"}, ("release", "release_basis")),
         ({"release_basis": "none"}, ("release", "release_basis")),
+        # K01 fix round 2 (K01-P2-1, 2026-12-20): a release and its basis are read only under the rule this
+        # version knows (I2). A rule it cannot read, or none, is not release-of/1, as the trio's reader
+        # already held; at d5651067 each of these was read as a declared release-of/1 release.
+        ({"release_rule": 2}, ("release", "release_basis", "release_rule")),
+        ({"release_rule": {"name": "release-of", "version": 2}}, ("release", "release_basis", "release_rule")),
+        ({"release_rule": ""}, ("release", "release_basis", "release_rule")),
+        ({"release_rule": None}, ("release", "release_basis")),
+        ({"release_rule": _ABSENT}, ("release", "release_basis")),
+        ({"release_basis": "read_now"}, ("release", "release_basis")),
+        ({"release_basis": 3}, ("release", "release_basis")),
+        ({"release_basis": None}, ("release", "release_basis")),
     ], ids=["number", "not-a-date", "unknown-basis", "request-not-a-date", "empty-product", "list-product",
-            "another-rule", "declared-without-release", "none-with-release"])
+            "another-rule", "declared-without-release", "none-with-release", "rule-a-number",
+            "rule-an-object", "rule-empty", "rule-null", "no-rule", "basis-read-now", "basis-a-number",
+            "release-without-basis"])
     def test_a_release_fact_it_cannot_read_is_not_readable_and_the_file_stays_buildable(
             self, root, facts, unreadable):
         """D1.5 and R6: a malformed optional fact, or the release of a rule this version does not know
@@ -581,7 +598,8 @@ class TestOlderSlotsStillRead:
         kept = self._kept(root)
         [path] = kept.path.parent.glob("receipt-*.json")
         document = json.loads(path.read_text(encoding="utf-8"))
-        path.write_text(json.dumps({**document, **K01_RECEIPT_FIELDS, **facts}), encoding="utf-8")
+        held = {**document, **K01_RECEIPT_FIELDS, **facts}
+        path.write_text(json.dumps({k: v for k, v in held.items() if v is not _ABSENT}), encoding="utf-8")
 
         [entry] = source_store.list_store(root)
         assert entry.problem is None and entry.buildable

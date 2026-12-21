@@ -349,10 +349,12 @@ def read_release_facts(data: Mapping[str, Any]) -> dict[str, Any]:
     round 1, K01-P1-1, 2026-12-20): each read only
     when present, a JSON string or null. One that is not (another type, empty text,
     a release or request that is not ``YYYY-MM-DD``, a basis that is not one of
-    `kg_sources.RELEASE_BASES`, a basis that disagrees with its release), and the
-    release and its basis of another `release_rule` ("written by another version:
-    not read"), read None and are named in ``unreadable``. **Never a reason the
-    receipt is not read**: the file stays usable as before."""
+    `kg_sources.RELEASE_BASES`, a basis that disagrees with its release, a release
+    with no basis it reads), and the release and its basis of a `release_rule` that
+    is not ``release-of/1``, one it cannot read or none ("written by another version:
+    not read"; K01 fix round 2, K01-P2-1, 2026-12-20), read None and are named in
+    ``unreadable``. **Never a reason the receipt is not read**: the file stays usable
+    as before."""
     from src.config.kg_sources import RELEASE_BASES, RELEASE_RULE, RELEASE_TEXT
 
     facts: dict[str, Any] = {}
@@ -375,10 +377,15 @@ def read_release_facts(data: Mapping[str, Any]) -> dict[str, Any]:
             refuse(name)
     if facts["release_basis"] is not None and facts["release_basis"] not in RELEASE_BASES:
         refuse("release_basis")
-    if facts["release_rule"] is not None and facts["release_rule"] != RELEASE_RULE:
+    # A release and its basis are read only under the rule this version knows, and only together
+    # (K01 fix round 2, K01-P2-1, 2026-12-20): a rule it cannot read, or none beside a release or a
+    # basis, is not RELEASE_RULE, as the trio's reader holds; a release whose basis it cannot read, or
+    # that has none, is not read either.
+    if facts["release_rule"] != RELEASE_RULE and any(
+            data.get(name) is not None for name in ("release_rule", "release", "release_basis")):
         refuse("release", "release_basis")
     basis, release = facts["release_basis"], facts["release"]
-    if basis is not None and (release is not None) != (basis in ("declared", "requested")):
+    if (release is not None) != (basis in ("declared", "requested")):
         refuse("release", "release_basis")
     facts["unreadable"] = tuple(name for name in _RELEASE_FIELDS if name in unreadable)
     return facts
