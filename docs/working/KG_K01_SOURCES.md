@@ -768,3 +768,75 @@ action names it, as before). lint-imports 5 kept; ruff 0 new per file and rule a
 built" is unit-tested); the ORC again (this round adds no file format: `hpo_trio`'s `requested` is in the section
 older versions ignore, and `steps` is a key of a job's progress item older pages ignore); a real permission refusal
 (root ignores modes: a patched open); real releases; the GB10; the whole suite.
+
+### Fix round 2 of part 2 (2026-12-21)
+
+**2026-12-21. BACKLOG 123, part 2, fix round 2: the second probe of `ba21901c` (P1-1, P2-1, P3-2–P3-4), the UI
+probe's remaining P3s (F5–F9) and the cross-layer step's XL-4 and XL-7**, fixed in eight commits (code and tests),
+each at its shared root, with a regression test that fails at `ba21901c` and passes at its commit. On `wt/k`, not
+merged into `main`, not reviewed externally, not accepted on the GB10, not deployed; synthetic data only, every
+test, build and served page with only loopback up. The sections above stay as written; where this round changes
+what they say, it is said here.
+
+| Finding | Root | Fix | Commit |
+|---|---|---|---|
+| P1-1 (P1) with XL-4: a `--source`, path-flag or service build whose stored `hp.obo` or `mondo.obo` read the system refused where the loader opens it (`open`, and `os.dup`, which the open-file limit refuses), after the identity scan read it, or whose `phenotype.hpoa` (or gene file) read was refused at its parse, ended with Python's traceback carrying the system's text and the path; the job record and the build form said "An unexpected error … Ref: PermissionError" | The build's one place where it reads its inputs did not classify a read the system refused: `scripts/build_knowledge_graph.py` catches the ontology errors only, `_parse_annotations` the format error only; and a refusal logged with its traceback became the runner's "An unexpected error" line in the job's tail | `workspace_build._read_input` (an ontology's load in `select_and_load` for a file named or found; an annotation file's parse): an `OSError` with an errno is `_read_refused`'s `BuildRefused`, "The HPO ontology (hp.obo) cannot be read (permission to read it is denied). Ask the administrator to check the file's permissions, then try again. Nothing was written.", the file named by its role, N3's class and step, its reason the read's class (`source_store.READ_REFUSED`), exit 1. The exception is logged once, marked as said (`logger.SAID`): its traceback is drawn after `SAID_MARK`, which `OutputTail` keeps out of the tail with no line of its own, so the record, status and "Not built" line read the class words; the resolver's scan refusal (fix round 1) is marked the same way. The download's own reads and writes stay the download's | `0fde8a44` |
+| P2-1: Workspaces details' Version read the declared version for a K01-built workspace whose files were named by path (kept here: "Disease annotations 2026-09-02" beside a record trio of 2026-09-01) and for one built from receipts written before K01 (2026-09-02 for annotations made with HPO 2026-08-01) | `recorded_version_html` read the receipts' facts only, and nothing for a file not named by the store | `_recorded_release`: the record's HPO trio for HPO and the two annotation files (the release the build parsed, or the one asked), whatever named the file and whatever its receipts hold, else the receipts', in Sources' basis words; a disagreement stays the warning; a file named by path and not kept reads its release, then P3-7's "Built from files named by path: no receipt"; MONDO named by path or found (its record holds its declared version only) and a workspace built before K01 keep today's words | `db620b58` |
+| F5: the trio said "○ Gene annotations: release not known" for a part whose receipts disagree, under a select that said "▲ Receipts disagree: …" | `trio_html` took basis `disagree` as not known | A warning: "▲ Gene annotations: receipts disagree, release 2026-06-01 and release 2026-08-01" (and "▲ HPO: …", Match dimmed and tied to it) | `e5c43aea` |
+| F6: "+N more" left out a ready file whose receipts disagree | `version_cell` counted known releases only | Such a file counts as one more (`_release_of`) | `d64d0ca0` |
+| F9 and P3-3: Retry never said it fetches a release item from its recorded address; a failed release item's generic ways forward said "change the source", which its Retry ignores | The page's words for a release item's Retry did not follow D1.6 (retried from the recorded address, never the source in effect) | After Retry: "MONDO is fetched again from the address its Get recorded, on mirror.example, whatever its source is now." (the answer's `release_addresses`, by host); the ways forward: "Retry asks the same address again. Get a release… with another address, or add the file from the import folder." | `e623d438` |
+| P3-2: while the deployment configuration cannot be read, a release item with its own address was dimmed with "Change the source of MONDO first." | `plan` said every refused role as a source to change | "The deployment configuration cannot be read, and a Get reads it first." and that read's step for the administrator (`system_refusals.NEXT_STEP`, which the settings' problem ends with), else "Selected source says why."; for any item | `e4011757` |
+| P3-4: a refused release address with a 1,500-character unbroken path scrolled the Selected source body sideways by 10,724 px; Change source…'s line refusals the same | The refusal's words, the address included, were plain text | `refused_address_html`: the address as the refusal names it is one identifier unit (`renderers.ident_html`), which wraps at its separators and, as the last resort, inside its box; both drawings use it | `7d9e99d9` |
+| XL-7: `run_case.py read` let a reader's refusal escape as a traceback | No reader's refusal was caught | Each read that refuses is one of its problems in one line (the read, the refusal's type and first line; a system refusal by type alone); the JSON is printed; exit 1 | `acb4c143` |
+
+**F7, a correction of "so a store with no release facts reads exactly as it did (a test pins it)" (the as-built
+section above, the Version cell):** that holds for declarations the release rule does not read (the pinning test's
+bare dates), phenotype.hpoa and the gene file. HPO and MONDO kept before K01 whose receipts declare
+`releases/YYYY-MM-DD` (every real store's, the GB10's among them) now read the release with "(read now)" after it
+("2026-11-03 (read now)", where `0dee47b4` read "2026-11-03"), as the bullet before it says of a release read now.
+
+**F8, the two repeated 12-hex facts at action lines, delivered with their reason (no code change).** Build from these
+sources…'s line names each file it lacks by role and 12-hex ("Not kept here: Disease annotations 7574949228b2.")
+beside the table row that says "○ Not kept here" with that digest, and Get a release…'s line ends "kept already as
+620f4c4f08ec." under a files table that shows that digest. The skill's §1.2: where a fact changes what an action
+will do, a short line in that action's own terms may stand at the action and point to the full statement. Each
+line says what its action will do or lacks (Build from would build exactly these digests and cannot without this
+one; a Get of this release would keep bytes already kept as this file), at the control the reader acts on, and the
+12-hex is the short reference to the row whose full, copyable digest is the statement: a role may hold several
+files, so its name alone does not say which. Neither line repeats a whole statement.
+
+**Where the words changed on the pages and in the commands** (both guides have a dated line): the build's last
+words, its job and the build form's "Not built" line for a refused read of an input (§4.5); a failed release item's
+ways forward, the line after Retry, Get's line while the deployment configuration cannot be read (§4.14); the trio
+for a part whose receipts disagree (§4.14); Workspaces details' Version for a path-built workspace and one built
+from receipts written before K01 (§4.14).
+
+**Older tests moved on purpose** (each with a dated line or comment): the cross-layer case's two pins of the build
+with its phenotype.hpoa read refused once (the traceback by hand, the runner's line in the job; the test of the job
+keeps its name); the path-built fixture's Sources (4) (P2-1's own symptom, 2026-09-02 → 2026-09-01, and the
+not-kept cell's release before the path label); N3's two refused-read tests, whose row is a package's workspace (its
+HPO cell now ", recorded where it was built"); the failed release item's ways forward (P3-3); the unreadable-settings
+cell of the refused configured source test (P3-2); the save rule's test reads its words as drawn (P3-4).
+
+**Checks.** The 17 new or moved tests at `ba21901c` (an archive with this round's test files): 17 failed, each at
+its finding's point; at the head all pass. The related files once, in the foreground, one process at a time:
+test_webui_sources 97 (96 passed, the save rule's older test then read as words, 1 passed), test_webui_datasets 131
+passed (after the three older pins above), test_workspace_build_job 36, test_cross_layer_case with test_job_slots,
+test_job_start_one_reading, test_ontology_resolver, test_ontology, test_ontology_imports_and_role,
+test_ontology_selection_cli, test_build_provenance and test_workspace_build_record 367, test_package_export (the
+tail's other reader) 117: 748 passed. The skill's §12 for P3-4 in Chromium at 1850 × 960, 1280 × 720 and the floor
+back to the owner's window, operator and read-only, before and after: before, the side body and Change source…'s
+fields scrolled sideways (+10,724 / +10,914 px); after, page and regions sideways 0, the address inside its line
+box, frame scroll 0, nothing sticky over a control or the focus, smallest text 14 px. lint-imports 5 kept; ruff 0 new
+per file and rule against `0dee47b4` (9069 → 9067).
+
+**Not checked:** Firefox and the standard conditions; screenshots of the other changed words (F5, F6, F9, P3-2,
+P3-3, P2-1; their words are unit-pinned); a real permission refusal (root ignores modes: patched opens and
+`os.dup`); real releases; the GB10; the whole suite; an external review.
+
+**Not this round, recorded:** P3-1 (loopback names and inet_aton spellings pass the shared no-lookup judge, BACKLOG
+83's rule shared with Change source…); XL-1 (`expected.json`'s E7a cell assumes a line without BACKLOG 118);
+PI-4 / P2-2 (an older checkout's Retry of a release item; the owner's decision, the job record's shape unchanged).
+N3's other refusals said by class in a job's child (`source_store._refused`) still log their traceback with the
+ordinary mark, so their job's tail keeps "An unexpected error … Ref: …" before their words; `logger.SAID` is there
+for them (for N3's owner).

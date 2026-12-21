@@ -1053,6 +1053,17 @@ by its folder, as before). It had
 said the system's text ("could not be read (PermissionError: [Errno 13] …: '<path>')"). The service log has the
 file and the exception.
 
+*2026-12-21 (KG K01 part 2, fix round 2, BACKLOG 123; as above):* so does a build whose read of any of its four input
+files the system refuses where the build itself reads it (an ontology where it is loaded, after the check that
+identifies it, the open-file limit included; an annotation file where it is parsed), whether its files are named by
+`--source` or by path flags or it runs as Datasets' build: "The HPO ontology (hp.obo) cannot be read (permission to
+read it is denied). Ask the administrator to check the file's permissions, then try again. Nothing was written."
+(exit 1; "The disease annotation file (phenotype.hpoa) cannot be read (…)" for an annotation file). It had ended
+with Python's traceback, which carried the system's text and the file's path, and the job and the build form had
+said "An unexpected error, written to the service log with this job's whole output (job …)" with "Ref:
+PermissionError". A job's output no longer holds that line for a refusal the build says by its class; the service
+log keeps the whole output, the exception once.
+
 **`scripts/setup_demo.py`** publishes the demo the same way and **refuses an
 existing demo** (exit 1, nothing written: "setup_demo: refused: … is already
 there, …"): move it away, or name another folder with `--output-dir`. It used to
@@ -4290,6 +4301,16 @@ with no receipt); **Version**, what the newest ready file declares, or "Not decl
   held: a configured address that is refused (one with a user name and a password) names no release address, so
   the address field is drawn and Get waits for an address, as the service does (the line had previewed a fetch
   the service then refused). Get is dimmed for a release while the source settings cannot be read.
+- *2026-12-21 (KG K01 part 2, fix round 2; as above), correcting the words quoted above for a release item:* a
+  release item not kept for such a cause says "Retry asks the same address again. Get a release… with another
+  address, or add the file from the import folder.": its Retry fetches the address its Get recorded, never the
+  source in effect, so changing the source does not move it. After **Retry**, the line beside Get says so: "MONDO
+  is fetched again from the address its Get recorded, on mirror.example, whatever its source is now." While the
+  deployment configuration cannot be read, Get is dimmed beside "○ The deployment configuration cannot be read, and
+  a Get reads it first." and the administrator's step for that read ("Ask the administrator to check the file's
+  permissions, then try again."), where it said "○ Change the source of MONDO first.", which cannot make the file
+  readable. A refused address in Get a release… or Change source… is drawn as one unit that wraps inside the panel
+  (a long one ran past it). A role's "+1 more" counts a ready file whose receipts disagree too.
 - **Add a file**: the title over a pick among the import folder's files of that role (`.obo` or
   `.owl` for an ontology, `.hpoa`, `.txt` or `.tsv` for the annotations; the pick draws no label
   of its own, and a screen reader names it "File in the import folder"), then **Add**; "The
@@ -4368,6 +4389,10 @@ folder does not keep; a synthetic build has none).
   release** picks no file of that role, since that file may be of the release, and says why: "○ No Disease
   annotations file is picked: the release of f2bf58b7d587 is not known (permission to read it is denied). Ask the
   administrator to check the file's permissions, then try again." (it had picked the other file without a word).
+- *2026-12-21 (KG K01 part 2, fix round 2; as above):* a chosen file whose receipts disagree is a warning in the
+  trio too, as under its select: "▲ Gene annotations: receipts disagree, release 2026-06-01 and release
+  2026-08-01" (it read "○ Gene annotations: release not known"); "▲ HPO: receipts disagree, …" for the HPO file,
+  beside which Match the HPO release is dimmed.
 - **Build workspace** starts the runner's build data job with exactly the files chosen, by their
   digests (§4.5: checked again, staged, checked whole, published under a name nothing holds). The
   details' place then shows its stages (Check the form, Load MONDO, Load HPO, Read the
@@ -4413,6 +4438,14 @@ folder does not keep; a synthetic build has none).
   declares, "○ Unknown" for an annotation file not kept). The
   column's ⓘ is its own: "The release each file had at build, else the version it declares." (it had Sources'
   text).
+- *2026-12-21 (KG K01 part 2, fix round 2, BACKLOG 123; as above), correcting the sentence before:* that reading
+  is every workspace built at K01, whatever named its files and whatever their receipts hold: HPO and the two
+  annotation files read the HPO trio the build recorded (§4.12: the release it parsed, or the one asked), so a
+  workspace built by path flags reads "2026-09-01" for its disease annotations, kept here or not, and one built from
+  receipts written before K01 reads the release the build parsed ("2026-08-01" for annotations made with HPO
+  2026-08-01), where both read the version the file declares ("2026-09-02"). A file named by path and not kept here
+  reads its release, then "○ Built from files named by path: no receipt"; MONDO named by path reads the version it
+  declares, as before.
 
 **Evaluation data.** "Data versions (N) · in the results registry": the **Workspace** select (the
 page's workspace) with its dataset fingerprint, "The versions mapped against its graph: Test

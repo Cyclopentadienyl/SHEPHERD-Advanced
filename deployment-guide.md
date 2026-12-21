@@ -1432,6 +1432,15 @@ Workspaces、Sources 與 Evaluation data」。
 permissions, then try again.」（頁面照舊以資料夾名稱稱呼伺服器路徑）。原本顯示系統的文字（「could not be read
 (PermissionError: [Errno 13] …: '<路徑>')」）。服務日誌中有該檔案與例外。
 
+*2026-12-21（KG K01 第二部分修正第 2 輪，BACKLOG 123；同上）：* 建置在它自己讀取四個輸入檔之處（本體在載入時，即
+辨識它的檢查之後，含開啟檔案數上限；註解檔在解析時）被系統拒絕讀取時亦同，不論檔案是以 `--source` 或路徑旗標指名，
+或是 Datasets 的建置：「The HPO ontology (hp.obo) cannot be read (permission to read it is denied). Ask the
+administrator to check the file's permissions, then try again. Nothing was written.」（結束碼 1；註解檔為「The
+disease annotation file (phenotype.hpoa) cannot be read (…)」）。原本以 Python 的 traceback 結束，其中帶有系統的
+文字與檔案路徑，工作與建置表單則顯示「An unexpected error, written to the service log with this job's whole output
+(job …)」與「Ref: PermissionError」。對建置以類別說明的拒絕，工作的輸出不再有那一行；服務日誌保有完整輸出，例外
+記錄一次。
+
 **`scripts/setup_demo.py`** 以同樣方式發布示範資料，並**拒絕已存在的示範資料**（結束碼 1，什麼都不寫出：
 「setup_demo: refused: … is already there, …」）：把它移走，或用 `--output-dir` 指名另一個資料夾。以前它會
 就地改寫沒有訓練紀錄的示範資料。
@@ -4074,6 +4083,15 @@ is running.」）。頁面在每次打開、切換檢視以及 shell 快速計�
   設定之來源取用的版本位址，與服務取用的相同，來自設定實際保存的內容：被拒絕的設定位址（含使用者名稱與密碼）沒有
   版本位址，因此會畫出位址欄位，Get 等待位址，與服務相同（原本預覽了服務隨後拒絕的擷取）。來源設定無法讀取時，
   版本的 Get 也變暗。
+- *2026-12-21（KG K01 第二部分修正第 2 輪；同上），更正上面為版本項目所引的文字：* 因這類原因未保存的版本項目會說
+  「Retry asks the same address again. Get a release… with another address, or add the file from the import
+  folder.」：它的 Retry 擷取它的 Get 所記錄的位址，絕不經由目前的來源，所以變更來源不會改變它。按下 **Retry** 之後，
+  Get 旁的那一行會這麼說：「MONDO is fetched again from the address its Get recorded, on mirror.example, whatever
+  its source is now.」。部署設定無法讀取時，Get 變暗，旁邊是「○ The deployment configuration cannot be read, and a
+  Get reads it first.」與那次讀取給管理員的步驟（「Ask the administrator to check the file's permissions, then try
+  again.」），原本是「○ Change the source of MONDO first.」，而變更來源無法讓該檔案可讀。Get a release… 或
+  Change source… 中被拒絕的位址畫成一個單位，在面板內換行（很長的位址原本超出面板）。角色的「+1 more」也計入收據
+  不一致的就緒檔案。
 - **Add a file**：標題下方是從匯入資料夾中該角色的檔案挑選（本體為 `.obo` 或 `.owl`，註解檔為 `.hpoa`、`.txt` 或
   `.tsv`；挑選欄位不畫出自己的標籤，螢幕閱讀器讀到的名稱是「File in the import folder」），再按 **Add**；下方寫「The
   import folder is on the server, set in Settings › Data locations. Up to 1 GB. Copied, never moved, and checked as
@@ -4136,6 +4154,10 @@ digest 在 source files folder 中找回（資料夾已不保存的檔案顯示�
   版本），並說明原因：「○ No Disease annotations file is picked: the release of f2bf58b7d587 is not known
   (permission to read it is denied). Ask the administrator to check the file's permissions, then try again.」
   （原本不說一句就選了另一個檔案）。
+- *2026-12-21（KG K01 第二部分修正第 2 輪；同上）：* 收據不一致的已選檔案，在三者那一行也是警告，與它的選單下方
+  相同：「▲ Gene annotations: receipts disagree, release 2026-06-01 and release 2026-08-01」（原本為「○ Gene
+  annotations: release not known」）；HPO 檔案則為「▲ HPO: receipts disagree, …」，Match the HPO release 在它旁邊
+  變暗。
 - **Build workspace** 以所選檔案的確切 digest 啟動 runner 的建置資料工作（§4.5：再次檢查、暫存、整體檢查、以沒有
   任何東西佔用的名稱發布）。細節的位置接著顯示它的階段（Check the form、Load MONDO、Load HPO、Read the
   annotations、Build the graph、Write the files、Check the workspace、Publish）、「It runs on the server: leaving
@@ -4172,6 +4194,12 @@ digest 在 source files folder 中找回（資料夾已不保存的檔案顯示�
   顯示）。K01 之前建置的 workspace 照舊（已保存的檔案為它宣告的版本，未保存的註解檔為「○ Unknown」）。這一欄的 ⓘ
   是它自己的：「The release each file had at
   build, else the version it declares.」（原本是 Sources 的說明）。
+- *2026-12-21（KG K01 第二部分修正第 2 輪，BACKLOG 123；同上），更正前一句：* 這個讀法適用於 K01 建置的每個
+  workspace，不論它的檔案如何指名、收據記錄了什麼：HPO 與兩個註解檔讀取建置所記錄的 HPO 三者（§4.12：它解析出的
+  版本，或所指定的版本），因此以路徑旗標建置的 workspace，其 disease annotations 不論是否保存都顯示「2026-09-01」，
+  以 K01 之前的收據建置的則顯示建置解析出的版本（以 HPO 2026-08-01 製作的註解為「2026-08-01」），兩者原本都顯示
+  檔案宣告的版本（「2026-09-02」）。以路徑指名而這裡未保存的檔案，先顯示它的版本，再顯示「○ Built from files named
+  by path: no receipt」；以路徑指名的 MONDO 照舊顯示它宣告的版本。
 
 **Evaluation data。** 「Data versions (N) · in the results registry」：**Workspace** 選單（頁面的 workspace）與其
 資料集指紋、「The versions mapped against its graph: Test measures a model on one of them.」，以及 registry 中對應
