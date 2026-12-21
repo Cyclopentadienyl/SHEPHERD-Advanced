@@ -1204,3 +1204,61 @@ def test_the_command_and_the_build_job_say_a_refused_input_read_by_its_class(wor
         assert again.returncode == 0, again.stderr[-3000:]
     assert sorted(p.name for p in (tmp_path / "cli").iterdir()) == ["by-path", "by-source"]
     assert [p.name for p in (tmp_path / "cli").iterdir() if p.name.startswith(".")] == []
+
+
+def test_a_refusal_that_holds_of_an_ontologys_read_is_said_by_its_role_from_its_identity_scan(
+        world, monkeypatch, tmp_path):
+    """**K01 part 2, fix round 3 (the third probe's A; BACKLOG 123, 2026-12-21)**: an ontology file the
+    system refuses to read for good (a permission change made before the build) is refused by the
+    selection's identity scan, before the loader opens it, and that read is the build's own: a build by
+    ``--source`` whose hp.obo, and one by path flags whose mondo.obo, the system refuses at every read end
+    the command with the build's refusal by its class (exit 1, the file named by its role, the system's text
+    only in the log's traceback, marked as said); a service build whose hp.obo is refused so fails with the
+    same words in its record, status and the build form's "Not built" line. Nothing is published and no
+    staging is left. At 5d72071d each ended "Ontology selection stopped the build:" with the file's server
+    path ("a server path" on the page), exit 2; only a refusal starting after the scan (fix round 2's
+    injection) got the role's words."""
+    import html
+
+    import src.api.services.training_manager as tm
+    from src.api.services.workspace_builds import start_build
+    from src.utils.logger import SAID_MARK
+    from src.webui.components import build_form as bf
+    from tests.fixtures import refused_build_reads as refusing
+
+    def every(role):
+        return json.dumps({"role": role, "errno": errno.EACCES, "every": True})
+
+    by_source = ["--workspace", str(tmp_path / "cli" / "by-source"), "--sources-dir",
+                 str(world["sources"]), *_by_source(world["digests"]), *BUDGET]
+    by_path = ["--workspace", str(tmp_path / "cli" / "by-path"), *_by_path(tmp_path / "files"),
+               *BUDGET]
+    for role, args in (("hpo", by_source), ("mondo", by_path)):
+        done = subprocess.run([sys.executable, str(Path(refusing.__file__)), *args], cwd=str(REPO),
+                              env={**os.environ, "BUILD_TEST_REFUSE": every(role)},
+                              capture_output=True, text=True, timeout=600)
+        assert done.returncode == 1, done.stderr[-3000:]
+        lines = done.stderr.strip().splitlines()
+        assert lines[-1] == _read_refused_words(role, "EACCES"), lines[-3:]
+        assert "Ontology selection stopped the build:" not in lines
+        assert [line for line in lines if refusing.MARKER in line
+                and not line.startswith(SAID_MARK)] == [], "the system's text only in the log"
+        assert not (tmp_path / "cli").exists() or not any((tmp_path / "cli").iterdir())
+
+    row = tm.JOB_TYPES["build"]
+    monkeypatch.setitem(tm.JOB_TYPES, "build", tm.JobType(
+        row.name, row.noun, row.none_running, str(Path(refusing.__file__)), row.stopped_status,
+        resource=row.resource))
+    monkeypatch.setenv("BUILD_TEST_REFUSE", every("hpo"))
+    started = start_build(_form(world, name="refused-scan"))
+    assert started["success"], started
+    status = _wait(world["manager"], started["job_id"])
+    said = _read_refused_words("hpo", "EACCES")
+    assert (status["status"], status["exit_code"]) == ("failed", 1), status
+    assert status["error_message"].splitlines()[-1] == said, status["error_message"]
+    page = html.unescape(_plain(bf.ended_html(status)))
+    assert f"Not built: {said.split('. ')[0]}. Nothing was published." in page and f"Why {said}" in page
+    shown = json.dumps(status, default=str) + page
+    assert "Ontology selection" not in shown and "a server path" not in page, page
+    assert refusing.MARKER not in shown and "Errno" not in shown and "unexpected" not in page.lower()
+    assert not (world["root"] / "refused-scan").exists() and _hidden(world["root"]) == []

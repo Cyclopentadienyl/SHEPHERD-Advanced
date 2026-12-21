@@ -1049,3 +1049,96 @@ class TestTheBuildEntryPoint:
                                mondo_path=Path("m.obo"), hpo_path=Path("h.obo"))
 
         assert calls == [(Path("m.obo"), Path("h.obo"))] * 2
+
+
+#: The system's text a refused read carries, which no word a reader sees may hold.
+REFUSED_TEXT = "REFUSED_SCAN_SYSTEM_TEXT"
+
+
+class TestAFileTheSystemRefusesToReadIsNeverPassedOver:
+    """**K01 part 2, fix round 3 (the third probe's A and B; BACKLOG 123, 2026-12-21).** The
+    selection reads every candidate's identity first (`resolver.scan_identity`), so a file whose
+    read the system refuses for good (a permission change made before the build: ``chmod 000``
+    under an account without the DAC capabilities) is refused there, before the loader opens it.
+    That read is the build's too: it is said by its class, the file named by its role ("The HPO
+    ontology (hp.obo) cannot be read (permission to read it is denied). …"), as the build's refusal
+    (`BuildRefused`, exit 1), and a file found under the roots that its name claims for the slot is
+    never passed over for another candidate or a download. At 5d72071d a found hp.obo so refused
+    was logged, skipped and replaced by a download of whatever the configured source served (a
+    workspace of another HPO release, published with exit 0; offline, "no hpo file was found" with
+    the fetch's URLError text), and a named one stopped the build as "Ontology selection stopped
+    the build: <its server path> cannot be read (…)" (exit 2)."""
+
+    @pytest.fixture
+    def refused(self, monkeypatch):
+        """File names whose every open by the resolver the system refuses (EACCES)."""
+        import builtins
+        import errno
+
+        from src.ontology import resolver
+
+        names: set = set()
+
+        def refusing_open(file, *args, **kwargs):
+            if Path(os.fsdecode(file)).name in names:
+                raise PermissionError(errno.EACCES, REFUSED_TEXT, os.fsdecode(file))
+            return builtins.open(file, *args, **kwargs)
+
+        monkeypatch.setattr(resolver, "open", refusing_open, raising=False)
+        return names
+
+    @pytest.fixture
+    def reachable(self, tmp_path, monkeypatch, select):
+        """A configured HPO source that would deliver another release: what it was asked."""
+        from src.ontology import download as download_module
+
+        path, settings_module = _config(
+            tmp_path,
+            "ontology:\n  sources:\n    hpo:\n      - https://mirror.test/hp.obo\n"
+            "    mondo: []\n  allowed_hosts:\n    - mirror.test\n",
+        )
+        monkeypatch.setattr(settings_module, "load_ontology_settings",
+                            lambda config_path=None: _genuine_settings(path))
+        calls: list = []
+        other = HPO_BODY.replace(b"hp/releases/2026-09-01", b"hp/releases/2099-01-01")
+        monkeypatch.setattr(download_module, "download_ontology", _recording_download(other, calls))
+        return calls
+
+    @staticmethod
+    def words(what: str) -> str:
+        return (f"The {what} cannot be read (permission to read it is denied). Ask the "
+                "administrator to check the file's permissions, then try again. Nothing was written.")
+
+    def test_a_found_file_whose_read_is_refused_stops_the_build_and_nothing_is_fetched(
+            self, tmp_path, select, refused, reachable):
+        from src.config.system_refusals import PERMISSION
+        from src.kg.source_store import READ_REFUSED
+        from src.kg.workspace_build import BuildRefused
+
+        cache = tmp_path / "cache"
+        mondo = obo(cache / "mondo.obo", ontology="mondo", terms=("MONDO:0000001",))
+        obo(cache / "hp.obo", ontology="hp", version="hp/releases/2026-09-01", terms=("HP:0000001",))
+        refused.add("hp.obo")
+        loader = OntologyLoader(cache_dir=cache)
+        # MONDO's selection: hp.obo's name claims it for HPO, so it is not MONDO's to stop.
+        assert select(ontology="mondo", cache_dir=cache, loader=loader).source_path == mondo
+        with pytest.raises(BuildRefused) as caught:
+            select(ontology="hpo", cache_dir=cache, loader=loader)
+        said = str(caught.value)
+        assert said == self.words("HPO ontology (hp.obo)"), said
+        assert caught.value.reason == READ_REFUSED[PERMISSION]
+        assert reachable == [], "a file the system refused was passed over for a download"
+        assert REFUSED_TEXT not in said and str(tmp_path) not in said
+        assert sorted(p.name for p in cache.iterdir()) == ["hp.obo", "mondo.obo"]
+
+    def test_a_named_file_whose_read_is_refused_is_said_by_its_role(self, tmp_path, select,
+                                                                    refused):
+        from src.kg.workspace_build import BuildRefused
+
+        named = obo(tmp_path / "files" / "mondo.obo", ontology="mondo")
+        refused.add("mondo.obo")
+        with pytest.raises(BuildRefused) as caught:
+            select(ontology="mondo", explicit_path=named)
+        said = str(caught.value)
+        assert said == self.words("MONDO ontology (mondo.obo)"), said
+        assert REFUSED_TEXT not in said and str(tmp_path) not in said
