@@ -71,8 +71,12 @@ from pathlib import Path
 from typing import Any, Dict, List, Mapping, NamedTuple, Optional, Sequence, Tuple
 
 from src.api.services import server_lists
-from src.api.services.training_manager import start_from_one_reading, training_manager
-from src.config import server_settings
+from src.api.services.training_manager import (
+    refusal_logged,
+    start_from_one_reading,
+    training_manager,
+)
+from src.config import server_settings, system_refusals
 from src.config.deployment_settings import KEY_SOURCES_DIR
 from src.config.kg_sources import SOURCE_ROLES, check_source_url
 
@@ -310,7 +314,18 @@ def _start(items: Sequence[RequestItem]) -> Dict[str, Any]:
         plan = _plan(items, job_id=job_id)
     except AcquisitionRefused as exc:
         return _refused(str(exc))
-    plan.staging.mkdir(parents=True, exist_ok=False)
+    try:
+        plan.staging.mkdir(parents=True, exist_ok=False)
+    except FileExistsError:
+        raise
+    except OSError as exc:
+        # A store folder the account cannot write, a full disk (integration condition 5,
+        # R14, 2026-12-21): its class and step, N3's one classification, logged once here;
+        # the OSError left the start, and the page said only the guard's unexpected error.
+        said, step = refusal_logged(exc, system_refusals.CREATE,
+                                    f"The staging {plan.staging} of job {job_id} could not be made")
+        return _refused(f"The source files' staging could not be made ({said}). {step} "
+                        "Nothing was started.")
     try:
         result = training_manager.start_data_job(
             JOB_KIND, job_id=job_id, args=plan.args, inputs=plan.inputs,

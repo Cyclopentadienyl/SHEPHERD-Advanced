@@ -1337,3 +1337,51 @@ class TestAStoreThatCannotBeWritten:
         assert {p.name: p.read_bytes() for p in digest.glob("receipt-*.json")} == kept
         [entry] = source_store.list_store(root)
         assert entry.buildable and len(entry.receipts) == 1
+
+
+class TestTheStagingTheServiceMakes:
+
+    @pytest.mark.parametrize("err", [errno.EACCES, errno.EPERM, errno.EROFS, errno.ENOSPC,
+                                     errno.EIO, errno.EMFILE])
+    def test_a_staging_the_system_refuses_at_the_start_is_said_by_its_class_and_starts_nothing(
+            self, service, runner, monkeypatch, caplog, err):
+        """Integration condition 5 (R14, 2026-12-21), claim (a): a Get, a release Get here, whose
+        staging, ``<store>/.incoming/<job>``, the system refuses to make at the service's start
+        (a store folder the account cannot write) let the OSError out of `_start`: the page said
+        the dashboard's guard's "Unexpected error while processing." and no class, no step. Now
+        the answer and the words beside Get say its class and the class's step (N3's one
+        classification, a folder made); the exception is logged once; nothing is started and
+        nothing is left in the store."""
+        import logging
+
+        from src.config import system_refusals
+        from src.webui.components import sources_view as sv
+        from tests.fixtures.operator_access import operator_request
+
+        real = Path.mkdir
+
+        def refuse(self, *args, **kwargs):
+            if service["root"] / ".incoming" in (self, *self.parents):
+                raise OSError(err, "R14_SYSTEM_TEXT", str(self))
+            return real(self, *args, **kwargs)
+
+        monkeypatch.setattr(Path, "mkdir", refuse)
+        _with_settings(monkeypatch, _Settings({}, allowed=("127.0.0.1",)))
+        url = "http://127.0.0.1:9/obo/hp/releases/2026-09-01/hp.obo"
+        with caplog.at_level(logging.WARNING):
+            answer = source_acquisition.start([RequestItem("hpo", "release", url=url,
+                                                           release="2026-09-01")])
+        words, step = system_refusals.refused_words(OSError(err, "x"), system_refusals.CREATE)
+        assert answer == {"success": False, "job_id": None, "status": "idle",
+                          "error": f"The source files' staging could not be made ({words}). {step} "
+                                   "Nothing was started."}
+        assert runner.running_jobs() == [] and runner.last_job("sources") is None
+        assert os.listdir(service["root"]) == []
+        logged = [r for r in caplog.records if r.exc_info and "R14_SYSTEM_TEXT" in str(r.exc_info[1])]
+        assert len(logged) == 1, "logged once, with the exception"
+        drawn = {"act": "get", "items": [{"role": "hpo", "method": "release",
+                                          "release": "2026-09-01", "url": url}]}
+        spent, said = sv._on_get(drawn, {"roots": []}, operator_request(monkeypatch))
+        assert spent is None and said["kind"] == "error"
+        assert words in said["words"] and step in said["words"]
+        assert "R14_SYSTEM_TEXT" not in json.dumps([answer, said])
