@@ -104,6 +104,7 @@ import os
 import re
 import signal
 import time
+from collections.abc import Sequence
 from pathlib import Path
 from typing import Any, Dict, Mapping, Optional
 
@@ -370,20 +371,25 @@ class JobProgress:
 
     def item(self, role: str, level: str, *, reason: Optional[str] = None,
              sha256: Optional[str] = None, size_bytes: Optional[int] = None,
-             cause: Optional[str] = None, counts: Optional[Mapping[str, int]] = None) -> None:
+             cause: Optional[str] = None, counts: Optional[Mapping[str, int]] = None,
+             steps: Sequence[str] | None = None) -> None:
         """How far one role's file got (its level), and why it stopped there
         (`reason`), with its digest and size once known, and, given one, what
         is in the way as a code a page chooses its way forward by (`cause`,
         `source_store.SourceRefused.cause`; review fix R12S-4, 2026-12-01: the
         item holds the key only then, so an item without one reads as
         before), and, given them, how many of each state it stands for
-        (`counts`, a package job's test results, held the same way). Written
-        at once, after the parent check."""
+        (`counts`, a package job's test results, held the same way), and the
+        next steps a page says in place of the cause's one (`steps`, a package
+        job's refusal of reads refused by several classes, held the same way; N3
+        fix round 7, 2026-12-21). Written at once, after the parent check."""
         self.check_parent()
         self._state["items"][role] = {"level": level, "reason": reason, "sha256": sha256,
                                       "size_bytes": size_bytes}
         if cause is not None:
             self._state["items"][role]["cause"] = cause
+        if steps is not None:
+            self._state["items"][role]["steps"] = [str(step) for step in steps]
         if counts is not None:
             self._state["items"][role]["counts"] = {str(key): int(value)
                                                     for key, value in counts.items()}

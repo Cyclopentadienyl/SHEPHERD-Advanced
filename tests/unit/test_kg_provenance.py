@@ -702,7 +702,12 @@ class TestTheRecordMustBeTheOneBound:
         monkeypatch.setattr(fingerprint, "read_once", refusing)
         refused = _refusal(workspace)
         assert refused.binding == "unverifiable"
-        assert "could not be read (PermissionError" in str(refused)
+        # N3 fix round 3, R2 (BACKLOG 122): the class in our words and its next step, never
+        # the system's text (this pinned "could not be read (PermissionError: …").
+        assert "could not be read (permission to read it is denied), so whether" in str(refused)
+        assert str(refused).endswith("(unverifiable). Ask the administrator to check the "
+                                     "file's permissions, then try again.")
+        assert "PermissionError" not in str(refused) and "Permission denied" not in str(refused)
 
     @pytest.mark.skipif(not FILE_MODES_ARE_ENFORCED, reason=_NO_FILE_MODES)
     def test_a_record_the_disk_refuses_is_unverifiable(self, tmp_path):

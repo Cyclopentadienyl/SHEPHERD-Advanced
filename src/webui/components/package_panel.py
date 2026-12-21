@@ -53,15 +53,23 @@ from src.api.services import packages
 from src.api.services.training_manager import INPUTS_WORKSPACES_ROOT, training_manager
 from src.config import server_settings
 from src.config.kg_sources import ROLE_NAMES, SOURCE_ROLES
+from src.config.system_refusals import NEXT_STEP
 from src.evaluation.caveats import TASK_NAMES
 from src.evaluation.package_transfer import REFUSAL_ITEM
 from src.kg.package_format import package_name_problem
+from src.kg.source_store import READ_REFUSED, way_forward
 from src.utils.file_modes import size_words
 from src.webui.components import build_form as bf
 from src.webui.components import renderers as r
 from src.webui.components.chips import gated
 from src.webui.components.sources_view import SLOTS_CLOSED
-from src.webui.components.workspaces import path_roots, redact_server, server_words, setting_notice
+from src.webui.components.workspaces import (
+    own_sentences,
+    path_roots,
+    redact_server,
+    server_words,
+    setting_notice,
+)
 
 # =============================================================================
 # Words (E.12, I.6.6, I.12)
@@ -682,6 +690,34 @@ NEXT_PLACES: Dict[str, str] = {"not_writable": server_settings.DATA_LOCATIONS,
                                "kept_source": "Datasets › Sources"}
 
 
+def next_step(steps: Mapping[str, str], cause: str | None, held: Sequence[str] = ()) -> str:
+    """**A failed package job's next step, by its recorded reason**: the job's own
+    (`EXPORT_NEXT`, `IMPORT_NEXT`), else, for a step the system refused (its class's code,
+    `source_store.READ_REFUSED`; N3 fix round 5, P5-1 and P5-2, 2026-12-20), the class's
+    step for the administrator (`source_store.way_forward`), the only one; "" for none. An
+    export's kept source whose read was refused had said "Get that source again …" after
+    the store's own step. **Reads refused by several classes** (a kept source's two
+    receipts) say each of the refusal's own steps once instead (`held`, `refusal_steps`;
+    N3 fix round 7, P7-1, 2026-12-21: the first read's class gave the only step)."""
+    if cause in steps:
+        return steps[str(cause)]
+    if cause not in READ_REFUSED.values():
+        return ""
+    return " ".join(held) if held else (way_forward(cause) or "")
+
+
+def refusal_steps(job: Mapping[str, Any] | None) -> tuple[str, ...]:
+    """**The next steps a package job's refusal recorded with its reason** (the refusal
+    item's ``steps``, `package_transfer.record_refusal`: reads refused by several classes; N3
+    fix round 7), each once, and only one of the classes' own (`system_refusals.NEXT_STEP`):
+    the record is a file, so nothing else it holds is said; () for none."""
+    held = (_items(job).get(REFUSAL_ITEM) or {}).get("steps")
+    known = set(NEXT_STEP.values())
+    if not isinstance(held, (list, tuple)):
+        return ()
+    return tuple(dict.fromkeys(step for step in held if isinstance(step, str) and step in known))
+
+
 def place_words(words: str, place: Optional[str] = None) -> str:
     """`words` as a line draws them (`renderers.bound_html`), the GUI `place` its step names (the
     caller's role data: a next step's place, `NEXT_PLACES`, or a notice's target) one unit closed
@@ -703,9 +739,12 @@ def _then(consequence: str, step: str, place: Optional[str] = None) -> str:
 
 def _ended_rows(job: Mapping[str, Any], words: str) -> List[Tuple[str, str]]:
     """A failed job's Details: its stage, why (its words without their trailing reference) and
-    the reference on a row of its own, then the job."""
+    the reference on a row of its own, then the job. The words are `refusal`'s, their server
+    paths said once already by the job's folders, so Why says them as sentences only (N3 fix
+    round 5, P5-1: redacted again with no folders, "<sources>/hpo/…" read "<sources>a server
+    path")."""
     plain, ref = _said(words)
-    rows = [("Stage", r.e(stage_name(job))), ("Why", r.e(_why(plain) or r.UNKNOWN))]
+    rows = [("Stage", r.e(stage_name(job))), ("Why", r.e(own_sentences(plain) or r.UNKNOWN))]
     if ref:
         rows.append(("Ref", r.literal_html(ref)))
     return rows + [("Job", r.token_html(job.get("job_id")))]
@@ -818,7 +857,8 @@ def export_ended_html(job: Mapping[str, Any]) -> str:
                                       then=NO_PACKAGE_WRITTEN))
     cause, words = refusal(job)
     lead = _lead("Not exported", words)
-    then = _then(NO_PACKAGE_WRITTEN, EXPORT_NEXT.get(cause or "", ""), NEXT_PLACES.get(cause or ""))
+    then = _then(NO_PACKAGE_WRITTEN, next_step(EXPORT_NEXT, cause, refusal_steps(job)),
+                 NEXT_PLACES.get(cause or ""))
     rows = _ended_rows(job, words)
     if cause == "drive_gone":
         rows.insert(-1, ("Left on the drive", r.e(LEFT_ON_DRIVE)))
@@ -836,13 +876,18 @@ def added_runs(job: Optional[Mapping[str, Any]]) -> List[str]:
 
 def _import_counts(job: Mapping[str, Any]) -> Dict[str, Any]:
     """What an import's items say it did: the models (runs) and source files it added, the
-    test results added, not added and kept but not registered, with their reasons, and each
-    source not kept with why."""
+    test results added, not added and kept but not registered, with their reasons, each
+    source not kept with why, and each source kept here whose read the system refused
+    (`unread`: its item's cause the read's class, `source_store.READ_REFUSED`; N3 fix round
+    4, P4-5), which is not one not kept."""
     items = _items(job)
     models = len(added_runs(job))
     sources = _sources_added(job)
-    not_kept = [(key, item) for key, item in items.items()
-                if key in SOURCE_ROLES and item.get("level") not in ("buildable", "already_kept")]
+    refused = set(READ_REFUSED.values())
+    left = [(key, item) for key, item in items.items()
+            if key in SOURCE_ROLES and item.get("level") not in ("buildable", "already_kept")]
+    not_kept = [(key, item) for key, item in left if item.get("cause") not in refused]
+    unread = [(key, item) for key, item in left if item.get("cause") in refused]
     results = {"added": 0, "not_added": 0, "not_registered": 0}
     whys: List[Tuple[str, str]] = []
     for key, item in items.items():
@@ -853,8 +898,8 @@ def _import_counts(job: Mapping[str, Any]) -> Dict[str, Any]:
             results[state] += int(counts.get(state) or 0)
         if item.get("reason"):
             whys.append((key.partition(":")[2] or "Why", str(item["reason"])))
-    return {"models": models, "sources": sources, "not_kept": not_kept, "results": results,
-            "whys": whys}
+    return {"models": models, "sources": sources, "not_kept": not_kept, "unread": unread,
+            "results": results, "whys": whys}
 
 
 def import_done_html(job: Mapping[str, Any]) -> str:
@@ -864,7 +909,8 @@ def import_done_html(job: Mapping[str, Any]) -> str:
     …"), closed by "Show it in Models ›" when it added a model (``data-act="show-models"``, the
     page's to answer); then the duty line when test results were added, and a ▲ line with its
     Details › for each source file not kept, each test result not added (unless the box left
-    them out) and each kept but not registered."""
+    them out) and each kept but not registered; a ✕ line for each source kept here whose read
+    the system refused, by its role in the store's words (N3 fix round 4, P4-5)."""
     inputs = _inputs(job)
     name = str(inputs.get("package") or "")
     workspace = inputs.get("workspace") if isinstance(inputs.get("workspace"), Mapping) else {}
@@ -893,6 +939,12 @@ def import_done_html(job: Mapping[str, Any]) -> str:
         count = len(found["not_kept"])
         lines += r.marked_line("warn", f"{_plural(count, 'source file')} "
                                        f"{'was' if count == 1 else 'were'} not kept.", rows=rows)
+    # A source kept here whose read the system refused (N3 fix round 4, P4-5): a refusal by its
+    # role in the store's words, the source files folder as "<sources>", as the preview says it
+    # (`datasets_packages.sources_words`); it had been counted "not kept".
+    lines += "".join(r.marked_line("error", server_words(
+        f"{ROLE_NAMES.get(key, key)}: {item.get('reason') or r.UNKNOWN}", bf.form_roots()))
+        for key, item in found["unread"])
     left_out = inputs.get("results_cause") == packages.RESULTS_LEFT_OUT
     if results["not_added"] and not left_out:
         rows = [(label, r.e(_why(why))) for label, why in found["whys"]]
@@ -944,7 +996,7 @@ def import_ended_html(job: Mapping[str, Any]) -> str:
     # The child's own words count what it added (a received source of other bytes, Q3-R1).
     if "Added before it stopped" in words or "No source file was added" in words:
         consequence = ""
-    then = _then(consequence, IMPORT_NEXT.get(cause or "", ""))
+    then = _then(consequence, next_step(IMPORT_NEXT, cause, refusal_steps(job)))
     return _wrap(r.job_state_html("failed", r.e(lead), then=then,
                                   rows=_ended_rows(job, words),
                                   keep=str(job.get("job_id") or ""), words_html=True))
@@ -1043,13 +1095,22 @@ def sources_box(plan: Any, *, control: str) -> Box:
     """**Include the source files** (E.5): usable, its info "The 4 files it was built from, as
     kept here: 412 MB."; otherwise dimmed and unticked with why: the phrase of the source files
     folder's notice (R-WHY, keyed to the box's element id `control`), or the plan's words
-    ("It names no source files.", "Not all 4 are kept here: HPO, MONDO.")."""
+    ("It names no source files.", "Not all 4 are kept here: HPO, MONDO."). **A kept file whose
+    read the system refused** (`ExportPlan.sources_unread`; N3 fix round 3, 2026-12-20) is a
+    refusal (✕), in the store's words without a server path (`workspaces.server_words`, the
+    source files folder as "<sources>", as Datasets › Sources and the build form say them),
+    never an unticked absence: it had read "○ Not all 4 are kept here: HPO.". So is **a read
+    of the dataset record or the manifest the system refused** (`ExportPlan.sources_refused`;
+    N3 fix round 4, P4-1, 2026-12-20), in that read's words (R2's for the record): it had
+    read "○ It names no source files."."""
     cause = getattr(plan, "sources_cause", None)
     if cause is None:
         count = len(plan.sources)
         return Box(True, True, _wrap(_sub(
             f"The {_plural(count, 'file')} it was built from, as kept here: "
             f"{size_words(plan.sources_bytes or 0)}.")))
+    if getattr(plan, "sources_unread", ()) or getattr(plan, "sources_refused", False):
+        return Box(True, False, _wrap(r.marked_line("error", server_words(cause, bf.form_roots()))))
     notice = setting_notice(server_settings.sources_directory()) if plan.sources else None
     line = (r.phrase_line(notice, control=control) if notice
             else r.marked_line("neutral", cause))
@@ -1352,7 +1413,7 @@ __all__ = [
     "done_facts", "export_done_html",
     "export_ended_html", "export_holds", "export_need", "folder_names", "folder_words",
     "import_done_html", "import_side",
-    "import_ended_html", "import_into", "job_foot", "job_roots", "name_note_html",
+    "import_ended_html", "import_into", "job_foot", "job_roots", "name_note_html", "next_step",
     "not_in_it_words",
     "not_packages_words", "published", "read_export_job", "read_job", "refusal",
     "recorded_model_html", "results_box", "retry_html", "retry_primary", "running_html",

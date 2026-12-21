@@ -348,6 +348,227 @@ def test_check_export_says_each_problem_in_the_words_the_start_refuses_with(
     assert calls == []
 
 
+#: N3 fix round 3 (BACKLOG 122): the stages of one kept source file's read the system may
+#: refuse (the receipt's read, the digest folder's listing, the file's check, the digest
+#: folder's check), by its verb, and the errnos each is refused with.
+N3_STAGES = {"receipt": "read", "listing": "list", "check": "check", "digest_check": "check"}
+N3_ERRNOS = ("EMFILE", "ENFILE", "EIO", "EACCES", "EPERM")
+
+
+def _n3_refused_hpo(monkeypatch, sources, sha256, stage, errno_name, marker):
+    """The kept HPO file `sha256` in the store `sources`, `stage`'s call on it refused with
+    ``OSError(errno, marker, path)`` while ``armed["on"]``; and the store's words for it
+    (`source_store`: the stage, the class and the administrator's step)."""
+    import errno
+
+    from src.config import system_refusals
+    from tests.fixtures.refused_reads import CLASSES
+
+    directory = sources / "hpo" / sha256
+    [receipt] = directory.glob("receipt-*.json")
+    [kept] = [p for p in directory.iterdir() if not p.name.startswith("receipt-")]
+    code = getattr(errno, errno_name)
+    armed = {"on": True}
+    real_open, real_iterdir, real_lstat, real_stat = Path.open, Path.iterdir, Path.lstat, Path.stat
+
+    def refused(path):
+        raise OSError(code, marker, str(path))
+
+    def opened(path, *args, **kwargs):
+        if armed["on"] and stage == "receipt" and path == receipt:
+            refused(path)
+        return real_open(path, *args, **kwargs)
+
+    def listed(path):
+        if armed["on"] and stage == "listing" and path == directory:
+            refused(path)
+        return real_iterdir(path)
+
+    def checked(path):
+        if armed["on"] and stage == "check" and path == kept:
+            refused(path)
+        return real_lstat(path)
+
+    def stated(path, *args, **kwargs):
+        if armed["on"] and stage == "digest_check" and path == directory:
+            refused(path)
+        return real_stat(path, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "open", opened)
+    monkeypatch.setattr(Path, "iterdir", listed)
+    monkeypatch.setattr(Path, "lstat", checked)
+    monkeypatch.setattr(Path, "stat", stated)
+    words = system_refusals.words(CLASSES[errno_name], N3_STAGES[stage])
+    step = system_refusals.next_step(CLASSES[errno_name])
+    said = {"receipt": f"the receipt {receipt.name} cannot be read ({words}); {step}",
+            "listing": f"{directory} cannot be listed ({words}); {step}",
+            "check": f"{kept.name} cannot be checked ({words}); {step}",
+            "digest_check": f"{directory} cannot be checked ({words}); {step}"}[stage]
+    return armed, said
+
+
+@pytest.mark.parametrize("stage", sorted(N3_STAGES))
+@pytest.mark.parametrize("errno_name", N3_ERRNOS)
+def test_a_kept_source_whose_read_the_system_refuses_is_said_so_never_not_kept(
+        at_a, drive, manager, monkeypatch, caplog, stage, errno_name):
+    """**N3 fix round 3, P3-1 and P3-3** (BACKLOG 122; the probe of wt/n3's head a648cd25,
+    2026-12-20): an export's plan (`_sources_part`) counted every refusal of the store's
+    `resolve_entry` as a file not kept, so a kept HPO file whose receipt's read, digest
+    folder's listing or file's check the system refused was "Not all 4 are kept here: HPO."
+    in Export…'s source files box, `check_export` and `start_export`, which sends the
+    operator to a Get the store refuses too; and a refused check of its digest folder raised
+    the system's error out of `plan_export`, so Export… could not be drawn for the workspace
+    even with the source files not chosen. Now the plan says that role in the store's words
+    (its stage, the class, the administrator's step), names it as not read
+    (`ExportPlan.sources_unread`), a form without the source files has no problem, one with
+    them is refused in the same words at its start, nothing of it shows the system's text,
+    the store's log has the read once a plan, and the next plan, the cause gone, sends them."""
+    import logging
+
+    from src.api.services import packages
+
+    world = at_a
+    marker = f"N3_FIX3_EXPORT_{stage}_{errno_name}"
+    armed, said = _n3_refused_hpo(monkeypatch, world.sources, world.digests["hpo"], stage,
+                                  errno_name, marker)
+    cause = f"{packages.ROLE_NAMES['hpo']}: {said}"
+    form, unticked = _form(world, name="ok"), _form(world, name="ok", sources=False)
+    with caplog.at_level(logging.WARNING):
+        plan = packages.plan_export(unticked)
+    logged = [rec for rec in caplog.records if rec.exc_info and marker in str(rec.exc_info[1])]
+    assert plan.sources_cause == cause and plan.sources_bytes is None
+    assert plan.sources_unread == ("hpo",)
+    assert len(logged) == 1, "the store logs the read once, where it is caught"
+    assert packages.check_export(unticked, plan) == {}
+    problems = {packages.SOURCES: cause}
+    assert packages.check_export(form) == problems
+    _refused_alike(packages.start_export, form, problems)
+    assert [text for text in (marker, "Errno", "OSError", "Not all") if text in cause] == []
+
+    armed["on"] = False
+    plan = packages.plan_export(form)
+    assert (plan.sources_cause, plan.sources_unread) == (None, ())
+    assert packages.check_export(form, plan) == {}
+
+
+@pytest.mark.parametrize("read", ["record", "manifest"])
+@pytest.mark.parametrize("errno_name", N3_ERRNOS)
+def test_a_dataset_record_whose_read_the_system_refuses_never_names_no_source_files(
+        at_a, drive, manager, monkeypatch, caplog, read, errno_name):
+    """**N3 fix round 4, P4-1** (BACKLOG 122; the probe of wt/n3's head 893de11f,
+    2026-12-20): the plan read the source files the workspace's dataset record names
+    (`_named_sources`) and took any refused read for a record that names none, so a record
+    (R2) or a manifest whose read the system refused was "It names no source files." in
+    Export…'s source files box, `check_export` and `start_export`, while the same answer's
+    workspace line said R2's words. Now the plan says that read in its words (R2's for the
+    record; for the manifest, the file, the class and the administrator's step), marks it a
+    refusal (`ExportPlan.sources_refused`), a form without the source files has no sources
+    problem, one with them is refused in the same words at its start, nothing of it shows the
+    system's text, each refused read is logged once, and the next plan, the cause gone, sends
+    the 4 files."""
+    import errno
+    import logging
+
+    from src.api.services import packages
+    from src.config import system_refusals
+    from src.kg.provenance import PROVENANCE_FILENAME
+    from tests.fixtures.refused_reads import CLASSES
+
+    world = at_a
+    ws = (world.root / WORKSPACE).resolve()
+    record, manifest = ws / PROVENANCE_FILENAME, ws / "split_manifest.json"
+    target = record if read == "record" else manifest
+    marker = f"N3_FIX4_EXPORT_{read}_{errno_name}"
+    code = getattr(errno, errno_name)
+    armed, refused = {"on": True}, []
+    real_open = Path.open
+
+    def opened(path, *args, **kwargs):
+        if armed["on"] and os.path.realpath(path) == str(target):
+            refused.append(path)
+            raise OSError(code, marker, str(path))
+        return real_open(path, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "open", opened)
+    words = system_refusals.words(CLASSES[errno_name], system_refusals.READ)
+    step = system_refusals.next_step(CLASSES[errno_name])
+    cause = (f"{record} could not be read ({words}), so whether it is the record {manifest} "
+             f"binds cannot be established (unverifiable). {step}" if read == "record"
+             else f"{manifest} could not be read ({words}). {step}")
+    form, unticked = _form(world, name="ok"), _form(world, name="ok", sources=False)
+    with caplog.at_level(logging.WARNING):
+        plan = packages.plan_export(unticked)
+    assert plan.sources_cause == cause, plan.sources_cause
+    assert plan.sources_refused and plan.sources_bytes is None
+    logged = [rec for rec in caplog.records if rec.exc_info and marker in str(rec.exc_info[1])]
+    if read == "record":
+        # Each read of the record logged once, where R2's reader catches it (the workspace
+        # list's and the plan's).
+        assert refused and len(logged) == len(refused), "each refused read is logged once"
+    else:
+        # The reads that say it logged once each: the workspace list's (since fix round 5,
+        # probe 4's O1) and the plan's; the checkpoints list's read of the fingerprint says
+        # nothing (the fingerprint is left unknown), so it logs nothing.
+        assert len(logged) == 2 and all(str(manifest) in rec.getMessage() for rec in logged)
+    assert packages.SOURCES not in packages.check_export(unticked, plan)
+    assert packages.check_export(form)[packages.SOURCES] == cause
+    started = packages.start_export(form)
+    assert started["success"] is False and started["job_id"] is None
+    assert started["problems"][packages.SOURCES] == cause
+    assert [text for text in (marker, "Errno", "OSError", "names no source") if text in cause] == []
+
+    armed["on"] = False
+    plan = packages.plan_export(form)
+    assert (plan.sources_cause, plan.sources_refused, len(plan.sources)) == (None, False, 4)
+    assert packages.check_export(form, plan) == {}
+
+
+def test_two_roles_refused_by_different_classes_say_each_step_once_as_its_own_sentence(
+        at_a, drive, manager, monkeypatch):
+    """**N3 fix round 5, P4-2** (BACKLOG 122; the probe of wt/n3's head 893de11f): the
+    export plan says the roles whose kept file's read the system refused together
+    (`system_refusals.said_together`), each class's next step once after them all; it joined
+    those steps, each ending with its full stop, by "; ", so the service's reply, refusal and
+    log read "…then try again.; Ask the administrator …". Now the steps follow the roles'
+    words after one "; ", each its own sentence; the plan, `check_export` and `start_export`
+    say the same words."""
+    import errno
+
+    from src.api.services import packages
+    from src.config import system_refusals
+    from src.config.kg_sources import SOURCE_ROLES
+
+    world = at_a
+    classes = {"hpo": (errno.EIO, system_refusals.OTHER_CAUSE),
+               "mondo": (errno.EACCES, system_refusals.PERMISSION)}
+    receipts = {}
+    for role in classes:
+        [receipt] = (world.sources / role / world.digests[role]).glob("receipt-*.json")
+        receipts[receipt] = role
+    real_open = Path.open
+
+    def opened(path, *args, **kwargs):
+        if path in receipts:
+            raise OSError(classes[receipts[path]][0], "N3R5_TOGETHER", str(path))
+        return real_open(path, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "open", opened)
+    order = [role for role in SOURCE_ROLES if role in classes]
+    named = {role: next(name for name, of in receipts.items() if of == role).name
+             for role in order}
+    cause = "; ".join(
+        f"{packages.ROLE_NAMES[role]}: the receipt {named[role]} cannot be read "
+        f"({system_refusals.words(classes[role][1], 'read')})" for role in order) + "; " + \
+        " ".join(system_refusals.next_step(classes[role][1]) for role in order)
+    form = _form(world, name="ok")
+    plan = packages.plan_export(form)
+    assert plan.sources_cause == cause, plan.sources_cause
+    assert ".;" not in cause and "N3R5_TOGETHER" not in cause
+    problems = {packages.SOURCES: cause}
+    assert packages.check_export(form) == problems
+    _refused_alike(packages.start_export, form, problems)
+
+
 def test_the_room_a_package_needs_is_its_bytes_and_its_margin(at_a, manager, monkeypatch):
     """D.3: free ≥ the package (with its sources when they go) and 64 MB on a
     drive, and `MIN_FREE_BYTES` on the server's own disk; the start refuses
@@ -936,6 +1157,345 @@ def test_each_source_is_to_add_already_kept_or_not_added_with_why(world, made, d
     assert gone.sources_cause == SOURCES_FOLDER_UNUSABLE
     form = packages.ImportForm(package.name, gone.item.manifest_sha256, WORKSPACE, None)
     assert packages.check_import(form, gone) == {}
+
+
+@pytest.mark.parametrize("stage", sorted(N3_STAGES))
+@pytest.mark.parametrize("errno_name", N3_ERRNOS)
+def test_a_source_kept_here_whose_read_the_system_refuses_is_never_to_add(
+        world, made, drive, b, manager, monkeypatch, stage, errno_name):
+    """**N3 fix round 3** (BACKLOG 122; the probe of wt/n3's head a648cd25): the import's
+    preview took a source this store keeps, whose read the system refused (the store's
+    `resolve` refusal, by its class: `SourceRefused.cause`), for one not kept: "to add", its
+    bytes counted, though the import's acquisition is refused beside that kept copy (N3 fix
+    round 1, F1), so it adds nothing. It is "not_added" now, with the store's words for it
+    (`ImportPreview.sources_causes`, as `results_causes` says a result not added), not
+    counted to add, never the system's text; the other sources keep their states; the next
+    preview, the cause gone, reads it as already kept here."""
+    from src.api.services import packages
+
+    root, sources = b
+    shutil.rmtree(sources)
+    shutil.copytree(world.sources, sources)
+    package = _on(drive, made["model"])
+    marker = f"N3_FIX3_IMPORT_{stage}_{errno_name}"
+    armed, said = _n3_refused_hpo(monkeypatch, sources, world.digests["hpo"], stage,
+                                  errno_name, marker)
+
+    preview = packages.preview_import(package.name)
+    assert dict(preview.sources)["hpo"] == "not_added"
+    assert dict(preview.sources) == {"mondo": "already_kept", "hpo": "not_added",
+                                     "phenotype_hpoa": "already_kept",
+                                     "genes_to_phenotype": "already_kept"}
+    assert (preview.sources_cause, dict(preview.sources_causes), preview.sources_bytes) == (
+        None, {"hpo": said}, 0)
+    assert [text for text in (marker, "Errno", "OSError") if text in said] == []
+    armed["on"] = False
+    again = packages.preview_import(package.name)
+    assert {state for _role, state in again.sources} == {"already_kept"}
+    assert dict(again.sources_causes) == {}
+
+
+def _two_receipts_refused(monkeypatch, sources, digests, faults, marker):
+    """Each role's kept file in `faults` with a second receipt beside its first (a copy, named
+    after it), and both receipts' reads refused by the system, each with its errno's name in
+    `faults[role]` (a role with one name: its one receipt): the refused receipts by role, in
+    the order the store reads them, and their classes."""
+    import errno
+
+    from tests.fixtures.refused_reads import CLASSES
+
+    refused, by_path = {}, {}
+    for role, names in faults.items():
+        directory = sources / role / digests[role]
+        [first] = directory.glob("receipt-*.json")
+        receipts = [first]
+        if len(names) == 2:
+            second = first.with_name(first.name.replace("receipt-2", "receipt-3", 1))
+            assert second != first
+            shutil.copyfile(first, second)
+            receipts.append(second)
+        refused[role] = [(receipt, CLASSES[name])
+                       for receipt, name in zip(receipts, names, strict=True)]
+        by_path.update((receipt, getattr(errno, name))
+                       for receipt, name in zip(receipts, names, strict=True))
+    armed = {"on": True}
+    real_open = Path.open
+
+    def opened(path, *args, **kwargs):
+        if armed["on"] and path in by_path:
+            raise OSError(by_path[path], marker, str(path))
+        return real_open(path, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "open", opened)
+    return armed, refused
+
+
+def _store_words(refused):
+    """The store's words for one kept file's refused receipts: the facts, then each distinct
+    step once, its own sentence (N3 fix round 7)."""
+    from src.config import system_refusals
+
+    facts = "; ".join(f"the receipt {receipt.name} cannot be read "
+                      f"({system_refusals.words(cls, 'read')})" for receipt, cls in refused)
+    steps = dict.fromkeys(system_refusals.next_step(cls) for _receipt, cls in refused)
+    return facts, tuple(steps)
+
+
+@pytest.mark.parametrize("pair", [("EIO", "EACCES"), ("EMFILE", "EACCES"), ("EIO", "EIO")],
+                         ids="+".join)
+def test_a_kept_source_with_two_receipts_refused_by_two_classes_is_previewed_each_step_once(
+        world, made, drive, b, manager, monkeypatch, pair):
+    """**N3 fix round 7, P7-1** (BACKLOG 122; probe 7 of wt/n3's head 89c0f6fe, 2026-12-21):
+    the import's preview says a source kept here whose read the system refused in the store's
+    words (`ImportPreview.sources_causes`), which joined two receipts' refusals by two classes
+    and their steps with "; ": "…then try again.; Ask the administrator …", in the service's
+    reply and the form's Source files line. Now the facts, then each distinct step once, its
+    own sentence; the form's line says each step once; never the system's text; the next
+    preview, the fault gone, reads it as already kept here."""
+    import re
+    from html import unescape
+
+    from src.api.services import packages
+    from src.webui.components import datasets_packages as dp
+
+    root, sources = b
+    shutil.rmtree(sources)
+    shutil.copytree(world.sources, sources)
+    package = _on(drive, made["model"])
+    marker = "N3_FIX7_PREVIEW_" + "_".join(pair)
+    armed, refused = _two_receipts_refused(monkeypatch, sources, world.digests, {"hpo": pair},
+                                           marker)
+    facts, steps = _store_words(refused["hpo"])
+    preview = packages.preview_import(package.name)
+    assert dict(preview.sources)["hpo"] == "not_added"
+    assert dict(preview.sources_causes) == {"hpo": f"{facts}; {' '.join(steps)}"}, \
+        preview.sources_causes
+    line = " ".join(re.sub(r"<[^>]+>", " ", unescape(dp.sources_words(preview))).split())
+    shown = json.dumps(dict(preview.sources_causes)) + line
+    assert ".;" not in shown and "again.." not in shown, shown
+    assert [line.count(step) for step in steps] == [1] * len(steps), line
+    assert [text for text in (marker, "Errno", "OSError") if text in shown] == []
+    armed["on"] = False
+    assert {state for _role, state in packages.preview_import(package.name).sources} == \
+        {"already_kept"}
+
+
+def test_an_export_plan_says_two_roles_one_with_two_refused_receipts_each_step_once(
+        at_a, drive, manager, monkeypatch, tmp_path):
+    """**N3 fix round 7, the sweep: the export plan's box** (`packages._sources_part`, P4-2's
+    reader): the HPO file's two receipts refused by two classes (EIO, EACCES) and the MONDO
+    file's one receipt by the first (EIO). The box said the roles together by splitting each
+    store's words at "; "; the store's words now say their steps after the facts as
+    sentences, so the box takes each role's facts and steps from the refusal's fields
+    (`SourceRefused.steps`): the roles' facts, then each distinct step once."""
+    from src.api.services import packages
+
+    world = at_a
+    sources = tmp_path / "sources"
+    shutil.copytree(world.sources, sources)
+    _serve(monkeypatch, root=world.root, sources=sources, transfer=drive)
+    marker = "N3_FIX7_PLAN"
+    _armed, refused = _two_receipts_refused(
+        monkeypatch, sources, world.digests, {"mondo": ("EIO",), "hpo": ("EIO", "EACCES")},
+        marker)
+    said = {role: _store_words(refused[role]) for role in refused}
+    steps = dict.fromkeys(step for _facts, role_steps in said.values() for step in role_steps)
+    cause = (f"MONDO: {said['mondo'][0]}; HPO: {said['hpo'][0]}; " + " ".join(steps))
+    form = _form(world, name="ok")
+    plan = packages.plan_export(form)
+    assert plan.sources_cause == cause, plan.sources_cause
+    assert len(steps) == 2 and [cause.count(step) for step in steps] == [1, 1]
+    assert ".;" not in cause and marker not in cause
+    assert packages.check_export(form) == {packages.SOURCES: cause}
+
+
+def _refusing(monkeypatch, read, root, here, code, marker):
+    """The read of a dataset here that tells whether it is the package's, refused by the
+    system with ``OSError(code, marker)`` while `armed`: the workspaces root's listing
+    (``root``, R1), the split manifest's read (``manifest``) or the entry's resolve
+    (``resolve``, K00 §7 item 8 point 2) of the workspace `here`."""
+    armed = {"on": True}
+    if read == "root":
+        real_list = Path.iterdir
+
+        def lister(self):
+            if armed["on"] and Path(self) == Path(root):
+                raise OSError(code, marker, str(self))
+            return real_list(self)
+        monkeypatch.setattr(Path, "iterdir", lister)
+    elif read == "manifest":
+        target = (here / "split_manifest.json").resolve()
+        real_open = Path.open
+
+        def opener(self, *args, **kwargs):
+            if armed["on"] and Path(self).resolve() == target:
+                raise OSError(code, marker, str(self))
+            return real_open(self, *args, **kwargs)
+        monkeypatch.setattr(Path, "open", opener)
+    else:
+        real_resolve = Path.resolve
+
+        def resolve(self, strict=False):
+            if armed["on"] and self.name == here.name and \
+                    real_resolve(self.parent) == real_resolve(Path(root)):
+                raise OSError(code, marker, str(self))
+            return real_resolve(self, strict=strict)
+        monkeypatch.setattr(Path, "resolve", resolve)
+    return armed
+
+
+@pytest.mark.parametrize("read", ["manifest", "resolve", "root"])
+@pytest.mark.parametrize("errno_name", ["EMFILE", "EIO", "EACCES"])
+def test_a_dataset_here_whose_read_the_system_refuses_is_never_taken_for_absent(
+        world, made, drive, b, manager, monkeypatch, caplog, read, errno_name):
+    """**N3 fix round 6, P6-2** (BACKLOG 122; the probe of wt/n3's head 5a6614b3,
+    2026-12-20): the import preview finds the workspace holding the package's dataset by the
+    listed workspaces' fingerprints (`same_as`). It dropped the workspaces root's listing
+    refused (R1, `Listing.problem`) and took a workspace whose split manifest's read, or
+    whose entry's resolve, the system refused (its fingerprint unknown) for another dataset,
+    so it offered the package as a new dataset: "A workspace named fixture holds another
+    dataset here. Choose a new name." (or "Something named fixture is in the workspaces
+    folder already"), every run new, the refused read said nowhere; an import under a new
+    name then made a second workspace of the same dataset. Now the preview refuses: whether
+    the dataset is here cannot be known, in the read's words by its class with its step;
+    `check_import` and `start_import` refuse in the same words, as new or into it, so no
+    second copy is started; the form's read says it, with no preview; each refused read is
+    logged once; with the fault gone the preview goes into the workspace here."""
+    import errno
+    import logging
+
+    from src.api.services import packages
+    from src.api.services.server_lists import ServerListRefused
+    from src.config import system_refusals
+    from src.webui.components import datasets_packages as dp
+    from tests.fixtures.refused_reads import CLASSES
+
+    root, _sources = b
+    here = _same_dataset(world, root, WORKSPACE)
+    package = _on(drive, made["model"])
+    sha256 = packages.preview_import(package.name).item.manifest_sha256
+    marker, refused = f"N3R6_PREVIEW_{read}_{errno_name}", CLASSES[errno_name]
+    step = system_refusals.next_step(refused)
+    said = {"root": f"cannot be listed ({system_refusals.words(refused, 'list')}). {step}",
+            "manifest": f"{(here / 'split_manifest.json').resolve()} could not be read "
+                        f"({system_refusals.words(refused, 'read')}). {step}",
+            "resolve": f"{WORKSPACE} cannot be resolved "
+                       f"({system_refusals.words(refused, 'resolve')}). {step}"}[read]
+    armed = _refusing(monkeypatch, read, root, here, getattr(errno, errno_name), marker)
+    caplog.clear()
+    with caplog.at_level(logging.WARNING), pytest.raises(ServerListRefused) as caught:
+        packages.preview_import(package.name)
+    words = str(caught.value)
+    assert words.startswith("Whether this package's dataset is here already cannot be known: ")
+    assert words.endswith(said), words
+    assert [text for text in (marker, "Errno", "OSError", "another dataset", "Something named")
+            if text in words] == [], words
+    logged = [rec for rec in caplog.records if rec.exc_info and marker in str(rec.exc_info[1])]
+    assert len(logged) == 1, [rec.getMessage() for rec in caplog.records]
+    for name, into in ((f"{WORKSPACE}2", None), (WORKSPACE, None), (None, WORKSPACE)):
+        form = packages.ImportForm(package.name, sha256, name, into)
+        assert packages.check_import(form) == {packages.PACKAGE: words}, (name, into)
+    _refused_alike(packages.start_import,
+                   packages.ImportForm(package.name, sha256, f"{WORKSPACE}2", None),
+                   {packages.PACKAGE: words})
+    drawn = dp.read_import(package.name)
+    assert drawn["preview"] is None and "cannot be known" in drawn["problem"], drawn["problem"]
+    assert marker not in drawn["problem"]
+    assert sorted(os.listdir(root)) == [WORKSPACE]
+
+    armed["on"] = False
+    again = packages.preview_import(package.name)
+    assert (again.same_as, again.into, again.suggested) == ((WORKSPACE,), WORKSPACE, None)
+    assert packages.check_import(packages.ImportForm(package.name, sha256, None, WORKSPACE),
+                                 again) == {}
+
+
+@pytest.mark.parametrize("read", ["manifest", "root"])
+def test_check_import_says_no_false_name_while_a_workspace_read_is_refused(
+        world, made, drive, b, manager, monkeypatch, read):
+    """**N3 fix round 6, P6-2 at the form's check** (BACKLOG 122): `check_import` reads the
+    workspaces again for a new workspace's name, and dropped the same two refusals: the root's
+    listing refused (R1) said nothing (a name looked free), and a listed workspace whose split
+    manifest's read was refused was "A workspace named fixture holds another dataset here".
+    Now R1's words for the workspaces root, and, for a workspace whose dataset is unknown, the
+    fact that its name is taken, never another dataset."""
+    import errno
+    from dataclasses import replace
+
+    from src.api.services import packages
+    from src.config import system_refusals
+
+    root, _sources = b
+    package = _on(drive, made["model"])
+    if read == "root":
+        preview = packages.preview_import(package.name)
+        assert preview.into is None
+        here = root / WORKSPACE
+    else:
+        here = _same_dataset(world, root, WORKSPACE)
+        # A preview made before the dataset came here: the form offers a new workspace.
+        preview = replace(packages.preview_import(package.name), same_as=(), into=None,
+                          suggested=WORKSPACE, suggested_taken=False)
+    form = packages.ImportForm(package.name, preview.item.manifest_sha256, WORKSPACE, None)
+    armed = _refusing(monkeypatch, read, root, here, errno.EIO, "N3R6_CHECK_NAME")
+    problems = packages.check_import(form, preview)
+    step = system_refusals.next_step(system_refusals.OTHER_CAUSE)
+    if read == "root":
+        assert list(problems) == [packages.WORKSPACES_ROOT], problems
+        assert problems[packages.WORKSPACES_ROOT].startswith("The workspaces root ")
+        assert problems[packages.WORKSPACES_ROOT].endswith(
+            f"cannot be listed (the system could not list it). {step}"), problems
+    else:
+        assert problems == {packages.NAME: f"Something named {WORKSPACE} is in the workspaces "
+                                           "folder already. Choose a new name."}, problems
+    assert "N3R6_CHECK_NAME" not in str(problems)
+    armed["on"] = False
+    if read == "root":
+        assert packages.check_import(form, preview) == {}
+
+
+@pytest.mark.parametrize("errno_name", ["EMFILE", "EIO", "EACCES"])
+def test_an_export_plan_whose_second_listing_of_the_root_is_refused_says_it_never_not_listed(
+        at_a, manager, monkeypatch, caplog, errno_name):
+    """**N3 fix round 6, the same root at the export plan** (BACKLOG 122; probe 6's P6-3):
+    `plan_export` finds the workspace by a listing of the root, then reads the workspace list
+    for its item, and dropped that list's refusal (R1, `Listing.problem`): a root listing
+    refused there said "Not trainable: it is not listed now." Now R1's words, as at the first
+    listing; logged once; the next plan goes."""
+    import errno
+    import logging
+
+    from src.api.services import packages
+    from src.config import system_refusals
+    from tests.fixtures.refused_reads import CLASSES
+
+    world = at_a
+    root = Path(world.root)
+    real = Path.iterdir
+    seen = {"n": 0, "armed": True}
+    marker, refused = f"N3R6_PLAN_{errno_name}", CLASSES[errno_name]
+
+    def lister(self):
+        if seen["armed"] and Path(self) == root:
+            seen["n"] += 1
+            if seen["n"] == 2:
+                raise OSError(getattr(errno, errno_name), marker, str(self))
+        return real(self)
+
+    monkeypatch.setattr(Path, "iterdir", lister)
+    form = _form(world, name="ok")
+    caplog.clear()
+    with caplog.at_level(logging.WARNING):
+        problems = packages.check_export(form)
+    step = system_refusals.next_step(refused)
+    words = problems.get(packages.WORKSPACE, "")
+    assert words.startswith("The workspaces root ") and words.endswith(
+        f"cannot be listed ({system_refusals.words(refused, 'list')}). {step}"), problems
+    assert "not listed" not in words and marker not in words
+    logged = [rec for rec in caplog.records if rec.exc_info and marker in str(rec.exc_info[1])]
+    assert len(logged) == 1
+    seen["armed"] = False
+    assert packages.check_export(form) == {}
 
 
 def test_everything_here_already_is_said_and_refuses_the_start(world, made, drive, b,

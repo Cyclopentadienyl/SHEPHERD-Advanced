@@ -1352,6 +1352,25 @@ def check_member(source: Path, *, within: Path, size: int, sha256: str, shown: s
             pass
 
 
+def _naming(exc: OSError, source: Path) -> OSError:
+    """`exc`, an `OSError` of `source`'s open or read, naming `source` when it names no
+    file (a read's names none), so a caller tells it from the write beside it, which
+    names its target or nothing (N3 fix round 5, P5-2, 2026-12-20: an export said a read
+    of the server's own file the system refused as a drive removed)."""
+    if exc.filename is None:
+        exc.filename = str(source)
+    return exc
+
+
+def _source_pieces(pieces: Iterator[bytes], source: Path) -> Iterator[bytes]:
+    """`pieces` read from `source`, an `OSError` of the read naming it (`_naming`)."""
+    try:
+        yield from pieces
+    except OSError as exc:
+        _naming(exc, source)
+        raise
+
+
 def copy_member(source: Path, target: Path, *, within: Path, size: int, sha256: Optional[str],
                 advance: Optional[Callable[[int], None]] = None, chunk: int = 1 << 20,
                 shown: Optional[str] = None) -> str:
@@ -1389,18 +1408,24 @@ def copy_member(source: Path, target: Path, *, within: Path, size: int, sha256: 
     Raises:
         PackageRefused: ``unreadable`` or ``differs``, as `check_member`.
         OSError: the copy failed otherwise (the source's open or read, the
-            drive full, read-only or gone), `target` as it was.
+            drive full, read-only or gone), `target` as it was; one of the
+            source's open or read names the source (`_naming`).
     """
     source, target = Path(source), Path(target)
     shown = _shown(source, within) if shown is None else shown
-    with _open_member(source, within, shown) as handle:
+    try:
+        opened = _open_member(source, within, shown)
+    except OSError as exc:
+        _naming(exc, source)
+        raise
+    with opened as handle:
         try:
             times: Any = os.fstat(handle.fileno())
         except (AttributeError, OSError, ValueError):
             times = None
-        written, _ = publish_chunks(target, _member_pieces(
+        written, _ = publish_chunks(target, _source_pieces(_member_pieces(
             handle, size=size, sha256=sha256, shown=shown, advance=advance, chunk=chunk),
-            replace=False)
+            source), replace=False)
     if times is not None:
         try:
             os.utime(target, ns=(times.st_atime_ns, times.st_mtime_ns))

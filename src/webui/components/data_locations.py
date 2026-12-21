@@ -140,6 +140,11 @@ ROW_LOCKED = OPERATOR_ONLY
 UNREADABLE = ("Settings file cannot be read: the folders saved in it are unknown and not used. "
               "Save is off until the file is replaced. Folders set when the service started "
               "still apply.")
+#: The same notice for a read the system refused (BACKLOG 120: too many open files, permission
+#: denied, another cause), which no replacing corrects: its class's next step follows it.
+UNREADABLE_REFUSED = ("Settings file cannot be read: the folders saved in it are unknown and not "
+                      "used. Save is off until the server can read it. Folders set when the "
+                      "service started still apply.")
 #: A row whose value would come from an unreadable file (the notice says why).
 UNKNOWN = "Unknown: the settings file cannot be read"
 #: The box's placeholder: a hint, never information the page needs.
@@ -346,11 +351,12 @@ def notice_html(view: DeploymentView, access: Any) -> str:
     if not shown:
         return reason_line(PATHS_OPERATOR_ONLY)
     if view.file.problem:
-        then = (REPAIR_THEN if view.file.repairable else
-                "It cannot be opened: correct its permissions or the disk where it is. It is "
-                "never renamed.")
+        state, then = ((UNREADABLE_REFUSED, view.file.next_step) if view.file.next_step else
+                       (UNREADABLE, REPAIR_THEN if view.file.repairable else
+                        "It cannot be opened: correct its permissions or the disk where it is. "
+                        "It is never renamed."))
         return (f'<div class="shep-dl-notice shep-dl-error">'
-                f'{r.status_mark("error", UNREADABLE)}<p class="shep-sub">'
+                f'{r.status_mark("error", state)}<p class="shep-sub">'
                 f"{r.e(view.file.problem)}. {r.e(then)}</p></div>")
     if view.applicable:
         # A change a start-up setting holds back is said in its own row
@@ -643,7 +649,12 @@ def holds_words(key: str, resolved: Any) -> Tuple[Optional[str], Optional[str]]:
     every other list; review P4-R2, 2026-12-01), and while it holds none, where its contents
     will appear (`HOLDS`); None for no step. A list that cannot be read says so, with its
     reason, and no step. A folder with no list in `HOLDS` says nothing it holds:
-    ``(None, None)``."""
+    ``(None, None)``. **A folder inside it the system refused** (the source files folder's
+    role folders, `Listing.unread`; N3 fix round 2, N1, 2026-12-20), and a kept file whose
+    own read it refused (`SourceItem.refused`; fix round 5, P4-4), are said by
+    `_unread_words`, never counted as empty or counted alone: since fix round 1 that list
+    names them apart from its problem, and this line, reading the items and the problem
+    only, said "Holds no source file yet." with its step, or a count of the files alone."""
     from src.api.services import server_lists
 
     if key == KEY_TRAINING_EVIDENCE_DIRS:
@@ -653,11 +664,49 @@ def holds_words(key: str, resolved: Any) -> Tuple[Optional[str], Optional[str]]:
     reader, one, many, step = HOLDS[key]
     environ = {server_settings.SAVED_VARIABLES[key]: str(resolved)}
     listing = getattr(server_lists, reader)(environ=environ)
+    # A kept file whose own read the system refused (`SourceItem.refused`: its receipt's
+    # read, its digest folder's listing or check, its file's check; N3 fix round 5, P4-4)
+    # is said as a refused role folder is: the count of files was said alone. Each with its
+    # steps, the store's field (N3 fix round 7, P6-4). The source files' items only: a
+    # workspace whose dataset read was refused (`WorkspaceItem.refused`, fix round 6) is
+    # one the folder holds, said on its own row, and has no such words (it raised here).
+    unread = (*listing.unread, *((item.role, str(item.problem), item.steps)
+                                 for item in listing.items
+                                 if key == KEY_SOURCES_DIR and item.refused is not None))
+    if unread:
+        return _unread_words(listing, unread, one, many)
     if listing.items:
         return f"Holds {_count(len(listing.items) + listing.more, one, many)}.", None
     if listing.problem:
         return f"Its contents cannot be listed: {listing.problem.rstrip('.')}.", None
     return f"Holds no {one} yet.", step
+
+
+def _unread_words(listing: Any, unread: Any, one: str, many: str) -> tuple[str, str | None]:
+    """**What a checked folder holds while the system refused a read inside it**
+    (`unread`: `Listing.unread`, N3 fix round 2, N1; and each listed file whose own read
+    was refused, fix round 5, P4-4; each ``(role, words, steps)``): "Holds at least <n> …"
+    while the list gives items, else "Its contents cannot be listed", then each refused
+    read at its stage in the class's words (the store's own: "<folder> cannot be listed
+    (permission to list it is denied)", `source_store._unlisted`; "the receipt <name>
+    cannot be read (…)"), and as the step, each class's next step for the administrator
+    once (`system_refusals.NEXT_STEP`), never a count of the folder alone, "no … yet" or
+    where its contents will appear. An operator's line, so the folders are named (the
+    Usable line above names the folder checked). **The steps are the store's field**
+    (`StoredSource.steps`), the words' facts taken by them (`system_refusals.facts_of`;
+    N3 fix round 7, P6-4, 2026-12-21): the last "; " piece of the words had been taken
+    for the step, so a kept file whose two receipts were refused by two classes ended
+    "…then try again.." with one step inside the facts and the other as the step."""
+    from src.config.system_refusals import facts_of
+
+    said: list[str] = []
+    after: list[str] = []
+    for _role, words, steps in unread:
+        said.append(facts_of(str(words), steps).rstrip("."))
+        after += [step for step in steps if step not in after]
+    lead = (f"Holds at least {_count(len(listing.items) + listing.more, one, many)}"
+            if listing.items else "Its contents cannot be listed")
+    return f"{lead}: {'; '.join(said)}.", " ".join(after) or None
 
 
 def own_disk_words(key: str, resolved: Any) -> Optional[str]:
@@ -691,11 +740,18 @@ def check_words(key: str, text: Any) -> str:
     what that one is saved, applied and set at start as, as a Save checks it): "Usable" and the
     resolved path, then a line of its own saying what the folder holds and, while it holds
     nothing, the next step (`holds_words`; none for a folder the server does not list), and a
-    note under them where the rule has one."""
+    note under them where the rule has one. **The folders kept apart from it not known**, the
+    saved settings file that holds them not read (`server_settings.ApartNotKnown`; BACKLOG 120,
+    fix round 1, F1): "Cannot be checked" and the file's problem with its next step, never
+    "Usable", which compared it with none saved."""
     value = _value_of(key, text)
     if value is None:
         return r.status_mark("neutral", "Nothing to check: type a folder path first")
-    beside = (server_settings.apart_values(key) if key in server_settings.KEPT_APART else None)
+    try:
+        beside = (server_settings.apart_values(key) if key in server_settings.KEPT_APART
+                  else None)
+    except server_settings.ApartNotKnown as exc:
+        return r.status_mark("neutral", f"Cannot be checked: {exc}")
     try:
         resolved, note = server_settings.check_data_location(key, value, beside=beside)
     except ValueError as exc:

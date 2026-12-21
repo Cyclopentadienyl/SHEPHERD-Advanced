@@ -323,6 +323,184 @@ def test_a_lock_not_configured_refuses_every_start_before_anything(tmp_path, pop
     assert lock["unset"] is True and lock["configured"] is False and lock["problem"]
 
 
+@pytest.mark.parametrize("errno_name", ["EMFILE", "EACCES"])
+def test_a_lock_the_system_refuses_to_check_refuses_every_start_in_our_words(
+        tmp_path, popen, monkeypatch, caplog, inputs, errno_name):
+    """BACKLOG 117, R2 fix round 2 (N1 of the probe of `3816d3be`): with no descriptor
+    free, the first step of a GPU start that fails is the GPU lock's own check
+    (`gpu_lock._held` opens the lock file), and its refusal said "The GPU lock cannot be
+    used: the GPU lock <path> cannot be checked ([Errno 24] Too many open files:
+    '<path>') Nothing was started.", logging nothing: R2's words were reached only with
+    one to four descriptors free. A training and a test run refused there say the words of
+    a start the server could not make, by the cause's class, as a refused process does;
+    the status's lock says its class and the next step; the system's text is in the
+    service log only. Nothing is started. Fine-tune's children:
+    tests/unit/test_finetune_children.py."""
+    import errno
+    import logging
+
+    from src.utils import gpu_lock
+
+    marker = "S7R2_SYNTHETIC_LOCK_3a7f"
+    code = getattr(errno, errno_name)
+
+    def refused(path):
+        raise OSError(code, os.strerror(code), f"/srv/{marker}/{LOCK_FILE_NAME}")
+
+    monkeypatch.setattr(gpu_lock, "_held", refused)
+    calls = popen()
+    manager = TrainingManager()
+    with caplog.at_level(logging.WARNING):
+        replies = {"training": manager.start_training(base_start(tmp_path / "ws")),
+                   "the test run": manager.start_test(inputs)}
+        status = manager.get_status()
+    for subject, reply in replies.items():
+        # No process was tried: another cause says the lock was not checked (O2).
+        said = (f"The server has too many open files, so {subject} did not start. Ask the "
+                "administrator to check the open-file limit, then try again."
+                if errno_name == "EMFILE" else
+                f"The server could not check the GPU lock, so {subject} did not start. Ask "
+                "the administrator to check the service log for the cause, then try again.")
+        assert (reply["success"], reply["error"]) == (False, said)
+    assert calls.calls == [] and status["status"] == "idle" and manager.run_dir is None
+    shown = json.dumps({"replies": replies, "status": status}, default=str)
+    assert [text for text in (marker, "Errno", os.strerror(code)) if text in shown] == []
+    assert marker in caplog.text, "the system's text is in the service log"
+    assert status["gpu"]["lock"]["refused_by_system"] == (
+        "too_many_open_files" if errno_name == "EMFILE" else "other")
+
+
+def _saved_workspaces_folder(monkeypatch, root: Path) -> Path:
+    """The workspaces folder saved in Settings › Data locations, as the deployment
+    guides set it, and none in the environment: the lock's location is read from
+    the saved settings file. Returns that file."""
+    from src.config import deployment_settings as ds
+
+    root.mkdir(parents=True, exist_ok=True)
+    settings = Path(os.environ[ds.ENV_SETTINGS_FILE])
+    settings.parent.mkdir(parents=True, exist_ok=True)
+    settings.write_text(json.dumps({"format": ds.FORMAT,
+                                    "applied": {"workspaces_root": str(root)},
+                                    "saved": {"workspaces_root": str(root)}}))
+    monkeypatch.delenv(WORKSPACES_ROOT_ENV, raising=False)
+    return settings
+
+
+@pytest.mark.parametrize("errno_name", ["EMFILE", "ENFILE", "EIO", "EACCES", "EPERM"])
+def test_a_start_whose_saved_settings_the_system_refuses_says_its_class_and_the_next_goes_ahead(
+        tmp_path, popen, monkeypatch, caplog, inputs, errno_name):
+    """BACKLOG 120 (the probe of `db264a3a`, N4; Codex's review of 2026-12-19): with the
+    workspaces folder saved in Settings and the settings cache cold (Settings rewrote the
+    file), a read of the saved file the system refused made every GPU start say "The GPU
+    lock cannot be used: The saved settings file <path> cannot be read (OSError: <the
+    system's text>): … Fix it in Settings › Data locations. … Nothing was started.",
+    logging nothing, and refused every later start from the cache once the cause was gone.
+    A shortage of open files says the words of a start the server could not make, another
+    cause that the GPU lock was not checked, a permission refusal names the file and who
+    corrects it; the system's text is in the service log only; the next start, the cause
+    gone, goes ahead with no change to the file and no restart. *Fix round 1 (F1):* a test
+    run's start checks its report's place first, by the write rule, against the results
+    registry, which that file would hold: not known, so the start says that refusal, in
+    the same class's words and step, before the lock is read."""
+    import errno
+    import logging
+
+    from tests.fixtures.refused_reads import RefusedReads, identity, rewrite
+
+    marker = f"S120_SYNTHETIC_START_{errno_name}"
+    code = getattr(errno, errno_name)
+    settings = _saved_workspaces_folder(monkeypatch, tmp_path / "workspaces")
+    rewrite(settings)
+    before = identity(settings)
+    refused = RefusedReads(monkeypatch, settings, code, marker)
+    process = FakeProcess(pid=1)
+    calls = popen(process)
+    manager = TrainingManager()
+    with caplog.at_level(logging.WARNING):
+        replies = {"training": manager.start_training(base_start(tmp_path / "ws")),
+                   "the test run": manager.start_test(inputs)}
+        status = manager.get_status()
+    shown = json.dumps({"replies": replies, "status": status}, default=str)
+    assert [text for text in (marker, "Errno", "OSError", os.strerror(code)) if text in shown] == []
+    cause = {"ENFILE": "EMFILE", "EPERM": "EACCES"}.get(errno_name, errno_name)
+    words, step = {
+        "EMFILE": ("the server has too many open files", "check the open-file limit"),
+        "EIO": ("the system could not read it", "check the service log for the cause"),
+        "EACCES": ("permission to read it is denied", "check the file's permissions"),
+    }[cause]
+    said = {
+        "EMFILE": "The server has too many open files, so training did not start. Ask the "
+                  "administrator to check the open-file limit, then try again.",
+        "EIO": "The server could not check the GPU lock, so training did not start. Ask the "
+               "administrator to check the service log for the cause, then try again.",
+        "EACCES": f"The GPU lock cannot be checked: The saved settings file {settings} cannot "
+                  "be read (permission to read it is denied): the workspaces folder is not "
+                  "known. Ask the administrator to check the file's permissions, then try "
+                  "again. The GPU lock under it cannot be checked either, so every managed "
+                  "GPU job is refused until the file can be read. Nothing was started.",
+    }[cause]
+    assert (replies["training"]["success"], replies["training"]["error"]) == (False, said)
+    assert (replies["the test run"]["success"], replies["the test run"]["error"]) == (False, (
+        f"The test report {inputs.registry / 'versions' / inputs.version_label / 'reports'} "
+        "cannot be checked against the results registry, so it is not written: The saved "
+        f"settings file {settings} cannot be read ({words}): the results registry is not "
+        f"known. Ask the administrator to {step}, then try again. Nothing was started."))
+    assert calls.calls == [] and status["status"] == "idle" and manager.run_dir is None
+    assert marker in caplog.text and str(settings) in caplog.text, "the service log has it"
+    refused.armed = False
+    again = manager.start_training(base_start(tmp_path / "ws"))
+    assert again["success"] is True, again
+    assert len(calls.calls) == 1 and identity(settings) == before
+    process.finish(0)
+    ended(manager, "training")
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="RLIMIT_NOFILE is POSIX")
+def test_a_start_with_no_descriptor_free_and_the_folder_saved_in_settings_is_refused_then_goes(
+        tmp_path, popen, monkeypatch, caplog):
+    """BACKLOG 120 (the probe of `db264a3a`, N4, by real exhaustion): the workspaces folder
+    saved in Settings and the settings file just rewritten (a cold cache), a training start
+    with no descriptor free failed first at reading that file, and said "The GPU lock cannot
+    be used: The saved settings file <path> cannot be read (OSError: Too many open files):
+    the workspaces folder is not known. Fix it in Settings › Data locations. …", logging
+    nothing; with the descriptors back, the same start was refused again from the cache. It
+    says the open-file words with the next step, the cause is in the service log, and once
+    descriptors are free again the next start goes ahead, with no change to the file and no
+    restart."""
+    import errno
+    import logging
+
+    from tests.fixtures.refused_reads import NoFreeDescriptors, identity, rewrite
+
+    settings = _saved_workspaces_folder(monkeypatch, tmp_path / "workspaces")
+    first, second = FakeProcess(pid=1), FakeProcess(pid=2)
+    calls = popen(first, second)
+    manager = TrainingManager()
+    warm = manager.start_training(base_start(tmp_path / "ws"))      # imports, caches
+    assert warm["success"] is True, warm
+    first.finish(0)
+    ended(manager, "training")
+    rewrite(settings)                                                 # Settings' write
+    before = identity(settings)
+    reply = None
+    with caplog.at_level(logging.WARNING):
+        with NoFreeDescriptors():
+            reply = manager.start_training(base_start(tmp_path / "ws"))
+    status = manager.get_status()
+    shown = json.dumps({"reply": reply, "status": status}, default=str)
+    assert [text for text in ("Errno", "OSError", os.strerror(errno.EMFILE)) if text in shown] == []
+    assert (reply["success"], reply["error"]) == (
+        False, "The server has too many open files, so training did not start. Ask the "
+               "administrator to check the open-file limit, then try again.")
+    assert os.strerror(errno.EMFILE) in caplog.text and str(settings) in caplog.text
+    assert len(calls.calls) == 1, "nothing was started"
+    again = manager.start_training(base_start(tmp_path / "ws"))
+    assert again["success"] is True, again
+    assert len(calls.calls) == 2 and identity(settings) == before
+    second.finish(0)
+    ended(manager, "training")
+
+
 # --------------------------------------------------------------------------- serving
 def test_a_start_is_refused_while_this_service_serves_on_cuda_naming_inference(
         tmp_path, popen, inputs):
@@ -1122,6 +1300,236 @@ def test_a_failure_names_the_signal_that_ended_it(tmp_path, popen):
     assert status["status"] == "failed"
     assert status["error_message"].startswith("Process ended by SIGKILL")
     assert "CUDA out of memory" in status["error_message"]
+
+
+@pytest.mark.parametrize("kind, subject", [("test", "the test run"),
+                                           ("sources", "the source download")])
+@pytest.mark.parametrize("errno_name", ["EMFILE", "EACCES"])
+def test_a_process_of_any_kind_that_cannot_start_says_its_cause_in_our_words(
+        tmp_path, monkeypatch, caplog, inputs, kind, subject, errno_name):
+    """Codex's review of 768e217f, S7-R2: the start branch every job type shares
+    said "The <kind> process could not be started: <the exception's text>" (a
+    test run's and a data job's too, in the start's answer, the job's status and
+    a data job's record). Each kind says its cause's class in its own noun, the
+    text in the service log; the job is failed as before. Training's own:
+    tests/unit/test_finetune_children.py."""
+    import errno
+    import logging
+
+    marker = "S7R2_SYNTHETIC_REASON_9c4b"
+
+    def refused(*args, **kwargs):
+        raise OSError(getattr(errno, errno_name), marker)
+
+    monkeypatch.setattr("subprocess.Popen", refused)
+    manager = TrainingManager()
+    records = tmp_path / "records"
+    records.mkdir()
+    manager.open_records(records)
+    with caplog.at_level(logging.ERROR):
+        if kind == "test":
+            reply = manager.start_test(inputs)
+        else:
+            reply = manager.start_data_job(kind, job_id=manager.new_job_id(kind), args=[],
+                                           inputs={}, owned_paths=[], folders={})
+    said = (f"The server has too many open files, so {subject} did not start. Ask the "
+            "administrator to check the open-file limit, then try again."
+            if errno_name == "EMFILE" else
+            f"The server could not start the process for {subject}. Ask the administrator to "
+            "check the service log for the cause, then try again.")
+    assert (reply["success"], reply["status"], reply["error"]) == (False, "failed", said)
+    job = manager._last[kind]
+    assert (job.status, job.error_message, job.run_dir) == ("failed", said, None)
+    if kind != "test":
+        record = json.loads((records / f"{job.job_id}.json").read_text())
+        assert (record["status"], record["error_message"]) == ("failed", said)
+        assert manager.job_status(job.job_id)["error_message"] == said
+    assert marker not in json.dumps(reply)
+    assert marker in caplog.text, "the system's text is in the service log"
+
+
+#: N3 (BACKLOG 122): each errno a test injects, by its class, as a refusal says it, by
+#: the operation the system refused ("read", "list", "create").
+N3_CLASS = {"EMFILE": "open_files", "ENFILE": "open_files", "EIO": "other",
+            "EACCES": "permission", "EPERM": "permission"}
+N3_STEP = {"open_files": "check the open-file limit",
+           "other": "check the service log for the cause",
+           "permission": "check the file's permissions"}
+
+
+def n3_words(errno_name: str, verb: str) -> tuple[str, str]:
+    """The class's words for a refused `verb` and its next step, as N3 says them."""
+    refused = N3_CLASS[errno_name]
+    words = {"open_files": "the server has too many open files",
+             "other": f"the system could not {verb} it",
+             "permission": f"permission to {verb} it is denied"}[refused]
+    return words, f"Ask the administrator to {N3_STEP[refused]}, then try again."
+
+
+def _cold_cohort_registry(monkeypatch) -> None:
+    """The test run's start finds `src.evaluation.cohort_registry` not loaded yet, as the
+    first start of a service that has not listed a cohort version does (the probe of
+    wt/s7, N3: the start's import of it); the module and its name are given back after."""
+    import src.evaluation
+
+    monkeypatch.delitem(sys.modules, "src.evaluation.cohort_registry", raising=False)
+    monkeypatch.delattr(src.evaluation, "cohort_registry", raising=False)
+
+
+@pytest.mark.parametrize("errno_name", sorted(N3_CLASS))
+def test_a_test_run_whose_code_the_system_refuses_to_load_says_its_class_then_goes(
+        popen, monkeypatch, caplog, inputs, errno_name):
+    """**N3, a module load** (BACKLOG 122; Codex's R9 review of 2026-12-20; the probe of wt/s7,
+    N3, probe2_testrun.json): a test run's start loads the cohort registry's code on its first
+    use (`TestRunInputs.reports_dir`), and a read of that module the system refused escaped
+    `start_test` as the OSError itself, so the page answered with its unexpected error and
+    nothing said why. It is refused in our words, at its stage (the code that checks a test
+    run could not be loaded), with the class's next step; the service log has the module's
+    file and the exception; once the cause is gone the next start loads it and goes ahead."""
+    import errno
+    import importlib.machinery
+    import logging
+
+    marker = f"N3_SYNTHETIC_LOAD_{errno_name}"
+    code = getattr(errno, errno_name)
+    real = importlib.machinery.SourceFileLoader.get_data
+    armed = {"on": True}
+
+    def get_data(loader, path):
+        if armed["on"] and Path(path).name.startswith("cohort_registry."):
+            raise OSError(code, marker, str(path))
+        return real(loader, path)
+
+    _cold_cohort_registry(monkeypatch)
+    monkeypatch.setattr(importlib.machinery.SourceFileLoader, "get_data", get_data)
+    process = FakeProcess(pid=1)
+    calls = popen(process)
+    manager = TrainingManager()
+    with caplog.at_level(logging.WARNING):
+        try:
+            reply = manager.start_test(inputs)
+        except OSError as exc:
+            pytest.fail(f"the start raised the system's refusal ({type(exc).__name__})")
+    said = json.dumps({"reply": reply, "status": manager.get_test_status()}, default=str)
+    assert [text for text in (marker, "Errno", "OSError", "cohort_registry") if text in said] == []
+    words, step = n3_words(errno_name, "read")
+    assert (reply["success"], reply["status"], reply["error"]) == (False, "idle", (
+        f"The server could not load the code that checks a test run ({words}). {step} "
+        "Nothing was started."))
+    assert calls.calls == [] and manager.get_test_status()["status"] == "idle"
+    assert marker in caplog.text and "cohort_registry.py" in caplog.text
+    assert len([record for record in caplog.records if record.exc_info
+                and marker in str(record.exc_info[1])]) == 1, "logged once, where it is caught"
+    armed["on"] = False
+    again = manager.start_test(inputs)
+    assert again["success"] is True, again
+    process.finish(1)
+    ended(manager, "test")
+
+
+@pytest.mark.parametrize("stage", ["the report store", "the outcome's directory"])
+@pytest.mark.parametrize("errno_name", sorted(N3_CLASS))
+def test_a_test_run_whose_own_places_the_system_refuses_says_its_class_then_goes(
+        popen, monkeypatch, caplog, inputs, errno_name, stage):
+    """N3, a test run's other steps before its process (BACKLOG 122; the same start as the
+    module load): listing the version's report store and making the run's own directory
+    said "(<the system's text>)", e.g. "The report store … cannot be listed ([Errno 24] Too
+    many open files: '<path>') …". Each says its stage, the class in our words and the next
+    step; the service log has the place and the exception; the next start goes ahead."""
+    import errno
+    import logging
+    import tempfile
+
+    marker = f"N3_SYNTHETIC_TEST_PLACE_{errno_name}"
+    code = getattr(errno, errno_name)
+    armed = {"on": True}
+    if stage == "the report store":
+        real_listdir = os.listdir
+
+        def listdir(path="."):
+            if (armed["on"] and isinstance(path, (str, os.PathLike))
+                    and Path(path).name == "reports" and inputs.version_label in str(path)):
+                raise OSError(code, marker, str(path))
+            return real_listdir(path)
+
+        monkeypatch.setattr(os, "listdir", listdir)
+        words, step = n3_words(errno_name, "list")
+        said = (f"The report store {reports(inputs)} cannot be listed ({words}), so this run's "
+                f"report could not be told from others when it ends. {step} Nothing was started.")
+    else:
+        real_mkdtemp = tempfile.mkdtemp
+
+        def mkdtemp(*args, **kwargs):
+            if armed["on"] and kwargs.get("prefix") == "shepherd-test-job-":
+                raise OSError(code, marker, "/tmp/shepherd-test-job-n3")
+            return real_mkdtemp(*args, **kwargs)
+
+        monkeypatch.setattr(tempfile, "mkdtemp", mkdtemp)
+        words, step = n3_words(errno_name, "create")
+        said = (f"A directory for this run's outcome could not be made ({words}). {step} "
+                "Nothing was started.")
+    process = FakeProcess(pid=1)
+    calls = popen(process)
+    manager = TrainingManager()
+    with caplog.at_level(logging.WARNING):
+        reply = manager.start_test(inputs)
+    shown = json.dumps({"reply": reply, "status": manager.get_test_status()}, default=str)
+    assert [text for text in (marker, "Errno", "OSError") if text in shown] == []
+    assert (reply["success"], reply["error"]) == (False, said)
+    assert calls.calls == [] and manager.get_test_status()["status"] == "idle"
+    assert marker in caplog.text
+    armed["on"] = False
+    again = manager.start_test(inputs)
+    assert again["success"] is True, again
+    process.finish(1)
+    ended(manager, "test")
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="RLIMIT_NOFILE is POSIX")
+def test_a_test_run_with_no_descriptor_free_says_our_words_at_each_step_then_goes(
+        popen, monkeypatch, caplog, inputs):
+    """N3, a module load, by real exhaustion (BACKLOG 122; the probe of wt/s7, N3, k=0): with
+    no descriptor free and the cohort registry's code not loaded yet, the start raised
+    "OSError: [Errno 24] Too many open files: '<the module's path>'". It says the open-file
+    words at the module load; with the code loaded, at the GPU lock's check (S7-R2's
+    words); never the system's text; once descriptors are free again the next start goes
+    ahead."""
+    import errno
+    import logging
+
+    from tests.fixtures.refused_reads import NoFreeDescriptors
+
+    _cold_cohort_registry(monkeypatch)
+    process = FakeProcess(pid=1)
+    calls = popen(process)
+    manager = TrainingManager()
+    assert tm.measurement_device_refusal("cpu") is None        # the device's code, loaded
+    replies = {}
+    with caplog.at_level(logging.WARNING):
+        for when in ("not loaded", "loaded"):
+            if when == "loaded":
+                import src.evaluation.cohort_registry  # noqa: F401 - loaded, as a listing does
+            with NoFreeDescriptors():
+                try:
+                    replies[when] = manager.start_test(inputs)
+                except OSError as exc:
+                    replies[when] = f"raised {type(exc).__name__}"
+    shown = json.dumps(replies)
+    assert [text for text in ("Errno", "OSError", os.strerror(errno.EMFILE)) if text in shown] == []
+    assert replies == {
+        "not loaded": {"success": False, "status": "idle", "error": (
+            "The server could not load the code that checks a test run (the server has too "
+            "many open files). Ask the administrator to check the open-file limit, then try "
+            "again. Nothing was started.")},
+        "loaded": {"success": False, "status": "idle", "error": (
+            "The server has too many open files, so the test run did not start. Ask the "
+            "administrator to check the open-file limit, then try again.")}}
+    assert os.strerror(errno.EMFILE) in caplog.text and "cohort_registry.py" in caplog.text
+    assert calls.calls == []
+    again = manager.start_test(inputs)
+    assert again["success"] is True, again
+    process.finish(1)
+    ended(manager, "test")
 
 
 # --------------------------------------------------------------------------- a real child

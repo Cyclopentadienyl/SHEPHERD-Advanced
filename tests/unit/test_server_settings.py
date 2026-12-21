@@ -527,9 +527,12 @@ def test_the_module_is_importable_without_the_service():
     """It sits below `src.utils` so the D8 check and the GPU lock can read it:
     of the project it imports only the saved settings file's module
     (UI-06), which imports only the source URL rule (`kg_sources`, the
-    Datasets round) and, since review fix R12S-2 (2026-12-01), the plain-data
-    rule (`src.config.plain_data`), neither of which imports anything of the
-    project (the launcher reads them before anything starts)."""
+    Datasets round), since review fix R12S-2 (2026-12-01) the plain-data rule
+    (`src.config.plain_data`) and since BACKLOG 120 (2026-12-19) the one
+    classifier of the system's refusals (`src.config.system_refusals`), none of
+    which imports anything of the project (the launcher reads them before
+    anything starts). Since its fix round 1 (F4) this module reads the
+    classifier's classes too, for the GPU lock's lead (`gpu_lock_lead`)."""
     import ast
 
     from src.config import deployment_settings
@@ -541,15 +544,18 @@ def test_the_module_is_importable_without_the_service():
                   for alias in node.names}
         return {name for name in found if name and name.startswith("src")}
 
-    from src.config import kg_sources, plain_data
+    from src.config import kg_sources, plain_data, system_refusals
 
-    assert imports(ss) == {"src.config", "src.config.deployment_settings"}, imports(ss)
-    assert imports(deployment_settings) == {"src.config", "src.config.plain_data"}, imports(
+    assert imports(ss) == {"src.config", "src.config.deployment_settings",
+                           "src.config.system_refusals"}, imports(ss)
+    assert imports(deployment_settings) == {"src.config", "src.config.plain_data",
+                                            "src.config.system_refusals"}, imports(
         deployment_settings)
     assert "from src.config import kg_sources" in Path(deployment_settings.__file__).read_text(
         encoding="utf-8")
     assert imports(kg_sources) == set(), imports(kg_sources)
     assert imports(plain_data) == set(), imports(plain_data)
+    assert imports(system_refusals) == set(), imports(system_refusals)
 
 
 # ---------------------------------------------------------------------------
@@ -957,8 +963,143 @@ class TestAnUnreadableFile:
 
         monkeypatch.setattr(Path, "read_bytes", denied)
         read = ds.read_saved(environ)
-        assert "PermissionError: Permission denied" in read.problem and not read.repairable
+        # BACKLOG 120: the class in our words, never the system's ("PermissionError:
+        # Permission denied" until 2026-12-19).
+        assert read.problem == (f"The saved settings file {path} cannot be read (permission to "
+                                "read it is denied)") and not read.repairable
         assert "is not known" in ss.cohort_registry(environ).problem
+
+    #: Each class's words in the file's problem and its next step (BACKLOG 120).
+    REFUSED_WORDS = {
+        "too_many_open_files": ("the server has too many open files",
+                                "Ask the administrator to check the open-file limit, then try "
+                                "again."),
+        "permission": ("permission to read it is denied",
+                       "Ask the administrator to check the file's permissions, then try again."),
+        "other": ("the system could not read it",
+                  "Ask the administrator to check the service log for the cause, then try "
+                  "again."),
+    }
+
+    @pytest.mark.parametrize("errno_name", ["EMFILE", "ENFILE", "EIO", "EACCES", "EPERM"])
+    def test_a_read_the_system_refuses_says_its_class_and_the_next_request_reads_again(
+            self, saved_file, folders, monkeypatch, caplog, errno_name):
+        """BACKLOG 120 (Codex's review of 2026-12-19, CHECKS §1; the probe of `db264a3a`,
+        N4 and O1): `read_file` said an OSError as "(<Type>: <strerror>)", the system's
+        text, and `_read_path` cached that result by the file's identity, so one EMFILE
+        or EIO kept every reader failing until the file changed or the service restarted,
+        though reading it again worked; and every reader sent a resource shortage to
+        Settings to "fix it". The problem says the cause's class in our words, each
+        reader its next step for the administrator, never Settings; the exception is in
+        the service log once, with the file and its errno; and the next request reads
+        the file again and recovers with no change to the file."""
+        import logging
+
+        from tests.fixtures.refused_reads import CLASSES, RefusedReads, identity
+
+        marker = f"S120_SYNTHETIC_{errno_name}_7d2c"
+        path, environ = saved_file
+        _write_saved(path, {"workspaces_root": str(folders["workspaces"]),
+                            "registry": str(folders["registry"])})
+        before = identity(path)
+        refused = RefusedReads(monkeypatch, path, getattr(errno, errno_name), marker)
+        with caplog.at_level(logging.WARNING, logger=ds.__name__):
+            read = ds.read_saved(environ)
+        assert refused.hits == 1
+        words, step = self.REFUSED_WORDS[CLASSES[errno_name]]
+        assert read.problem == f"The saved settings file {path} cannot be read ({words})"
+        assert (read.refused_by_system, read.next_step, read.repairable) == (
+            CLASSES[errno_name], step, False)
+        assert read.applied == {} and read.saved == {}, "never read as empty or another file"
+        assert caplog.text.count(marker) == 1, "logged once, where it is caught"
+        assert str(path) in caplog.text and str(getattr(errno, errno_name)) in caplog.text
+        system = (marker, "Errno", "OSError", "PermissionError", "Error:",
+                  os.strerror(getattr(errno, errno_name)))
+        root = ss.workspaces_root(environ)
+        assert root.problem == f"{read.problem}: the workspaces folder is not known. {step}"
+        assert root.value is None and not root.unset and root.refused_by_system == CLASSES[
+            errno_name]
+        lock = ss.gpu_lock_location(environ)
+        assert lock.problem == (f"{root.problem} The GPU lock under it cannot be checked either, "
+                                "so every managed GPU job is refused until the file can be read.")
+        said = [setting.problem for setting in ss.all_settings(environ)[1:]] + [
+            lock.problem, ss.deployment_registry_refusal(Path("/x"), environ)]
+        for text in said:
+            assert text and "Fix it in" not in text and "Settings ›" not in text, text
+            assert [part for part in system if part in text] == [], text
+        # The cause gone: the next request reads the file again, with no change to it.
+        refused.armed = False
+        hits = refused.hits                      # each reader above read it again, refused
+        again = ds.read_saved(environ)
+        assert again is not read and again.problem is None and refused.hits == hits
+        assert again.applied["workspaces_root"] == str(folders["workspaces"])
+        assert ss.workspaces_root(environ).value == folders["workspaces"].resolve()
+        assert identity(path) == before, "recovered with no change to the file"
+
+    def test_a_parse_stays_cached_and_repairable_and_a_refused_read_is_never_cached(
+            self, saved_file, folders, monkeypatch):
+        """BACKLOG 120: only what was read is cached by the file's identity: content that
+        cannot be parsed stays a problem for that identity, repairable in Settings, as
+        before, and so is a directory where the file should be, fixed where it is; a read
+        the system refused is read again at the next request."""
+        from src.utils import settings_store
+        from tests.fixtures.refused_reads import RefusedReads
+
+        path, environ = saved_file
+        _write_saved(path, {"workspaces_root": str(folders["workspaces"])})
+        refused = RefusedReads(monkeypatch, path, errno.EIO, "S120_SYNTHETIC_CACHE_41aa")
+        failed = ds.read_saved(environ)
+        refused.armed = False
+        again = ds.read_saved(environ)
+        assert again is not failed and again.problem is None, "a refused read is never cached"
+        assert failed.refused_by_system == "other" and refused.hits == 1
+        path.write_text("{ not json")                                # a new identity
+        reads = []
+        real = Path.read_bytes
+        monkeypatch.setattr(Path, "read_bytes",
+                            lambda self: reads.append(self) or real(self))
+        first, second = ds.read_saved(environ), ds.read_saved(environ)
+        assert second is first and len(reads) == 1, "a parse is cached by identity"
+        assert first.repairable and first.refused_by_system is None and first.next_step is None
+        assert ss.workspaces_root(environ).problem.endswith(
+            "the workspaces folder is not known. Fix it in Settings › Data locations.")
+        assert settings_store.replace_unreadable(environ).replaced
+        assert ds.read_saved(environ).problem is None and not ds.read_saved(environ).exists
+        path.mkdir()                                                 # a directory, as before
+        read = ds.read_saved(environ)
+        assert read.problem == f"The saved settings file {path} cannot be read (it is a directory)"
+        assert (read.repairable, read.refused_by_system, read.next_step) == (False, None, None)
+        assert ss.workspaces_root(environ).problem.endswith("Fix it in Settings › Data locations.")
+
+    def test_a_start_keeps_its_reading_and_the_next_request_reads_the_file_again(
+            self, saved_file, folders, monkeypatch, caplog):
+        """BACKLOG 120: one start reads the file once (`one_reading`), so all of its
+        readers say the one refused read, logged once; its check under the runner's lock
+        finds the file readable again and has the start resolved from a new reading
+        (`HeldReading.in_effect`); a request after the start reads the file again."""
+        import logging
+
+        from tests.fixtures.refused_reads import RefusedReads, rewrite
+
+        marker = "S120_SYNTHETIC_HELD_0b3e"
+        path, environ = saved_file
+        _write_saved(path, {"workspaces_root": str(folders["workspaces"])})
+        rewrite(path)                                                # a cold cache
+        refused = RefusedReads(monkeypatch, path, errno.EMFILE, marker)
+        with caplog.at_level(logging.WARNING, logger=ds.__name__):
+            with ds.one_reading(environ) as held:
+                refused.armed = False                                # the cause is gone
+                reads = [ds.read_saved(environ) for _ in range(3)]
+                problems = {ss.workspaces_root(environ).problem,
+                            ss.gpu_lock_location(environ).problem.split(" The GPU lock")[0]}
+                assert all(read is held.saved for read in reads), "the start's one reading"
+                assert len(problems) == 1 and marker not in problems.pop()
+                assert held.in_effect() is False and held.superseded
+                assert held.saved.refused_by_system == "too_many_open_files"
+        assert refused.hits == 1 and caplog.text.count(marker) == 1
+        after = ds.read_saved(environ)
+        assert after.problem is None and after is not held.saved
+        assert ss.workspaces_root(environ).value == folders["workspaces"].resolve()
 
     def test_reads_are_cached_and_a_rewrite_is_read_again(self, saved_file, folders,
                                                          monkeypatch):
@@ -972,8 +1113,9 @@ class TestAnUnreadableFile:
         write_json_atomic(path, {"format": FORMAT, "applied": {"workspaces_root": str(a)}})
         assert ss.workspaces_root(environ).value == a.resolve()
         reads = []
-        real = ds.read_file
-        monkeypatch.setattr(ds, "read_file", lambda p: reads.append(p) or real(p))
+        real = Path.read_bytes
+        monkeypatch.setattr(Path, "read_bytes",
+                            lambda self: (reads.append(self) if self == path else None) or real(self))
         for _ in range(5):
             ss.workspaces_root(environ)
         assert reads == []
@@ -1116,6 +1258,184 @@ class TestSavingApplyingAndRepairing:
         assert not outcome.replaced and "never renamed" in outcome.message
         assert path.exists() and list(path.parent.glob("*.unreadable-*")) == []
 
+    @pytest.mark.parametrize("errno_name, step", [
+        ("EMFILE", "Ask the administrator to check the open-file limit, then try again."),
+        ("EIO", "Ask the administrator to check the service log for the cause, then try again."),
+        ("EACCES", "Ask the administrator to check the file's permissions, then try again."),
+    ])
+    def test_a_read_the_system_refuses_is_never_written_over_and_says_its_next_step(
+            self, store, saved_file, folders, monkeypatch, errno_name, step):
+        """BACKLOG 120: Save, Apply and Replace read the file under its lock
+        (`read_file`) and said the system's text ("(OSError: …)"), Save then asking to
+        replace the file and Replace to fix "its permissions, or the disk" for a
+        shortage of open files. Each refuses, writing and renaming nothing, in the
+        class's words and next step; the next one, the cause gone, goes ahead."""
+        from tests.fixtures.refused_reads import RefusedReads, identity
+
+        marker = f"S120_SYNTHETIC_STORE_{errno_name}"
+        path, environ = saved_file
+        _write_saved(path, {"workspaces_root": str(folders["workspaces"])},
+                     saved={"workspaces_root": str(folders["other"])})
+        before = identity(path)
+        refused = RefusedReads(monkeypatch, path, getattr(errno, errno_name), marker)
+        outcomes = (store.save({"registry": str(folders["registry"])}, environ),
+                    store.apply_saved(environ), store.replace_unreadable(environ))
+        said = [outcome.message for outcome in outcomes]
+        assert [text for text in said if marker in text or "Errno" in text] == []
+        problem = ds.read_file(path).problem
+        assert said == [f"Nothing was saved: {problem}. {step}",
+                        f"Nothing was applied: {problem}. {step}",
+                        f"Nothing was replaced: {problem}. {step} It is never renamed."]
+        assert not any(getattr(outcome, flag, False) for outcome in outcomes
+                       for flag in ("saved", "applied", "replaced"))
+        refused.armed = False
+        assert identity(path) == before and list(path.parent.glob("*.unreadable-*")) == []
+        assert store.apply_saved(environ).applied
+        assert ss.workspaces_root(environ).value == folders["other"].resolve()
+
+    #: N3 (BACKLOG 122): each errno a test injects, by its class, and its next step.
+    N3_CLASS = {"EMFILE": "open_files", "ENFILE": "open_files", "EIO": "other",
+                "EACCES": "permission", "EPERM": "permission"}
+    N3_STEP = {"open_files": "Ask the administrator to check the open-file limit, then try again.",
+               "other": "Ask the administrator to check the service log for the cause, then "
+                        "try again.",
+               "permission": "Ask the administrator to check the file's permissions, then try "
+                             "again."}
+
+    def n3_clause(self, errno_name: str, verb: str) -> tuple:
+        refused = self.N3_CLASS[errno_name]
+        words = {"open_files": "the server has too many open files",
+                 "other": f"the system could not {verb} it",
+                 "permission": f"permission to {verb} it is denied"}[refused]
+        return words, self.N3_STEP[refused]
+
+    @pytest.mark.parametrize("errno_name", ["EMFILE", "ENFILE", "EIO", "EACCES", "EPERM"])
+    def test_a_lock_the_system_refuses_to_open_is_said_at_its_stage_and_the_next_goes_ahead(
+            self, store, saved_file, folders, monkeypatch, caplog, errno_name):
+        """**N3, a lock open** (BACKLOG 122; Codex's R9 review of 2026-12-20; the probe of
+        wt/s120, O2): Save, Apply and Replace take the settings file's lock first, and an
+        open of it the system refused said "Nothing was saved: <file> cannot be written
+        ([Errno 24] Too many open files: '<file>.lock')" ("Saved, not applied yet: …",
+        "… cannot be renamed (…)"): the system's text, and a write that was never tried.
+        Each says the lock could not be opened, in the class's words and step, changing
+        nothing; the service log has the lock file and the exception; once the cause is gone
+        the next Apply goes ahead, with no change to the file and no restart."""
+        import logging
+
+        from src.utils import file_lock
+        from tests.fixtures.refused_reads import identity
+
+        marker = f"N3_SYNTHETIC_LOCK_{errno_name}"
+        code = getattr(errno, errno_name)
+        path, environ = saved_file
+        _write_saved(path, {"workspaces_root": str(folders["workspaces"])},
+                     saved={"workspaces_root": str(folders["other"])})
+        before = identity(path)
+        lock = path.with_name(path.name + ".lock")
+        real = file_lock.open_lock_file
+        armed = {"on": True}
+
+        def refused(lock_path, *args, **kwargs):
+            if armed["on"] and Path(lock_path) == lock:
+                raise OSError(code, marker, str(lock_path))
+            return real(lock_path, *args, **kwargs)
+
+        monkeypatch.setattr(file_lock, "open_lock_file", refused)
+        with caplog.at_level(logging.WARNING):
+            outcomes = (store.save({"registry": str(folders["registry"])}, environ),
+                        store.apply_saved(environ), store.replace_unreadable(environ))
+        said = [outcome.message for outcome in outcomes]
+        assert [text for text in said if marker in text or "Errno" in text] == []
+        words, step = self.n3_clause(errno_name, "open")
+        clause = f"the settings file's lock {lock} cannot be opened ({words}). {step}"
+        assert said == [f"Nothing was saved: {clause}", f"Saved, not applied yet: {clause}",
+                        f"Nothing was replaced: {clause}"]
+        assert not any(getattr(outcome, flag, False) for outcome in outcomes
+                       for flag in ("saved", "applied", "replaced"))
+        assert marker in caplog.text and str(lock) in caplog.text
+        assert len([record for record in caplog.records if record.exc_info
+                    and marker in str(record.exc_info[1])]) == 3, "once for each, where caught"
+        armed["on"] = False
+        assert identity(path) == before
+        assert store.apply_saved(environ).applied
+        assert ss.workspaces_root(environ).value == folders["other"].resolve()
+
+    @pytest.mark.parametrize("errno_name", ["EMFILE", "EIO", "EACCES"])
+    def test_a_write_or_rename_the_system_refuses_says_its_stage_and_class(
+            self, store, saved_file, folders, monkeypatch, caplog, errno_name):
+        """N3, the same catch's other stages (BACKLOG 122): with the lock taken, the file's
+        write (Save, Apply) and an unreadable file's rename (Replace) said "(<the system's
+        text>)". Each says its stage, the class in our words and the next step."""
+        import logging
+
+        marker = f"N3_SYNTHETIC_WRITE_{errno_name}"
+        code = getattr(errno, errno_name)
+        path, environ = saved_file
+        _write_saved(path, {"workspaces_root": str(folders["workspaces"])},
+                     saved={"workspaces_root": str(folders["other"])})
+        real_write, real_rename = store.write_json_atomic, os.rename
+
+        def write(target, *args, **kwargs):
+            if Path(target) == path:
+                raise OSError(code, marker, str(target))
+            return real_write(target, *args, **kwargs)
+
+        def rename(source, target, *args, **kwargs):
+            if Path(source) == path:
+                raise OSError(code, marker, str(source), str(target))
+            return real_rename(source, target, *args, **kwargs)
+
+        monkeypatch.setattr(store, "write_json_atomic", write)
+        monkeypatch.setattr(os, "rename", rename)
+        with caplog.at_level(logging.WARNING):
+            saved = store.save({"registry": str(folders["registry"])}, environ)
+            applied = store.apply_saved(environ)
+            path.write_text("{not json")
+            replaced = store.replace_unreadable(environ)
+        said = [saved.message, applied.message, replaced.message]
+        assert [text for text in said if marker in text or "Errno" in text] == []
+        write_words, step = self.n3_clause(errno_name, "write")
+        rename_words, _ = self.n3_clause(errno_name, "rename")
+        assert said == [f"Nothing was saved: {path} cannot be written ({write_words}). {step}",
+                        f"Saved, not applied yet: {path} cannot be written ({write_words}). "
+                        f"{step}",
+                        f"Nothing was replaced: {path} cannot be renamed ({rename_words}). "
+                        f"{step}"]
+        assert not (saved.saved or applied.applied or replaced.replaced)
+        assert path.read_text() == "{not json" and list(path.parent.glob("*.unreadable-*")) == []
+        assert marker in caplog.text and str(path) in caplog.text
+
+    @pytest.mark.skipif(not Path("/proc/self/fd").is_dir(), reason="RLIMIT_NOFILE, /proc/self/fd")
+    def test_with_no_descriptor_free_save_apply_and_replace_say_the_lock_s_words(
+            self, store, saved_file, folders, caplog):
+        """N3, a lock open, by real exhaustion (BACKLOG 122; the probe of wt/s120, O2, k=0):
+        Save, Apply and Replace with no descriptor free said the system's text for the
+        lock's open. Each says the lock's open-file words; once descriptors are free again
+        Apply goes ahead, with no change to the file."""
+        import logging
+
+        from tests.fixtures.refused_reads import NoFreeDescriptors, identity
+
+        path, environ = saved_file
+        _write_saved(path, {"workspaces_root": str(folders["workspaces"])},
+                     saved={"workspaces_root": str(folders["other"])})
+        before = identity(path)
+        lock = path.with_name(path.name + ".lock")
+        with caplog.at_level(logging.WARNING):
+            with NoFreeDescriptors():
+                outcomes = (store.save({"registry": str(folders["registry"])}, environ),
+                            store.apply_saved(environ), store.replace_unreadable(environ))
+        said = [outcome.message for outcome in outcomes]
+        assert [text for text in said if "Errno" in text or os.strerror(errno.EMFILE) in text] == []
+        clause = (f"the settings file's lock {lock} cannot be opened (the server has too many "
+                  "open files). Ask the administrator to check the open-file limit, then try "
+                  "again.")
+        assert said == [f"Nothing was saved: {clause}", f"Saved, not applied yet: {clause}",
+                        f"Nothing was replaced: {clause}"]
+        assert os.strerror(errno.EMFILE) in caplog.text and str(lock) in caplog.text
+        assert identity(path) == before
+        assert store.apply_saved(environ).applied
+
     def test_an_apply_waits_while_a_gpu_lock_the_old_values_name_is_held(
             self, store, saved_file, folders):
         """A command started by hand holds the lock under the applied root:
@@ -1133,6 +1453,58 @@ class TestSavingApplyingAndRepairing:
             assert "press Apply then, or it applies at the next start" in outcome.message
             assert ss.workspaces_root(environ).value == folders["workspaces"].resolve()
         assert store.apply_saved(environ).applied
+        assert ss.workspaces_root(environ).value == folders["other"].resolve()
+
+    @pytest.mark.parametrize("shots", [None, 2])
+    def test_an_apply_whose_check_of_the_old_lock_s_place_the_system_refuses_applies_nothing(
+            self, store, saved_file, folders, monkeypatch, caplog, shots):
+        """BACKLOG 120, fix round 2, G3 (the probe of wt/s120's f1f2057d): Apply of a new
+        workspaces folder takes the GPU lock under the old one, unless the write rule
+        refuses that place, when it only probes it. A read of the saved file the system
+        refused after Apply's own (the cache cold) made the lock's place "not known",
+        which `place_refused` took as refused: the old lock was never taken, and the new
+        folder was applied ("Applied: the saved data locations are now in use."), so a
+        GPU job under the old folder could start in between. A place not known refuses
+        the Apply, in the class's words and step, taking and writing nothing; the next
+        Apply, the cause gone, takes the old lock and applies."""
+        import logging
+
+        from src.utils import gpu_lock
+        from tests.fixtures.refused_reads import RefusedReads, identity, rewrite
+
+        path, environ = saved_file
+        _write_saved(path, {"workspaces_root": str(folders["workspaces"])},
+                     saved={"workspaces_root": str(folders["other"])})
+        rewrite(path)                                          # Settings' write: a cold cache
+        before = identity(path)
+        old_lock = folders["workspaces"].resolve() / ss.GPU_LOCK_FILE_NAME
+        taken = []
+        real = gpu_lock.GpuLock.acquire
+
+        def acquire(lock, *args, **kwargs):
+            taken.append(lock.path)
+            return real(lock, *args, **kwargs)
+
+        monkeypatch.setattr(gpu_lock.GpuLock, "acquire", acquire)
+        marker = "S120_SYNTHETIC_APPLY_LOCK"
+        refused = RefusedReads(monkeypatch, path, errno.EIO, marker, shots=shots, skip=1)
+        with caplog.at_level(logging.WARNING):
+            outcome = store.apply_saved(environ)
+        refused.armed = False                                  # the cause gone
+        assert refused.hits >= 2, "Apply's own read went ahead; later ones were refused"
+        assert (outcome.applied, taken) == (False, []), outcome.message
+        assert identity(path) == before, "nothing was written"
+        assert outcome.message.startswith(
+            f"Nothing was applied: The GPU lock {old_lock} cannot be checked against "), (
+            outcome.message)
+        assert (f"so it is not written: The saved settings file {path} cannot be read (the "
+                "system could not read it): ") in outcome.message
+        assert outcome.message.endswith(
+            "Ask the administrator to check the service log for the cause, then try again.")
+        assert [text for text in (marker, "Errno", "OSError") if text in outcome.message] == []
+        assert marker in caplog.text, "the system's text is in the service log"
+        again = store.apply_saved(environ)
+        assert again.applied and taken == [old_lock], (again.message, taken)
         assert ss.workspaces_root(environ).value == folders["other"].resolve()
 
     def test_an_apply_waits_for_the_lock_in_effect_too(self, store, saved_file, folders):
@@ -1458,6 +1830,144 @@ class TestTheOneViewOfTheDataLocations:
             "The settings file named when the service started is refused")
         root = next(f for f in answer["fields"] if f["key"] == "workspaces_root")
         assert root["problem"].startswith("Workspaces folder is not known")
+
+    @pytest.mark.parametrize("errno_name", ["EMFILE", "EIO", "EACCES"])
+    def test_a_read_the_system_refuses_is_said_without_its_text_to_either_viewer(
+            self, saved_file, folders, monkeypatch, errno_name):
+        """BACKLOG 120: the one view (Settings, the route, the command's ``show``) said
+        the saved file's problem with the system's text ("(OSError: …)"), to a read-only
+        viewer too, with its path hidden; a read-only viewer read the GPU lock "refused
+        until the workspaces folder is corrected", a content error, for a shortage of
+        open files. Each viewer reads the class's words, the path as before (shown to an
+        operator, hidden from any other), never the exception's text; the next view, the
+        cause gone, is the file's."""
+        import json
+
+        from src.utils.deployment_view import as_dict, deployment_view, text_lines
+        from tests.fixtures.refused_reads import RefusedReads
+
+        marker = f"S120_SYNTHETIC_VIEW_{errno_name}"
+        path, environ = saved_file
+        _write_saved(path, {"workspaces_root": str(folders["workspaces"])})
+        refused = RefusedReads(monkeypatch, path, getattr(errno, errno_name), marker)
+        view = deployment_view(environ)
+        answers = {access: as_dict(view, paths_shown=access == "operator")
+                   for access in ("read-only", "operator")}
+        said = {**{access: json.dumps(answer, ensure_ascii=False)
+                   for access, answer in answers.items()},
+                "text": "\n".join(text_lines(view))}
+        assert [place for place, text in said.items()
+                if marker in text or "Errno" in text or "OSError" in text] == []
+        assert str(path) in said["operator"] and str(path) not in said["read-only"]
+        hidden = answers["read-only"]
+        assert hidden["settings_file"]["problem"] == (
+            view.file.problem.replace(str(path), "a server path"))
+        # The GPU chip's words (fix round 1, F4): a lock not checked, for every class (fix
+        # round 2, G5: a permission refusal of the file read "cannot be used").
+        lead = ("The GPU lock cannot be checked: managed jobs are refused until the server "
+                "can check it.")
+        assert hidden["gpu_lock"]["problem"] == (
+            f"{lead} An operator sees why in Settings › Data locations.")
+        assert "corrected" not in said["read-only"]
+        refused.armed = False
+        assert deployment_view(environ).field("workspaces_root").value == str(
+            folders["workspaces"].resolve())
+
+    @pytest.mark.parametrize("errno_name", ["EMFILE", "EIO"])
+    def test_one_view_is_one_reading_of_the_file(self, saved_file, folders, monkeypatch,
+                                                 errno_name):
+        """BACKLOG 120, fix round 1, F3: a read the system refused is no longer cached,
+        and the view read the file once for its own line and again for each location and
+        the GPU lock, so a fault that cleared within one view said the file "cannot be
+        read" while every location was in effect from it. One view is one reading
+        (`deployment_settings.one_reading`): the file, each location and the lock agree;
+        the next view reads the file again."""
+        from src.utils.deployment_view import deployment_view
+        from tests.fixtures.refused_reads import RefusedReads, rewrite
+
+        path, environ = saved_file
+        _write_saved(path, {"workspaces_root": str(folders["workspaces"]),
+                            "registry": str(folders["registry"])})
+        rewrite(path)
+        refused = RefusedReads(monkeypatch, path, getattr(errno, errno_name),
+                               f"S120_SYNTHETIC_ONE_VIEW_{errno_name}", shots=1)
+        view = deployment_view(environ)
+        assert refused.hits == 1 and not refused.armed
+        assert view.file.problem is not None and view.file.next_step is not None
+        in_effect = {item.key: item.value for item in view.fields if item.value is not None}
+        assert in_effect == {}
+        assert all(item.problem and item.problem.startswith(view.file.problem)
+                   for item in view.fields), [item.problem for item in view.fields]
+        assert view.gpu_lock.value is None and view.gpu_lock.refused_by_system
+        again = deployment_view(environ)
+        assert again.file.problem is None
+        assert again.field("registry").value == str(folders["registry"].resolve())
+        assert again.gpu_lock.value == folders["workspaces"].resolve() / ss.GPU_LOCK_FILE_NAME
+
+    @pytest.mark.parametrize("cause", ["EMFILE", "EIO", "EACCES", "inside", "directory",
+                                       "malformed"])
+    def test_the_view_s_gpu_lock_is_the_lock_s_state(self, saved_file, folders, monkeypatch,
+                                                     cause):
+        """BACKLOG 120, fix round 2, G2 (the probe of wt/s120's f1f2057d): the workspaces
+        folder set at start and the source files folder saved in Settings, the lock's place
+        is checked against that folder (the write rule). With the saved file's read refused,
+        `lock_state` (the GPU chip, every GPU start) said the lock "cannot be checked against
+        the source files folder", while the view (Settings, ``GET
+        /api/v1/settings/deployment``, ``show``) read only the lock's location and said it
+        configured with no problem, for either viewer; the same for a source files folder
+        saved inside the workspaces folder, the file readable ("inside": the chip "not
+        usable", the view configured). The view's lock is the lock's state, by one rule
+        (`gpu_lock.lock_place`): not configured, the same problem for an operator, the
+        chip's lead for anyone else; the next view, the cause gone, finds it. The probe of
+        `dccd91b6`, H1: with the saved file a directory or malformed ("directory",
+        "malformed"), and for "inside", the read-only view said the lock is refused "until
+        the workspaces folder is corrected", though the workspaces folder set at start is
+        usable; it says the chip's lead, never a folder to correct."""
+        import json
+
+        from src.utils.deployment_view import OPERATOR_SEES_WHY, as_dict, deployment_view
+        from src.utils.gpu_lock import lock_state
+        from tests.fixtures.refused_reads import RefusedReads, rewrite
+
+        path, environ = saved_file
+        sources = folders["other"] if cause != "inside" else folders["workspaces"] / "inside"
+        sources.mkdir(exist_ok=True)
+        _write_saved(path, {"sources_dir": str(sources), "intake_dir": str(folders["intake"])})
+        environ = {**environ, ss.ENV_WORKSPACES_ROOT: str(folders["workspaces"])}
+        rewrite(path)                                          # Settings' write: a cold cache
+        system = cause.startswith("E")
+        if cause == "directory":
+            path.unlink()
+            path.mkdir()
+        elif cause == "malformed":
+            path.write_text("{not json", encoding="utf-8")
+        marker = f"S120_SYNTHETIC_VIEW_LOCK_{cause}"
+        refused = RefusedReads(monkeypatch, path, getattr(errno, cause, 0), marker,
+                               armed=system)
+        state = lock_state(environ)
+        view = deployment_view(environ)
+        answers = {access: as_dict(view, paths_shown=access == "operator")["gpu_lock"]
+                   for access in ("read-only", "operator")}
+        assert state["configured"] is False and state["problem"], state
+        lead = ss.GPU_LOCK_NOT_CHECKED if system else ss.GPU_LOCK_NOT_USABLE
+        assert answers["operator"] == {"path": None, "configured": False,
+                                       "problem": state["problem"]}
+        assert answers["read-only"]["configured"] is False
+        assert answers["read-only"]["problem"].startswith(lead), answers["read-only"]
+        assert OPERATOR_SEES_WHY.split(" ", 1)[1] in answers["read-only"]["problem"]
+        assert "workspaces folder" not in answers["read-only"]["problem"]
+        assert [text for text in (marker, "Errno", "OSError", str(path), str(sources))
+                if text in json.dumps(answers["read-only"])] == []
+        refused.armed = False
+        if cause in ("directory", "malformed"):
+            if path.is_dir():
+                path.rmdir()
+            _write_saved(path, {"sources_dir": str(sources),
+                                "intake_dir": str(folders["intake"])})
+        if cause != "inside":
+            again = as_dict(deployment_view(environ), paths_shown=True)["gpu_lock"]
+            assert (again["configured"], again["problem"]) == (True, None)
+            assert lock_state(environ)["configured"] is True
 
     @pytest.mark.parametrize("case", ["mode not set", "mode not M1", "no workspaces folder",
                                       "workspaces folder refused", "settings file refused",

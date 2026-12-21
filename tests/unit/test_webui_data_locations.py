@@ -488,6 +488,154 @@ def test_an_unreadable_file_has_one_notice_and_replace_keeps_a_copy(dl, monkeypa
     assert dl.NOTHING_SET in panel["notice"]["value"]
 
 
+@pytest.mark.parametrize("errno_name, step", [
+    ("EMFILE", "Ask the administrator to check the open-file limit, then try again."),
+    ("EIO", "Ask the administrator to check the service log for the cause, then try again."),
+    ("EACCES", "Ask the administrator to check the file's permissions, then try again."),
+])
+def test_a_read_the_system_refuses_has_its_class_in_the_notice_and_no_replace(
+        dl, monkeypatch, tmp_path, errno_name, step):
+    """BACKLOG 120 (Codex's review of 2026-12-19, CHECKS §1): the notice said the system's
+    text, "The saved settings file <path> cannot be read (OSError: <strerror>). It cannot be
+    opened: correct its permissions or the disk where it is. …", under "Save is off until
+    the file is replaced", for a shortage of open files too. The notice says the class's
+    words and its next step for the administrator, Save is off until the server can read
+    the file, nothing offers to replace it, a read-only viewer reads no path and no text of
+    the system's, and the next read, the cause gone, is the file's, from the same file."""
+    import errno
+    import html
+
+    from tests.fixtures.refused_reads import RefusedReads, identity
+
+    marker = f"S120_SYNTHETIC_PAGE_{errno_name}"
+    root = tmp_path / "ws-saved"
+    root.mkdir()
+    path = os.environ[ENV_SETTINGS_FILE]
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w", encoding="utf-8") as handle:
+        json.dump({"format": "shepherd-deployment-settings/1",
+                   "applied": {"workspaces_root": str(root)},
+                   "saved": {"workspaces_root": str(root)}}, handle)
+    before = identity(path)
+    refused = RefusedReads(monkeypatch, path, getattr(errno, errno_name), marker)
+    request = operator_request(monkeypatch)
+    rows, panel = _parts(dl, dl._on_locations_open(request))
+    notice = panel["notice"]["value"]
+    assert marker not in json.dumps([rows, panel], default=str), "never the system's text"
+    words = {"EMFILE": "the server has too many open files",
+             "EIO": "the system could not read it",
+             "EACCES": "permission to read it is denied"}[errno_name]
+    assert ("Settings file cannot be read: the folders saved in it are unknown and not used. "
+            "Save is off until the server can read it. Folders set when the service started "
+            "still apply.") in notice
+    assert html.escape(f"The saved settings file {path} cannot be read ({words}). {step}",
+                       quote=True) in notice
+    assert "replaced" not in notice and "permissions or the disk" not in notice
+    assert panel["repair"]["visible"] is False
+    assert all(rows[key]["save"]["interactive"] is False for key in KEYS)
+    monkeypatch.delenv("SHEPHERD_DEPLOYMENT_MODE", raising=False)
+    hidden = _parts(dl, dl._on_locations_open(gradio_request()))
+    said = {"operator": json.dumps([rows, panel], default=str),
+            "read-only": json.dumps(hidden, default=str)}
+    assert [access for access, text in said.items()
+            if marker in text or "Errno" in text or "OSError" in text] == []
+    assert path not in said["read-only"]
+    refused.armed = False
+    rows, panel = _parts(dl, dl._on_locations_open(operator_request(monkeypatch)))
+    assert "cannot be read" not in panel["notice"]["value"]
+    assert str(root.resolve()) in re.sub(r"<[^>]+>", "", rows["workspaces_root"]["state"]["value"])
+    assert identity(path) == before
+
+
+def _saved_folders(tmp_path) -> tuple:
+    """The workspaces and source files folders saved and applied in Settings, the settings
+    file just written by a new inode (a cold cache, as Settings' Save leaves it)."""
+    from tests.fixtures.refused_reads import rewrite
+
+    folders = {"workspaces_root": tmp_path / "ws-saved", "sources_dir": tmp_path / "src-saved"}
+    for folder in folders.values():
+        folder.mkdir()
+    path = os.environ[ENV_SETTINGS_FILE]
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    values = {key: str(folder) for key, folder in folders.items()}
+    with open(path, "w", encoding="utf-8") as handle:
+        json.dump({"format": "shepherd-deployment-settings/1", "applied": values,
+                   "saved": values}, handle)
+    rewrite(path)
+    return path, folders
+
+
+@pytest.mark.parametrize("errno_name, words, step", [
+    ("EMFILE", "the server has too many open files", "check the open-file limit"),
+    ("EIO", "the system could not read it", "check the service log for the cause"),
+    ("EACCES", "permission to read it is denied", "check the file's permissions"),
+])
+def test_a_check_whose_folders_kept_apart_are_not_known_cannot_be_checked(
+        dl, monkeypatch, tmp_path, errno_name, words, step):
+    """BACKLOG 120, fix round 1, F1: with the workspaces folder saved in Settings and the
+    settings file's read refused, Check of a source files folder inside it said "● Usable",
+    comparing it with no folder saved, though the Save after it is refused and, with the
+    file read, the same Check says "Not usable". It says the folder cannot be checked, in
+    the read's class and next step, never the system's text; the cause gone, the rule's
+    own answer."""
+    import errno
+    import html
+
+    from tests.fixtures.refused_reads import RefusedReads
+
+    marker = f"S120_SYNTHETIC_CHECK_{errno_name}"
+    path, folders = _saved_folders(tmp_path)
+    inside = folders["workspaces_root"] / "in-src"
+    inside.mkdir()
+    refused = RefusedReads(monkeypatch, path, getattr(errno, errno_name), marker)
+    request = operator_request(monkeypatch)
+
+    def result() -> str:
+        rows, _ = _parts(dl, dl._on_check("sources_dir", str(inside), request))
+        return " ".join(html.unescape(re.sub(r"<[^>]+>", "", rows["sources_dir"]["result"][
+            "value"])).replace("\xa0", " ").split())
+
+    said = result()
+    assert "Usable" not in said and marker not in said and "Errno" not in said
+    assert said.startswith(
+        f"○ Cannot be checked: The saved settings file {path} cannot be read ({words}): the "
+        "workspaces folder saved in it is not known."), said
+    assert step in said
+    refused.armed = False
+    said = result()
+    assert said.startswith(f"✕ Not usable: the source files folder {inside.resolve()} lies "
+                           "inside the workspaces folder"), said
+
+
+@pytest.mark.parametrize("errno_name", ["EMFILE", "EIO"])
+def test_one_open_of_the_panel_reads_the_settings_file_once(dl, monkeypatch, tmp_path,
+                                                            errno_name):
+    """BACKLOG 120, fix round 1, F3: a refused read of the settings file is no longer
+    cached, and the panel read the file once for its notice and again for each row, so a
+    fault that cleared within one open drew "✕ Settings file cannot be read: … Save is
+    off …" above rows "In effect <the saved folder>". One open is one reading: the notice
+    and every row agree; the next open reads the file again."""
+    import errno
+
+    from tests.fixtures.refused_reads import RefusedReads
+
+    path, folders = _saved_folders(tmp_path)
+    refused = RefusedReads(monkeypatch, path, getattr(errno, errno_name),
+                           f"S120_SYNTHETIC_ONCE_{errno_name}", shots=1)
+    rows, panel = _parts(dl, dl._on_locations_open(operator_request(monkeypatch)))
+    assert refused.hits == 1 and not refused.armed
+    assert "Settings file cannot be read" in panel["notice"]["value"]
+    states = {key: re.sub(r"<[^>]+>", "", rows[key]["state"]["value"]) for key in KEYS}
+    assert [key for key, state in states.items()
+            if any(str(folder.resolve()) in state for folder in folders.values())] == []
+    assert all("Unknown: the settings file cannot be read" in states[key]
+               for key in folders), states
+    rows, panel = _parts(dl, dl._on_locations_open(operator_request(monkeypatch)))
+    assert "cannot be read" not in panel["notice"]["value"]
+    assert str(folders["sources_dir"].resolve()) in re.sub(r"<[^>]+>", "", rows["sources_dir"][
+        "state"]["value"])
+
+
 def test_a_read_only_request_sees_no_path_and_every_control_locked(dl, monkeypatch, tmp_path):
     """Read-only: what is set and from where stay; no path, no problem text
     naming one; every box and button off with the lock; D8's reason once,
@@ -823,6 +971,304 @@ def test_a_checked_transfer_folder_says_its_packages_and_whether_it_is_the_serve
     listing = list_packages(environ={"SHEPHERD_TRANSFER_DIR": str(drive)})
     assert (len(listing.items), listing.more) == (MAX_PACKAGES, 5)
     assert dl.holds_words("transfer_dir", drive) == (f"Holds {MAX_PACKAGES + 5} packages.", None)
+
+
+#: The roles `_kept_sources` keeps, each with its synthetic file (`tests/fixtures/sources`), in
+#: the order the store lists them (`kg_sources.SOURCE_ROLES`).
+KEPT_SOURCES = {"mondo": "mondo.obo", "hpo": "hp.obo", "phenotype_hpoa": "phenotype.hpoa"}
+
+
+def _kept_sources(root):
+    """A source files folder holding an HPO, a MONDO and a disease annotations file, each
+    kept by the store's own publish with a receipt that says it is ready to build."""
+    import hashlib
+    from pathlib import Path
+
+    from src.kg import source_store
+
+    fixtures = Path(__file__).resolve().parents[1] / "fixtures" / "sources"
+    root.mkdir()
+    for role, name in KEPT_SOURCES.items():
+        data = (fixtures / name).read_bytes()
+        staged = root / f".stage-{role}"
+        staged.write_bytes(data)
+        source_store.publish(root, role, staged, source_store.Receipt(
+            role=role, sha256=hashlib.sha256(data).hexdigest(), size_bytes=len(data),
+            filename=source_store.canonical_name(role, "obo" if role in ("hpo", "mondo")
+                                                 else None),
+            declared_version=None, verification="buildable", method="server_file",
+            locator=name, resolved=(), counts={"rows": 1}, acquired_at="2026-12-20T00:00:00Z",
+            job_id="sources-20261220-000000-abcdef"))
+
+
+@pytest.mark.parametrize("stage", ["folder", "folder_check"])
+@pytest.mark.parametrize("errno_name", sorted(["EMFILE", "ENFILE", "EIO", "EACCES", "EPERM"]))
+def test_a_checked_source_files_folder_whose_role_folders_the_system_refuses_never_counts_them(
+        dl, monkeypatch, tmp_path, caplog, stage, errno_name):
+    """**N3 fix round 2, N1** (BACKLOG 122; the probe of wt/n3's head 4f878690, 2026-12-20):
+    since fix round 1 a role's folder the system refused to list or check is named in
+    `Listing.unread`, not in the list's problem, and Check's Holds line (`holds_words`) read
+    the items and the problem only. So a folder whose every role folder was refused said
+    "Holds no source file yet. Each file got or added appears in Datasets › Sources." (real
+    descriptor exhaustion too), and one with one role refused "Holds 2 source files.", the
+    third not said; before fix round 1 the line said the folder "cannot be listed". Now the
+    line says each refused folder at its stage, in the class's words, then the class's step
+    once, after "Holds at least <n> …" while some files are listed, never a count of the
+    folder, a "no file yet" or a step that does not apply; never the system's text; the
+    service log has each read once, with the exception; the next Check, the fault gone,
+    counts them all."""
+    import errno
+    import logging
+    from html import unescape
+    from pathlib import Path
+
+    from src.config.system_refusals import NEXT_STEP, words
+    from tests.fixtures.refused_reads import CLASSES
+
+    root = tmp_path / "sources"
+    _kept_sources(root)
+    marker = f"N3_HOLDS_{stage}_{errno_name}"
+    code = getattr(errno, errno_name)
+    refused: set = set()
+    real_iterdir, real_stat = Path.iterdir, Path.stat
+
+    def listed(path):
+        if stage == "folder" and path in refused:
+            raise OSError(code, marker, str(path))
+        return real_iterdir(path)
+
+    def stated(path, *args, **kwargs):
+        if stage == "folder_check" and path in refused:
+            raise OSError(code, marker, str(path))
+        return real_stat(path, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "iterdir", listed)
+    monkeypatch.setattr(Path, "stat", stated)
+    verb, at = {"folder": ("list", "cannot be listed"),
+                "folder_check": ("check", "cannot be checked")}[stage]
+    said, step = words(CLASSES[errno_name], verb), NEXT_STEP[CLASSES[errno_name]]
+
+    def holds() -> str:
+        caplog.clear()
+        with caplog.at_level(logging.WARNING):
+            answer = dl.check_words("sources_dir", str(root))
+        assert [text for text in (marker, "Errno", "OSError") if text in answer] == [], answer
+        [line] = re.findall(r'<p class="shep-dl-holds">(.*?)</p>', answer)
+        logged = [rec for rec in caplog.records if rec.exc_info and marker in str(rec.exc_info[1])]
+        assert len(logged) == len(refused), [rec.getMessage() for rec in caplog.records]
+        assert all(str(rec.exc_info[1].filename) in rec.getMessage() for rec in logged)
+        return unescape(" ".join(line.split()))
+
+    refused.add(root / "hpo")
+    assert holds() == f"Holds at least 2 source files: {root / 'hpo'} {at} ({said}). {step}"
+    assert dl.holds_words("sources_dir", root)[1] == step
+    refused.update(root / role for role in KEPT_SOURCES)
+    assert holds() == ("Its contents cannot be listed: "
+                       + "; ".join(f"{root / role} {at} ({said})" for role in KEPT_SOURCES)
+                       + f". {step}")
+    refused.clear()
+    assert holds() == "Holds 3 source files."
+
+
+@pytest.mark.parametrize("stage", ["receipt", "listing", "check", "digest_check"])
+@pytest.mark.parametrize("errno_name", sorted(["EMFILE", "ENFILE", "EIO", "EACCES", "EPERM"]))
+def test_a_checked_source_files_folder_says_a_kept_file_whose_own_read_the_system_refuses(
+        dl, monkeypatch, tmp_path, caplog, stage, errno_name):
+    """**N3 fix round 5, P4-4** (BACKLOG 122; the probe of wt/n3's head 893de11f): Check's
+    Holds line (`holds_words`) read the role folders the system refused (`Listing.unread`,
+    N1) and counted the files, so a kept HPO file whose own read was refused (its receipt's
+    read, its digest folder's listing or check, the file's check; `SourceItem.refused`) said
+    "Holds 3 source files." and nothing of the refusal. Now it is said as N1 says a refused
+    role folder: "Holds at least 3 source files: <that read, at its stage, in the class's
+    words>." and the class's step; never the system's text; each read logged once; the next
+    Check, the fault gone, says "Holds 3 source files."."""
+    import errno
+    import logging
+    from html import unescape
+    from pathlib import Path
+
+    from src.config.system_refusals import NEXT_STEP, words
+    from tests.fixtures.refused_reads import CLASSES
+
+    root = tmp_path / "sources"
+    _kept_sources(root)
+    directory = next((root / "hpo").iterdir())
+    [receipt] = directory.glob("receipt-*.json")
+    kept = directory / "hp.obo"
+    marker = f"N3R5_HOLDS_{stage}_{errno_name}"
+    code, refused = getattr(errno, errno_name), CLASSES[errno_name]
+    armed = {"on": True}
+    real = {"open": Path.open, "iterdir": Path.iterdir, "lstat": Path.lstat, "stat": Path.stat}
+
+    def fault(path, at):
+        if armed["on"] and stage == at[0] and path == at[1]:
+            raise OSError(code, marker, str(path))
+
+    def opened(path, *args, **kwargs):
+        fault(path, ("receipt", receipt))
+        return real["open"](path, *args, **kwargs)
+
+    def listed(path):
+        fault(path, ("listing", directory))
+        return real["iterdir"](path)
+
+    def checked(path):
+        fault(path, ("check", kept))
+        return real["lstat"](path)
+
+    def stated(path, *args, **kwargs):
+        fault(path, ("digest_check", directory))
+        return real["stat"](path, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "open", opened)
+    monkeypatch.setattr(Path, "iterdir", listed)
+    monkeypatch.setattr(Path, "lstat", checked)
+    monkeypatch.setattr(Path, "stat", stated)
+    verb = {"receipt": "read", "listing": "list", "check": "check", "digest_check": "check"}[stage]
+    said = words(refused, verb)
+    head = {"receipt": f"the receipt {receipt.name} cannot be read ({said})",
+            "listing": f"{directory} cannot be listed ({said})",
+            "check": f"{kept.name} cannot be checked ({said})",
+            "digest_check": f"{directory} cannot be checked ({said})"}[stage]
+    with caplog.at_level(logging.WARNING):
+        answer = dl.check_words("sources_dir", str(root))
+    logged = [rec for rec in caplog.records if rec.exc_info and marker in str(rec.exc_info[1])]
+    assert len(logged) == 1, [rec.getMessage() for rec in caplog.records]
+    assert [text for text in (marker, "Errno", "OSError") if text in answer] == [], answer
+    [line] = re.findall(r'<p class="shep-dl-holds">(.*?)</p>', answer)
+    assert unescape(" ".join(line.split())) == (f"Holds at least 3 source files: {head}. "
+                                                f"{NEXT_STEP[refused]}"), line
+    assert dl.holds_words("sources_dir", root) == (f"Holds at least 3 source files: {head}.",
+                                                   NEXT_STEP[refused])
+    armed["on"] = False
+    assert dl.holds_words("sources_dir", root) == ("Holds 3 source files.", None)
+
+
+def test_a_checked_source_files_folder_with_no_free_descriptor_says_so_never_no_file_yet(
+        dl, tmp_path):
+    """**N3 fix round 2, N1, under real descriptor exhaustion** (the probe's
+    starved_holds.py, k = 0): every role folder's listing is refused (EMFILE), and Check's
+    Holds line said "Holds no source file yet." with the step "Each file got or added appears
+    in Datasets › Sources."; it says the folders cannot be listed (the server has too many
+    open files) and the administrator's step, and once descriptors are free, the count."""
+    import sys
+
+    from src.config.system_refusals import NEXT_STEP, OPEN_FILES
+    from tests.fixtures.refused_reads import NoFreeDescriptors
+
+    if not sys.platform.startswith("linux"):
+        pytest.skip("RLIMIT_NOFILE and /proc/self/fd")
+    root = tmp_path / "sources"
+    _kept_sources(root)
+    assert dl.holds_words("sources_dir", root) == ("Holds 3 source files.", None)
+    with NoFreeDescriptors():
+        state, step = dl.holds_words("sources_dir", root)
+    assert state == ("Its contents cannot be listed: "
+                     + "; ".join(f"{root / role} cannot be listed (the server has too many open "
+                                 "files)" for role in KEPT_SOURCES) + "."), state
+    assert step == NEXT_STEP[OPEN_FILES]
+    assert dl.holds_words("sources_dir", root) == ("Holds 3 source files.", None)
+
+
+@pytest.mark.parametrize("pair, folder", [(("EIO", "EACCES"), None),
+                                           (("EMFILE", "EACCES"), None),
+                                           (("EIO", "EIO"), None),
+                                           (("EIO", "EACCES"), "EACCES")],
+                         ids=["EIO+EACCES", "EMFILE+EACCES", "EIO+EIO", "mondo-folder+EIO+EACCES"])
+def test_a_checked_source_files_folder_says_two_refused_receipts_of_one_file_each_step_once(
+        dl, monkeypatch, tmp_path, caplog, pair, folder):
+    """**N3 fix round 7, P6-4** (BACKLOG 122; probes 6 and 7 of wt/n3, 2026-12-21): a kept HPO
+    file with two receipts whose reads the system refuses by two classes. Check's Holds line
+    (`_unread_words`) took the last "; " piece of the store's words as the step, so it ended
+    "…then try again.." with one step inside the facts and the other as the step. Now it reads
+    each refusal's steps from its field (`SourceItem.steps`, `Listing.unread`'s third), the
+    facts without them (`system_refusals.facts_of`): "Holds at least 3 source files: <the
+    facts>." and each distinct step once, its own sentence, as the step; with a role folder
+    refused too (MONDO's listing), its words first; never the system's text; the next Check,
+    the fault gone, says "Holds 3 source files."."""
+    import errno
+    import logging
+    import shutil
+    from html import unescape
+    from pathlib import Path
+
+    from src.config.system_refusals import NEXT_STEP, words
+    from tests.fixtures.refused_reads import CLASSES
+
+    root = tmp_path / "sources"
+    _kept_sources(root)
+    directory = next((root / "hpo").iterdir())
+    [first] = directory.glob("receipt-*.json")
+    second = first.with_name(first.name.replace("receipt-2", "receipt-3", 1))
+    assert second != first
+    shutil.copyfile(first, second)
+    mondo = root / "mondo"
+    marker = "N3R7_HOLDS_" + "_".join(pair)
+    faults = {first: getattr(errno, pair[0]), second: getattr(errno, pair[1])}
+    armed = {"on": True}
+    real_open, real_iterdir = Path.open, Path.iterdir
+
+    def opened(path, *args, **kwargs):
+        if armed["on"] and path in faults:
+            raise OSError(faults[path], marker, str(path))
+        return real_open(path, *args, **kwargs)
+
+    def listed(path):
+        if armed["on"] and folder and path == mondo:
+            raise OSError(getattr(errno, folder), marker, str(path))
+        return real_iterdir(path)
+
+    monkeypatch.setattr(Path, "open", opened)
+    monkeypatch.setattr(Path, "iterdir", listed)
+    classes = [CLASSES[name] for name in pair]
+    facts = [f"the receipt {receipt.name} cannot be read ({words(refused, 'read')})"
+             for receipt, refused in zip((first, second), classes, strict=True)]
+    steps = [NEXT_STEP[refused] for refused in classes]
+    if folder:
+        facts.insert(0, f"{mondo} cannot be listed ({words(CLASSES[folder], 'list')})")
+        steps.insert(0, NEXT_STEP[CLASSES[folder]])
+    step = " ".join(dict.fromkeys(steps))
+    state = f"Holds at least {2 if folder else 3} source files: {'; '.join(facts)}."
+    with caplog.at_level(logging.WARNING):
+        assert dl.holds_words("sources_dir", root) == (state, step)
+        answer = dl.check_words("sources_dir", str(root))
+    [line] = re.findall(r'<p class="shep-dl-holds">(.*?)</p>', answer)
+    assert unescape(" ".join(line.split())) == f"{state} {step}", line
+    assert ".." not in unescape(line) and ".;" not in unescape(line), line
+    assert [text for text in (marker, "Errno", "OSError") if text in answer] == [], answer
+    armed["on"] = False
+    assert dl.holds_words("sources_dir", root) == ("Holds 3 source files.", None)
+
+
+@pytest.mark.parametrize("errno_name", ["EMFILE", "EIO", "EACCES"])
+def test_a_checked_workspaces_folder_counts_a_workspace_whose_dataset_read_is_refused(
+        dl, monkeypatch, tmp_path, errno_name):
+    """**N3 fix round 7, found beside P6-4** (BACKLOG 122, 2026-12-21): fix round 6 gave a
+    workspace whose split_manifest.json read the system refused its class
+    (`WorkspaceItem.refused`), and Check's Holds line took every item with that field for a
+    refused source file (fix round 5, P4-4: `item.role`, `item.problem`), so Check of the
+    workspaces folder raised `AttributeError` and said nothing. The folder holds that
+    workspace (its own row says its read): "Holds 1 workspace.", never the system's text."""
+    import errno
+    from pathlib import Path
+
+    root = tmp_path / "ws"
+    (root / "demo").mkdir(parents=True)
+    manifest = root / "demo" / "split_manifest.json"
+    manifest.write_text("{}")
+    marker = f"N3R7_WS_{errno_name}"
+    real_open = Path.open
+
+    def opened(path, *args, **kwargs):
+        if path == manifest:
+            raise OSError(getattr(errno, errno_name), marker, str(path))
+        return real_open(path, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "open", opened)
+    assert dl.holds_words("workspaces_root", root) == ("Holds 1 workspace.", None)
+    answer = dl.check_words("workspaces_root", str(root))
+    assert re.findall(r'<p class="shep-dl-holds">(.*?)</p>', answer) == ["Holds 1 workspace."]
+    assert [text for text in (marker, "Errno", "OSError") if text in answer] == [], answer
 
 
 def test_every_value_the_panel_shows_is_escaped(dl, monkeypatch, tmp_path):

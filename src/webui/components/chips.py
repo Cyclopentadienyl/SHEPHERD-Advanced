@@ -57,7 +57,7 @@ from typing import Any, Callable, Dict, Mapping, NamedTuple, Optional
 
 import gradio as gr
 
-from src.config.server_settings import DATA_LOCATIONS, GPU_LOCK_NOTICE
+from src.config.server_settings import DATA_LOCATIONS, GPU_LOCK_NOTICE, gpu_lock_lead
 from src.utils.gpu_lock import SERVING_JOB_TYPE, held_by_inference, lock_state
 from src.utils.operator_access import CONDITIONS, OperatorAccess, reason_parts
 from src.webui.components.help import REF_PREFIX, help_button
@@ -330,7 +330,9 @@ def gpu_chip_from(active: Optional[Mapping[str, Any]], lock: Mapping[str, Any],
         return Chip("unset", GPU_NOT_CONFIGURED,
                     gpu_detail(GPU_NOT_CONFIGURED_DETAIL, GPU_NOT_CONFIGURED_REF))
     if lock.get("problem"):
-        detail = "The GPU lock cannot be used: managed jobs are refused until it is fixed."
+        # One lead with the read-only deployment view (`server_settings.gpu_lock_lead`;
+        # BACKLOG 120, fix round 1, F4): a check the system refused is a lock not checked.
+        detail = gpu_lock_lead(lock.get("refused_by_system"))
         # An operator reads the problem itself (it says where to correct it);
         # anyone else, where an operator sees why, never the value's words.
         detail += f"\n{lock['problem']}" if operator else f"\n{GPU_LOCK_WHY_HIDDEN}"

@@ -42,6 +42,17 @@ from src.config import server_settings as ss
 from src.config.model_types import WRITTEN_BEFORE_SPEC
 from src.utils.fingerprint import file_sha256
 
+#: N3 (BACKLOG 122): each errno a test injects, the class's words for the operation the
+#: system refused and its next step.
+N3_CLASSES = [
+    ("EMFILE", "the server has too many open files", "check the open-file limit"),
+    ("ENFILE", "the server has too many open files", "check the open-file limit"),
+    ("EIO", "the system could not {verb} it", "check the service log for the cause"),
+    ("EACCES", "permission to {verb} it is denied", "check the file's permissions"),
+    ("EPERM", "permission to {verb} it is denied", "check the file's permissions"),
+]
+N3_IDS = [errno_name for errno_name, _words, _step in N3_CLASSES]
+
 
 def _roots(root: Path, **more: str) -> dict:
     return {ss.ENV_WORKSPACES_ROOT: str(root), **more}
@@ -383,7 +394,212 @@ class TestWorkspaces:
         items = {item.name: item for item in listing.items}
         assert set(items) == {"good", "locked"} and items["good"].trainable
         assert not items["locked"].trainable
-        assert "Permission denied" in items["locked"].not_trainable
+        # By its class, never the system's text (N3 fix round 5, the sweep; it pinned
+        # "Permission denied", the strerror).
+        assert items["locked"].not_trainable == (
+            f"{locked / 'split_manifest.json'} could not be read (permission to read it is "
+            "denied). Ask the administrator to check the file's permissions, then try again.")
+
+    @pytest.mark.parametrize("errno_name, words, step", N3_CLASSES, ids=N3_IDS)
+    def test_a_manifest_read_the_system_refuses_says_its_class_in_the_list(
+            self, demo_workspace, tmp_path, monkeypatch, caplog, errno_name, words, step):
+        """**N3 fix round 5, the sweep: the workspace list's manifest read** (BACKLOG 122;
+        probe 4's O1, left open since the build): a workspace whose split_manifest.json read
+        the system refused was listed with the system's text, "[Errno 24] Too many open files:
+        '<path>'", as its Not trainable and its dataset record's problem, in every page's list
+        and Export…'s workspace line, while Export…'s source files box said the same read by
+        its class (fix round 4). Now the list says it by its class and step, the read logged
+        once; the next listing, the fault gone, reads the workspace."""
+        import errno
+        import logging
+
+        import src.utils.fingerprint as fingerprint
+
+        root = tmp_path / "root"
+        ws = _copy(demo_workspace, root / "demo")
+        marker = f"N3R5_LIST_MANIFEST_{errno_name}"
+        real = fingerprint.read_once
+
+        def read_once(path, *args, **kwargs):
+            if Path(path) == ws / "split_manifest.json":
+                raise OSError(getattr(errno, errno_name), marker, str(path))
+            return real(path, *args, **kwargs)
+
+        with monkeypatch.context() as patched, caplog.at_level(logging.WARNING):
+            patched.setattr(fingerprint, "read_once", read_once)
+            [item] = sl.list_workspaces(environ=_roots(root)).items
+        from src.config import system_refusals
+        from tests.fixtures.refused_reads import CLASSES
+
+        said = words.format(verb="read")
+        assert step in system_refusals.next_step(CLASSES[errno_name])
+        assert item.not_trainable == (f"{ws / 'split_manifest.json'} could not be read "
+                                      f"({said}). {system_refusals.next_step(CLASSES[errno_name])}"
+                                      ), item.not_trainable
+        assert item.dataset_record["problem"] == (
+            f"not read: the workspace has no readable split_manifest.json ({said})")
+        shown = json.dumps(asdict(item))
+        assert [text for text in (marker, "Errno", "OSError") if text in shown] == []
+        logged = [rec for rec in caplog.records if rec.exc_info and marker in str(rec.exc_info[1])]
+        assert len(logged) == 1, [rec.getMessage() for rec in caplog.records]
+        assert sl.list_workspaces(environ=_roots(root)).items[0].trainable
+
+    @pytest.mark.parametrize("errno_name, words, step", N3_CLASSES, ids=N3_IDS)
+    def test_a_link_the_system_refuses_to_resolve_says_its_class_in_the_list_and_the_start(
+            self, demo_workspace, tmp_path, monkeypatch, caplog, errno_name, words, step):
+        """**N3, K00's §7 item 8, the second point** (BACKLOG 122; server_lists.py:581 at
+        `768e217f`, and its twin for one name, `_resolved_workspace`): a workspace entry
+        whose resolution the system refused (a link whose read fails: `Path.resolve` lets a
+        `readlink` error through, though it takes a missing or unreadable part as it is) was
+        "<name> cannot be resolved (OSError: [Errno 5] <the system's text>: '<path>')" in the
+        workspace list every page reads (Datasets › Workspaces, Training's, Fine-tune's and
+        Test's workspace choice, GET /workspaces) and in a start's refusal. Both say the class
+        in our words with the next step; the service log has the entry and the exception; the
+        next listing, the cause gone, resolves it."""
+        import errno
+        import logging
+        import os
+
+        words = words.format(verb="resolve")
+        root = tmp_path / "root"
+        _copy(demo_workspace, root / ".kept")
+        link = root / "linked"
+        link.symlink_to(root / ".kept", target_is_directory=True)
+        marker = f"N3_SYNTHETIC_RESOLVE_{errno_name}"
+        real = os.readlink
+        armed = {"on": True}
+
+        def readlink(path, *args, **kwargs):
+            if armed["on"] and Path(path) == link:
+                raise OSError(getattr(errno, errno_name), marker, str(path))
+            return real(path, *args, **kwargs)
+
+        monkeypatch.setattr(os, "readlink", readlink)
+        with caplog.at_level(logging.WARNING):
+            (item,) = sl.list_workspaces(environ=_roots(root)).items
+            with pytest.raises(sl.ServerListRefused) as refused:
+                sl.resolve_workspace("linked", environ=_roots(root))
+        said = json.dumps({"item": asdict(item), "refused": str(refused.value)}, default=str)
+        assert [text for text in (marker, "Errno", "OSError") if text in said] == []
+        assert (item.name, item.trainable, item.not_trainable) == (
+            "linked", False, f"linked cannot be resolved ({words}). Ask the administrator to "
+                             f"{step}, then try again.")
+        assert str(refused.value) == (f"the workspace 'linked' cannot be resolved ({words}). "
+                                      f"Ask the administrator to {step}, then try again.")
+        assert marker in caplog.text and str(link) in caplog.text
+        armed["on"] = False
+        (again,) = sl.list_workspaces(environ=_roots(root)).items
+        assert again.trainable and again.not_trainable is None
+        assert sl.resolve_workspace("linked", environ=_roots(root)) == (root / ".kept").resolve()
+
+    @pytest.mark.parametrize("errno_name, words, step", N3_CLASSES, ids=N3_IDS)
+    def test_a_root_the_system_refuses_to_list_says_its_class_never_its_text(
+            self, demo_workspace, tmp_path, monkeypatch, caplog, errno_name, words, step):
+        """**N3 fix round 3, R1** (BACKLOG 122; the probe of wt/n3's head a648cd25): the
+        workspaces root's listing the system refused was "the workspaces root <root> cannot
+        be listed (OSError: [Errno 24] Too many open files: '<root>')" in the list every page
+        reads (Datasets › Workspaces under real exhaustion, Training's, Fine-tune's and
+        Test's workspace choice, GET /workspaces) and in a start's refusal. Both say the
+        class in our words with the next step; the service log has the root and the
+        exception once a listing; the next listing, the cause gone, lists the workspace."""
+        import errno
+        import logging
+
+        words = words.format(verb="list")
+        root = tmp_path / "root"
+        _copy(demo_workspace, root / "demo")
+        root = root.resolve()  # the setting's value, as the list reads and names it
+        marker = f"N3_FIX3_ROOT_{errno_name}"
+        real = Path.iterdir
+        armed = {"on": True}
+
+        def listed(path):
+            if armed["on"] and path == root:
+                raise OSError(getattr(errno, errno_name), marker, str(path))
+            return real(path)
+
+        monkeypatch.setattr(Path, "iterdir", listed)
+        with caplog.at_level(logging.WARNING):
+            listing = sl.list_workspaces(environ=_roots(root))
+            logged = [rec for rec in caplog.records
+                      if rec.exc_info and marker in str(rec.exc_info[1])]
+            with pytest.raises(sl.ServerListRefused) as refused:
+                sl.resolve_workspace("demo", environ=_roots(root))
+        said = (f"the workspaces root {root} cannot be listed ({words}). Ask the administrator "
+                f"to {step}, then try again.")
+        assert (listing.items, listing.problem, str(refused.value)) == ((), said, said)
+        shown = json.dumps(listing.as_dict("workspaces")) + str(refused.value)
+        assert [text for text in (marker, "Errno", "OSError") if text in shown] == []
+        assert len(logged) == 1 and str(root) in logged[0].getMessage()
+        armed["on"] = False
+        (item,) = sl.list_workspaces(environ=_roots(root)).items
+        assert item.name == "demo" and item.trainable
+
+    def test_a_root_listed_with_no_descriptor_free_says_the_open_file_words(
+            self, demo_workspace, tmp_path, caplog):
+        """R1 under real exhaustion (`refused_reads.NoFreeDescriptors`), as the probe drew
+        Datasets: the open-file words and their step, never the system's text."""
+        import logging
+
+        from tests.fixtures.refused_reads import NoFreeDescriptors
+
+        root = tmp_path / "root"
+        _copy(demo_workspace, root / "demo")
+        root = root.resolve()
+        with caplog.at_level(logging.WARNING):
+            with NoFreeDescriptors():
+                listing = sl.list_workspaces(environ=_roots(root))
+        assert listing.problem == (f"the workspaces root {root} cannot be listed (the server "
+                                   "has too many open files). Ask the administrator to check "
+                                   "the open-file limit, then try again.")
+        assert "Too many open files" in caplog.text
+        assert [item.name for item in sl.list_workspaces(environ=_roots(root)).items] == ["demo"]
+
+    @pytest.mark.parametrize("errno_name, words, step", N3_CLASSES, ids=N3_IDS)
+    def test_a_dataset_record_the_system_refuses_to_read_says_its_class_never_its_text(
+            self, demo_workspace, tmp_path, monkeypatch, caplog, errno_name, words, step):
+        """**N3 fix round 3, R2** (BACKLOG 122; the probe of wt/n3's head a648cd25):
+        `artifacts.verify_dataset_record`'s read of the dataset record the system refused was
+        "<path> could not be read (OSError: <the system's text>), so …" in the workspace
+        list's dataset record (Datasets, GET /workspaces) and in the Test and evaluation
+        paths' refusals, which read it the same way. It says the class in our words and the
+        next step after the state; the service log has the record's path and the exception
+        once; content (a record that is not one this revision reads) keeps its own words;
+        the next listing, the cause gone, verifies it."""
+        import errno
+        import logging
+
+        from src.kg.provenance import PROVENANCE_FILENAME
+
+        words = words.format(verb="read")
+        root = tmp_path / "root"
+        _copy(demo_workspace, root / "demo")
+        record = (root / "demo").resolve() / PROVENANCE_FILENAME
+        marker = f"N3_FIX3_RECORD_{errno_name}"
+        real = Path.open
+        armed = {"on": True}
+
+        def opened(path, *args, **kwargs):
+            if armed["on"] and path == record:
+                raise OSError(getattr(errno, errno_name), marker, str(path))
+            return real(path, *args, **kwargs)
+
+        monkeypatch.setattr(Path, "open", opened)
+        with caplog.at_level(logging.WARNING):
+            (item,) = sl.list_workspaces(environ=_roots(root)).items
+        logged = [rec for rec in caplog.records if rec.exc_info and marker in str(rec.exc_info[1])]
+        manifest = record.parent / "split_manifest.json"
+        assert item.dataset_record["binding"] == "unverifiable"
+        assert item.dataset_record["problem"] == (
+            f"{record} could not be read ({words}), so whether it is the record {manifest} "
+            f"binds cannot be established (unverifiable). Ask the administrator to {step}, "
+            "then try again.")
+        shown = json.dumps(asdict(item), default=str)
+        assert [text for text in (marker, "Errno", "OSError") if text in shown] == []
+        assert len(logged) == 1 and str(record) in logged[0].getMessage()
+        armed["on"] = False
+        (again,) = sl.list_workspaces(environ=_roots(root)).items
+        assert again.dataset_record["problem"] is None and again.trainable
 
     def test_each_call_reads_the_setting_again(self, tmp_path, monkeypatch):
         first, second = tmp_path / "one", tmp_path / "two"
@@ -681,6 +897,48 @@ class TestTaskReadiness:
             assert set(readiness) == {"disease", "gene", "patients_like_me"}
             assert set(readiness.values()) == {"not a listed workspace"}
             assert str(tmp_path) not in json.dumps(readiness)
+
+    @pytest.mark.parametrize("errno_name", ["EMFILE", "ENFILE", "EIO", "EACCES", "EPERM"])
+    def test_a_root_listing_the_system_refuses_is_said_never_not_a_listed_workspace(
+            self, demo_workspace, tmp_path, monkeypatch, caplog, errno_name):
+        """**N3 fix round 5, P4-3** (BACKLOG 122; the probe of wt/n3's head 893de11f): the
+        workspaces root's listing refused by the system (R1) between a page's listing and
+        `task_readiness`'s own was taken for a workspace not listed, so Fine-tune's Tasks
+        note and Datasets' "Fine-tune tasks" said "… are not ready: not a listed
+        workspace." while the list said R1's words. Now each task says R1's words, its class
+        and the class's step, with no path; the listing is logged once; once the fault is
+        gone the readiness is the workspace's own."""
+        import errno
+        import logging
+
+        from src.config import system_refusals
+        from src.webui.components import renderers
+        from tests.fixtures.refused_reads import CLASSES
+
+        root = tmp_path / "root"
+        _copy(demo_workspace, root / "demo")
+        marker, refused = f"N3R5_READINESS_{errno_name}", CLASSES[errno_name]
+        real = Path.iterdir
+
+        def listed(path):
+            if path == root:
+                raise OSError(getattr(errno, errno_name), marker, str(path))
+            return real(path)
+
+        with monkeypatch.context() as patched, caplog.at_level(logging.WARNING):
+            patched.setattr(Path, "iterdir", listed)
+            readiness = sl.task_readiness("demo", environ=_roots(root))
+        said = system_refusals.words(refused, "list")
+        why = (f"the workspaces root cannot be listed ({said}). "
+               f"{system_refusals.next_step(refused).rstrip('.')}")
+        assert readiness == dict.fromkeys(("disease", "gene", "patients_like_me"), why)
+        assert renderers.tasks_not_ready_words(readiness) == (
+            f"Disease, Gene and Patients-like-me are not ready: {why}.")
+        assert [text for text in (marker, str(tmp_path), "not a listed") if text in
+                json.dumps(readiness)] == []
+        logged = [rec for rec in caplog.records if rec.exc_info and marker in str(rec.exc_info[1])]
+        assert len(logged) == 1, [rec.getMessage() for rec in caplog.records]
+        assert sl.task_readiness("demo", environ=_roots(root))["disease"] is None
 
 
 class TestResolveCheckpoint:
@@ -1297,6 +1555,53 @@ def _registry_copy(registered, tmp_path):
 
 
 class TestCohortVersions:
+
+    @pytest.mark.parametrize("errno_name, words, step", N3_CLASSES, ids=N3_IDS)
+    def test_a_version_manifest_the_system_refuses_says_its_class_in_the_list_and_the_start(
+            self, registered, tmp_path, monkeypatch, caplog, errno_name, words, step):
+        """**N3, K00's §7 item 8, the fourth point** (BACKLOG 122; cohort_registry.py:2800-2814
+        at `768e217f`): `resolve_version`'s read of a version's cohort.json that the system
+        refused raised "<file> could not be read (OSError: [Errno 24] <the system's text>:
+        '<file>')", which reaches the cohort version list every page reads (Test's and
+        Evaluation's version choice, Datasets' versions, GET /cohort-versions) and a start's
+        or a preview's refusal (`resolve_cohort_version`). It says the class in our words
+        with the next step; the service log has the file and the exception; the next listing
+        reads it. A cohort.json that is not JSON keeps the parser's own words (content)."""
+        import errno
+        import logging
+
+        words = words.format(verb="read")
+        cohort = _registry_copy(registered, tmp_path)
+        environ = {ss.ENV_REGISTRY: str(cohort.registry)}
+        (listed,) = sl.list_cohort_versions(environ=environ).items
+        manifest = cohort.registry / "versions" / listed.label / "cohort.json"
+        marker = f"N3_SYNTHETIC_VERSION_{errno_name}"
+        real = Path.open
+        armed = {"on": True}
+
+        def refused_open(path, *args, **kwargs):
+            if armed["on"] and Path(path) == manifest:
+                raise OSError(getattr(errno, errno_name), marker, str(path))
+            return real(path, *args, **kwargs)
+
+        monkeypatch.setattr(Path, "open", refused_open)
+        with caplog.at_level(logging.WARNING):
+            (item,) = sl.list_cohort_versions(environ=environ).items
+            with pytest.raises(sl.ServerListRefused) as refused:
+                sl.resolve_cohort_version(listed.label, environ=environ)
+        said = json.dumps({"item": asdict(item), "refused": str(refused.value)}, default=str)
+        assert [text for text in (marker, "Errno", "OSError") if text in said] == []
+        why = (f"{manifest} could not be read ({words}). Ask the administrator to {step}, "
+               "then try again.")
+        assert item.problem == str(refused.value) == why
+        assert marker in caplog.text and str(manifest) in caplog.text
+        armed["on"] = False
+        (again,) = sl.list_cohort_versions(environ=environ).items
+        assert again.problem is None and again.manifest_sha256 == listed.manifest_sha256
+        manifest.write_bytes(b"{not json")
+        (content,) = sl.list_cohort_versions(environ=environ).items
+        assert content.problem.startswith(f"{manifest} is not UTF-8 JSON (JSONDecodeError: "
+                                          "Expecting property name enclosed in double quotes")
 
     def test_no_registry_no_list_and_why(self):
         listing = sl.list_cohort_versions(environ={})

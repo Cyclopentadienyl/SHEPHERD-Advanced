@@ -540,6 +540,43 @@ def test_an_imports_done_says_each_thing_not_added_behind_its_details():
     assert "not added" not in left            # the operator's own choice, said on the form
 
 
+@pytest.mark.parametrize("refused", ["too_many_open_files", "permission", "other"])
+def test_an_imports_done_says_a_kept_source_whose_read_is_refused_never_not_kept(
+        tmp_path, monkeypatch, refused):
+    """**N3 fix round 4, P4-5** (BACKLOG 122; the probe of wt/n3's head 893de11f,
+    2026-12-20): a source kept here whose read the system refused is not added by the
+    import, its item the store's words with the read's class as its cause
+    (`source_store.READ_REFUSED`, `package_transfer._import_sources`). The import's end
+    said it as "▲ 1 source file was not kept." Now it is a refusal (✕), by its role, in the
+    store's words with the source files folder as "<sources>", as the import's preview says
+    it (`datasets_packages.sources_words`), and a source not kept for another reason keeps
+    its own line."""
+    from src.config import system_refusals
+    from src.kg.source_store import READ_REFUSED
+
+    sources = tmp_path / "sources"
+    sources.mkdir()
+    monkeypatch.setenv("SHEPHERD_SOURCES_DIR", str(sources))
+    digest = "ab" * 32
+    said = (f"({system_refusals.words(refused, 'check')}); "
+            f"{system_refusals.next_step(refused)}")
+    items = {"hpo": {"level": "none", "reason": f"{sources}/hpo/{digest} cannot be checked {said}",
+                     "sha256": digest, "size_bytes": None, "cause": READ_REFUSED[refused]},
+             "mondo": {"level": "buildable"},
+             "phenotype_hpoa": {"level": "none", "reason": "The file could not be kept."}}
+    job = _job("package_import", "completed", inputs={
+        "package": "p", "workspace": {"action": "reuse", "name": "demo"}},
+        progress={"items": items})
+    html = pp.import_done_html(job)
+    words = _plain(html)
+    assert (f"✕ HPO: <sources>/hpo/{digest} cannot be checked "
+            f"({system_refusals.words(refused, 'check')}). {system_refusals.next_step(refused)}"
+            in words), words
+    assert "▲ 1 source file was not kept. Details › Disease annotations The file could not " \
+           "be kept." in words, words
+    assert "HPO The" not in words and str(sources) not in html
+
+
 def test_an_import_failure_says_a_damaged_member_in_plain_words_and_its_one_next_step():
     """I.12 item 27, I.3.7: the member named, the check under Why; one step for a copy that is
     damaged, cut short or not readable; the results' own step."""
@@ -1293,3 +1330,40 @@ def test_a_jobs_steps_are_numbered_under_its_lead_and_escaped():
     assert '<ol class="shep-nb-steps"><li>&lt;img' in html and HOSTILE not in html
     assert r.job_state_html("completed", "Done.") == (
         '<p class="shep-reason shep-ds-job">' + r.status_mark("ok", "Done.") + "</p>")
+
+
+@pytest.mark.parametrize("refused", ["too_many_open_files", "permission", "other"])
+def test_a_package_job_refused_by_the_system_says_its_class_step_alone_and_redacts_once(
+        tmp_path, refused):
+    """**N3 fix round 5, P5-1 and P5-2** (BACKLOG 122; the probe of wt/n3's head b1b5ab66): a
+    package job's step the system refused (a kept source's read at its check, a server file's
+    open at the copy, a failure the job's words do not name) is recorded with the class's
+    code the store's readers use (`source_store.READ_REFUSED`). The end card's next step is
+    that class's step for the administrator, the only one (an export had added "Get that
+    source again in Datasets › Sources, then export again." beside the store's own), and
+    Details' Why says the words the card redacted once: they read "<sources>a server path
+    cannot be listed", redacted a second time with no roots."""
+    from src.config import system_refusals
+    from src.kg.source_store import READ_REFUSED
+
+    sources = tmp_path / "sources"
+    digest = "ab" * 32
+    said = system_refusals.words(refused, "list")
+    words = f"the kept HPO file cannot be used: {sources}/hpo/{digest} cannot be listed ({said})."
+    step = system_refusals.next_step(refused)
+    job = _failed("package_export", READ_REFUSED[refused], words, stage="checking",
+                  inputs={"sources_dir": str(sources)})
+    card = _plain(pp.export_ended_html(pp._with_roots(job)))
+    assert card.startswith(f"✕ Not exported: the kept HPO file cannot be used: <sources>/hpo/"
+                           f"{digest} cannot be listed ({said}). No package was written. "
+                           f"{step}"), card
+    assert card.count(step) == 1, card
+    assert f"Why The kept HPO file cannot be used: <sources>/hpo/{digest} cannot be listed " \
+           f"({said})." in card, card
+    assert [text for text in ("a server path", str(sources), *pp.EXPORT_NEXT.values())
+            if text in card] == [], card
+    imported = _plain(pp.import_ended_html(pp._with_roots(_failed(
+        "package_import", READ_REFUSED[refused],
+        f"a file of this import could not be read or written "
+        f"({system_refusals.words(refused, 'read or write')}).", stage="workspace"))))
+    assert f"Nothing was added. {step}" in imported and imported.count(step) == 1, imported

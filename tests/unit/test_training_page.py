@@ -684,6 +684,45 @@ def test_an_ended_run_says_the_epochs_it_completed_never_the_one_it_ended_in(
         assert "at epoch" not in banner
 
 
+@pytest.mark.parametrize("ended, pill", [("failed", "FAILED"), ("stopped", "Stopped"),
+                                         ("completed", "Completed")])
+def test_an_earlier_save_is_named_by_its_file_never_as_the_jobs_count(tmp_path, ended, pill):
+    """Codex's review of 768e217f, S7-R1: a job that completed 4 epochs, its
+    history gone and only a `best.pt` saved at epoch 2 left, read "FAILED · 2 of
+    100 epochs completed" in the pill, the read-only caption and the banner. With
+    no count the job has none ("FAILED", "Failed. Checkpoint …"); the operator's
+    caption names the file it read and that file's own epoch, as before."""
+    from src.utils.checkpoint_io import write_checkpoint
+
+    manager, run = _logged(tmp_path, total=100, batches=8)
+    if ended == "completed":
+        run.reach(0, 4, 8, 8)
+        run.finish()
+        run.end("completed")
+    else:
+        run.reach(0, 5, 3, 8)
+        run.end(ended, "synthetic failure" if ended == "failed" else None)
+    (run.run_dir / "checkpoints").mkdir()
+    write_checkpoint({"epoch": 1, "checkpoint_kind": "training_state",
+                      "progress": {"completed_epochs": 2, "end": None,
+                                   "stage": {"start_epoch": 0, "target_epochs": 100}}},
+                     run.run_dir / "checkpoints" / "best.pt")
+    run.history_file.unlink()
+    status = manager.get_status()
+    assert tc.pill_state(status)[1] == pill
+    assert _caption(status, run.run_dir) == (
+        f"{pill.capitalize()}. Checkpoint details are an operator control")
+    operator = tc.run_snapshot_html({"job": True, "path": str(run.run_dir)}, status,
+                                    operator=True, snapshot=status["outcome"])
+    assert re.sub(r"<[^>]+>", "", operator) == (
+        "best.pt: 2 of 100 epochs completed · can be continued")
+    banner, _key = tc._build_error_banner_payload(status, None)
+    if ended == "failed":
+        assert _lead(banner) == "Training failed: synthetic failure"
+    else:
+        assert banner is None
+
+
 @pytest.mark.parametrize("total, batches", [(3, 8), (1, 8), (2, 1)],
                          ids=["the last of three", "a one-epoch job", "one-batch epochs"])
 def test_a_written_last_batch_is_not_the_epoch_done(tmp_path, total, batches):
@@ -3664,7 +3703,14 @@ def test_a_failed_runs_output_tail_is_under_its_notices_one_details():
     # With nothing under Details, the next step needs none (FAILED-NEXT-1, the review of LR3a).
     bare = tc._render_error_block("Process exited with code 1")
     assert "<details" not in bare and tc.FAILED_NEXT not in bare and tc.FAILED_AGAIN in bare
-    assert tc.FAILED_NEXT in tc._render_error_block("exit 1. It printed more.")
+    assert tc.FAILED_NEXT in tc._render_error_block("exit 1. It printed more.", run="gatv2/r")
+    # A message with its own next step and nothing of the run's to read (a process that
+    # could not start, Codex's review of 768e217f, S7-R2): the step follows the lead in the
+    # line; it was under a "Details ›" the line said held the run's output.
+    own = tc._render_error_block("It did not start. Ask the administrator, then try again.")
+    assert "<details" not in own and tc.FAILED_NEXT not in own and tc.FAILED_AGAIN not in own
+    assert ('<span class="shep-nb-then">Ask the administrator, then try again.</span>'
+            in own), own
     assert tc._BANNER_JS == r.TRIGGER_JS
     # Each failure's tail is its own disclosure: the notice names its failed job.
     assert 'data-keep="TRAIN-1"' in tc._render_error_block(

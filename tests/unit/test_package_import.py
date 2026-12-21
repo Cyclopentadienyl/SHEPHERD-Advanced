@@ -375,6 +375,208 @@ def test_a_source_files_folder_that_cannot_be_written_keeps_no_source_and_import
     assert os.listdir(sources) == []
 
 
+@pytest.mark.parametrize("stage", ["receipt", "listing", "check", "digest_check"])
+@pytest.mark.parametrize("errno_name", ["EMFILE", "ENFILE", "EIO", "EACCES", "EPERM"])
+def test_a_kept_source_whose_read_the_system_refuses_is_not_added_in_the_store_s_words(
+        world, pkg, b, monkeypatch, caplog, stage, errno_name):
+    """**N3 fix round 4, P4-5** (BACKLOG 122; the probe of wt/n3's head 893de11f,
+    2026-12-20): the import job's own reads of the store (`_sources_to_add`,
+    `_import_sources`) took every refusal of `source_store.resolve` for a file not kept,
+    one whose read the system refused (`READ_REFUSED`) included, and acquired it. With the
+    HPO role folder unsearchable (its digest folder's check refused), the acquisition's write
+    then failed and the job said "HPO: not kept. The file could not be kept (Permission
+    denied).": the system's text, at the wrong stage, and "not kept" for a kept file, while
+    its preview said the check's refusal. Now such a source is not acquired: it is not added,
+    in the store's words (its stage, the class, the administrator's step), as the preview
+    says it, its progress item keeps that refusal as its cause, the job's line says "HPO: not
+    added." with those words, the import goes on, nothing is written for it, each refused
+    read is logged once, and the next import, the fault gone, finds it kept."""
+    import importlib.util
+    import logging
+
+    from src.config import system_refusals
+    from src.kg import source_store
+    from src.kg.acquire import NOT_RECEIVED
+    from src.kg.package_format import read_import_records
+    from tests.fixtures.refused_reads import CLASSES
+
+    root, sources = b
+    shutil.rmtree(sources)
+    shutil.copytree(world.sources, sources)
+    package = pkg()
+    digest = world.digests["hpo"]
+    directory = sources / "hpo" / digest
+    [receipt] = directory.glob("receipt-*.json")
+    [kept] = [p for p in directory.iterdir() if not p.name.startswith("receipt-")]
+    before = sorted(str(path.relative_to(sources)) for path in sources.rglob("*"))
+    marker = f"N3_FIX4_IMPORT_{stage}_{errno_name}"
+    code = getattr(errno, errno_name)
+    armed, refused = {"on": True}, []
+    under = str(sources / "hpo") + os.sep
+    real_open, real_iterdir, real_lstat = Path.open, Path.iterdir, Path.lstat
+    real_stat, real_mkdir = os.stat, os.mkdir
+
+    def refuse(path):
+        refused.append(path)
+        raise OSError(code, marker, os.fsdecode(path))
+
+    def opened(path, *args, **kwargs):
+        if armed["on"] and stage == "receipt" and path == receipt:
+            refuse(path)
+        return real_open(path, *args, **kwargs)
+
+    def listed(path):
+        if armed["on"] and stage == "listing" and path == directory:
+            refuse(path)
+        return real_iterdir(path)
+
+    def checked(path):
+        if armed["on"] and stage == "check" and path == kept:
+            refuse(path)
+        return real_lstat(path)
+
+    def in_role(path):
+        # The role folder without its search (x) bit, as the service account meets it:
+        # nothing under it can be checked or made.
+        return (armed["on"] and stage == "digest_check" and isinstance(path, (str, bytes, os.PathLike))
+                and os.fsdecode(path).startswith(under))
+
+    def stated(path, *args, **kwargs):
+        if in_role(path):
+            refuse(path)
+        return real_stat(path, *args, **kwargs)
+
+    def made(path, *args, **kwargs):
+        if in_role(path):
+            refuse(path)
+        return real_mkdir(path, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "open", opened)
+    monkeypatch.setattr(Path, "iterdir", listed)
+    monkeypatch.setattr(Path, "lstat", checked)
+    monkeypatch.setattr(os, "stat", stated)
+    monkeypatch.setattr(os, "mkdir", made)
+    refused_class = CLASSES[errno_name]
+    verb = {"receipt": "read", "listing": "list", "check": "check", "digest_check": "check"}[stage]
+    said = f"({system_refusals.words(refused_class, verb)}); {system_refusals.next_step(refused_class)}"
+    words = {"receipt": f"the receipt {receipt.name} cannot be read {said}",
+             "listing": f"{directory} cannot be listed {said}",
+             "check": f"{kept.name} cannot be checked {said}",
+             "digest_check": f"{directory} cannot be checked {said}"}[stage]
+    progress = _Said()
+    with caplog.at_level(logging.WARNING):
+        result = _import(package, b, progress=progress)
+    states = {role: (state, why) for role, state, why in result.sources}
+    assert states["hpo"] == ("not_added", words), states["hpo"]
+    assert {role: state for role, (state, _why) in states.items() if role != "hpo"} == \
+        dict.fromkeys(("mondo", "phenotype_hpoa", "genes_to_phenotype"), "already_kept")
+    assert result.created and {state for _l, _n, state in result.runs} == {"added"}
+    assert progress.items["hpo"] == NOT_RECEIVED
+    assert progress.said["hpo"] == {"reason": words, "sha256": digest,
+                                    "cause": source_store.READ_REFUSED[refused_class]}
+    spec = importlib.util.spec_from_file_location("import_package_cli", SCRIPT)
+    cli = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(cli)
+    lines = cli._said(result)
+    assert f"HPO: not added. {words}" in lines, lines
+    assert not [line for line in lines if "not kept" in line], lines
+    shown = json.dumps([states, lines, progress.said])
+    assert [text for text in (marker, "Errno", "OSError") if text in shown] == []
+    logged = [rec for rec in caplog.records if rec.exc_info and marker in str(rec.exc_info[1])]
+    assert refused and len(logged) == len(refused), "each refused read is logged once"
+    (record,) = read_import_records(root / "fixture")
+    assert {s["role"]: s["state"] for s in record["sources"]}["hpo"] == "not_kept"
+
+    armed["on"] = False
+    assert sorted(str(path.relative_to(sources)) for path in sources.rglob("*")) == before, \
+        "nothing was written in the source files folder"
+    again = _import(package, b, name=None, into="fixture", job_id=JOB.replace("f0f0f0", "f1f1f1"))
+    assert {role: state for role, state, _why in again.sources}["hpo"] == "already_kept"
+
+
+@pytest.mark.parametrize("pair", [("EIO", "EACCES"), ("EMFILE", "EACCES"), ("EIO", "EIO")],
+                         ids="+".join)
+def test_a_kept_source_with_two_receipts_refused_by_two_classes_says_each_step_once(
+        world, pkg, b, monkeypatch, caplog, pair):
+    """**N3 fix round 7, P7-1** (BACKLOG 122; probe 7 of wt/n3's head 89c0f6fe, 2026-12-21):
+    the kept HPO file has two receipts whose reads the system refuses by two classes. The
+    store joined its facts and their steps with "; ", so the import's result row, its
+    progress item (which the job's status returns), its last words and its preview said
+    "…then try again.; Ask the administrator …". Now the store's words say the facts, then
+    each distinct step once, its own sentence (`system_refusals.said_together`): the row,
+    the item, the last words ("HPO: not added. <words>") and the end card's ✕ line carry no
+    ".;" and each step once; the item's cause stays the first read's class; each read is
+    logged once; the next import, the fault gone, finds it kept."""
+    import importlib.util
+    import logging
+
+    from src.config import system_refusals
+    from src.kg import source_store
+    from src.webui.components import package_panel as pp
+    from tests.fixtures.refused_reads import CLASSES
+
+    root, sources = b
+    shutil.rmtree(sources)
+    shutil.copytree(world.sources, sources)
+    package = pkg()
+    digest = world.digests["hpo"]
+    directory = sources / "hpo" / digest
+    [first] = directory.glob("receipt-*.json")
+    second = first.with_name(first.name.replace("receipt-2", "receipt-3", 1))
+    assert second != first
+    shutil.copyfile(first, second)
+    marker = "N3_FIX7_IMPORT_" + "_".join(pair)
+    faults = {first: getattr(errno, pair[0]), second: getattr(errno, pair[1])}
+    armed, refused = {"on": True}, []
+    real_open = Path.open
+
+    def opened(path, *args, **kwargs):
+        if armed["on"] and path in faults:
+            refused.append(path)
+            raise OSError(faults[path], marker, str(path))
+        return real_open(path, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "open", opened)
+    classes = [CLASSES[name] for name in pair]
+    steps = list(dict.fromkeys(system_refusals.next_step(refused) for refused in classes))
+    words = "; ".join(f"the receipt {receipt.name} cannot be read "
+                      f"({system_refusals.words(refused, 'read')})"
+                      for receipt, refused in zip((first, second), classes, strict=True)) + \
+        "; " + " ".join(steps)
+    progress = _Said()
+    with caplog.at_level(logging.WARNING):
+        result = _import(package, b, progress=progress)
+    states = {role: (state, why) for role, state, why in result.sources}
+    assert states["hpo"] == ("not_added", words), states["hpo"]
+    assert progress.said["hpo"] == {"reason": words, "sha256": digest,
+                                    "cause": source_store.READ_REFUSED[classes[0]]}
+    spec = importlib.util.spec_from_file_location("import_package_cli", SCRIPT)
+    cli = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(cli)
+    lines = cli._said(result)
+    assert f"HPO: not added. {words}" in lines, lines
+    job = {"job_id": JOB, "kind": "package_import", "status": "completed",
+           "started": "2026-12-21T07:40:00Z", "ended": "2026-12-21T07:45:00Z",
+           "error_message": None, "after_publish": True,
+           "inputs": {"package": package.name, "transfer_dir": str(package.parent),
+                      "sources_dir": str(sources), "workspaces_root": str(root),
+                      "workspace": {"action": "new", "name": "fixture"}},
+           "progress": {"stage": "published", "items": {
+               key: {"level": level, **progress.said[key]}
+               for key, level in progress.items.items()}}}
+    card = _plain(pp.import_done_html(pp._with_roots(job)))
+    shown = json.dumps([states, lines, progress.said]) + card
+    assert ".;" not in shown and "again.." not in shown, shown
+    assert [card.count(step) for step in steps] == [1] * len(steps), card
+    assert [text for text in (marker, "Errno", "OSError") if text in shown] == []
+    logged = [rec for rec in caplog.records if rec.exc_info and marker in str(rec.exc_info[1])]
+    assert refused and len(logged) == len(refused), "each refused read logged once"
+
+    armed["on"] = False
+    again = _import(package, b, name=None, into="fixture", job_id=JOB.replace("f0f0f0", "f1f1f1"))
+    assert {role: state for role, state, _why in again.sources}["hpo"] == "already_kept"
+
+
 # ---------------------------------------------------------------------------
 # Into a workspace already here
 # ---------------------------------------------------------------------------
@@ -2080,11 +2282,15 @@ FAILING_COMMIT = textwrap.dedent('''
 ''')
 
 
-@pytest.mark.parametrize("fail, words", [
-    ("refused", "the registry was replaced meanwhile."),
-    ("disk", "[Errno 5] Input/output error")], ids=["refused", "disk"])
+@pytest.mark.parametrize("fail, why", [
+    ("refused", "registry cannot be used (the registry was replaced meanwhile.)"),
+    # A disk error by its class and step, never its text (N3 fix round 5, the sweep; it
+    # pinned "([Errno 5] Input/output error)").
+    ("disk", "registry cannot be used: the test results could not be written to it (the "
+             "system could not write it); Ask the administrator to check the service log for "
+             "the cause, then try again.")], ids=["refused", "disk"])
 def test_a_results_commit_failing_after_published_leaves_them_not_added_and_exits_0(
-        made, drive, b, reg, tmp_path, fail, words):
+        made, drive, b, reg, tmp_path, fail, why):
     """I.3.6: test results never make exit 1 but through step 4's checks. A
     commit that fails once the model is published leaves every result not
     added, said by the job's item and the command, which exits 0 with the
@@ -2099,7 +2305,8 @@ def test_a_results_commit_failing_after_published_leaves_them_not_added_and_exit
     done = _run_command(_argv(_request(package, b, registry=reg), progress), script=driver,
                         PKG_FAIL=fail)
     assert done.returncode == 0, done.stderr[-2000:]
-    why = f"the results registry cannot be used ({words})"
+    why = f"the results {why}"
+    assert "Errno" not in done.stdout and "Input/output error" not in done.stdout
     assert "Test results: 0 added, 0 here already." in done.stdout
     assert f"Test result {LABEL}/{run_id}: not added. {why}" in done.stdout
     status = read_progress(progress)
@@ -2134,3 +2341,371 @@ def test_results_of_a_model_not_added_at_the_publish_are_not_added(
     assert said.said[f"results:{LABEL}"]["counts"] == {
         "added": 0, "already_here": 0, "not_added": 1, "not_registered": 0}
     assert list(reg.iterdir()) == []
+
+
+# ---------------------------------------------------------------------------
+# N3 fix round 5 (BACKLOG 122): a failure of the system the import's words do not name is
+# said by its class, never its text
+# ---------------------------------------------------------------------------
+#: A driver for the real command: the import record's staging file (``package-import-…``,
+#: created beside the record in the workspace's staging) refused with
+#: ``OSError(N3_ERRNO, N3_MARK)``.
+RECORD_REFUSED = textwrap.dedent('''\
+    import errno, os, runpy, sys
+    sys.path.insert(0, {repo!r})
+    mark, code = os.environ["N3_MARK"], getattr(errno, os.environ["N3_ERRNO"])
+    real = os.open
+    def opener(path, flags, *args, **kwargs):
+        if flags & os.O_CREAT and os.path.basename(str(path)).startswith("package-import-"):
+            raise OSError(code, mark, str(path))
+        return real(path, flags, *args, **kwargs)
+    os.open = opener
+    sys.argv = [{script!r}, *sys.argv[1:]]
+    runpy.run_path({script!r}, run_name="__main__")
+''')
+
+
+@pytest.mark.parametrize("errno_name, how", [("EMFILE", "in-process"), ("EIO", "child"),
+                                             ("EACCES", "child")])
+def test_the_command_says_a_failure_of_the_system_by_its_class_never_its_text(
+        pkg, b, tmp_path, monkeypatch, capsys, errno_name, how):
+    """**N3 fix round 5, P5-2's shared root, the import's last words** (BACKLOG 122; the
+    cross-layer step's F2): an `OSError` the import's words do not name (here the import
+    record's write in the workspace's staging, refused) reached the command's last resort,
+    which printed "Not imported: <strerror>." (the job's last words, which the end card
+    draws), recorded no refusal and logged nothing. Now the command says it by its class with
+    the class's step, records it with the class's code, logs the exception once and adds
+    nothing; without the fault the same import goes. EMFILE runs the command's own `main` in
+    this process; EIO and EACCES run the command as a child."""
+    import runpy
+
+    from src.config import system_refusals
+    from src.kg.source_store import READ_REFUSED
+    from src.utils.job_progress import read_progress
+    from tests.fixtures.refused_reads import CLASSES
+
+    package = pkg()
+    request = _request(package, b)
+    marker, refused = f"N3R5_IMPORT_{errno_name}", CLASSES[errno_name]
+    said = system_refusals.words(refused, "read or write")
+    words = f"a file of this import could not be read or written ({said})."
+    last = f"Not imported: {words} {system_refusals.next_step(refused)}"
+    if how == "in-process":
+        real = os.open
+
+        def opener(path, flags, *args, **kwargs):
+            if flags & os.O_CREAT and os.path.basename(str(path)).startswith("package-import-"):
+                raise OSError(errno.EMFILE, marker, str(path))
+            return real(path, flags, *args, **kwargs)
+
+        main = runpy.run_path(str(SCRIPT), run_name="n3_import_package")["main"]
+        capsys.readouterr()
+        with monkeypatch.context() as patched:
+            patched.setattr(os, "open", opener)
+            code = main(_argv(request))
+        out = capsys.readouterr()
+        assert code == 1, out
+        assert out.err.strip().splitlines()[-1] == last, out.err[-2000:]
+        assert marker not in out.err.strip().splitlines()[-1]
+    else:
+        driver = tmp_path / "refusing.py"
+        driver.write_text(RECORD_REFUSED.format(repo=str(REPO), script=str(SCRIPT)))
+        progress = tmp_path / f"{JOB}.progress.json"
+        done = _run_command(_argv(request, progress), script=driver, N3_MARK=marker,
+                            N3_ERRNO=errno_name)
+        assert done.returncode == 1, done.stderr[-2000:]
+        assert done.stderr.strip().splitlines()[-1] == last, done.stderr[-2000:]
+        assert (done.stdout + done.stderr).count(marker) == 1, done.stderr[-2000:]
+        item = read_progress(progress)["items"]["refusal"]
+        assert (item["level"], item["reason"], item["cause"]) == (
+            "refused", words, READ_REFUSED[refused]), item
+    root, _sources = b
+    assert os.listdir(root) == [], os.listdir(root)
+    again = _run_command(_argv(request))
+    assert again.returncode == 0, again.stderr[-2000:]
+
+
+@pytest.mark.parametrize("errno_name", ["EMFILE", "EIO", "EACCES"])
+def test_a_run_whose_placing_the_system_refuses_is_not_added_by_its_class(
+        world, pkg, b, monkeypatch, caplog, errno_name):
+    """**N3 fix round 5, the import's run placing** (BACKLOG 122; the cross-layer step's F2,
+    `package_transfer._publish_run`): a checked run whose rename into the workspace the
+    system refused was "not_added" with the reason "it could not be placed (<strerror>)",
+    which the job's progress holds. Now the reason is its class and the class's step, the
+    exception logged once; the next import adds the run."""
+    import logging
+
+    import src.evaluation.package_transfer as pt
+    from src.config import system_refusals
+    from tests.fixtures.refused_reads import CLASSES
+
+    _import(pkg("workspace"), b, name="fixture")
+    root, _sources = b
+    marker, refused = f"N3R5_PLACE_{errno_name}", CLASSES[errno_name]
+    real = pt.publish_directory
+
+    def publish(staged, target):
+        if Path(target).parent.name == LAYOUT:
+            raise OSError(getattr(errno, errno_name), marker, str(target))
+        return real(staged, target)
+
+    said, gene = _Said(), pkg("gene")
+    with monkeypatch.context() as patched, caplog.at_level(logging.WARNING):
+        patched.setattr(pt, "publish_directory", publish)
+        result = _import(gene, b, name=None, into="fixture", progress=said,
+                         job_id="package_import-20261201-000000-f5f5f5")
+    assert {state for _l, _n, state in result.runs} == {"not_added"}
+    reasons = {key: said.said[key].get("reason") for key in said.said if key.startswith("run:")}
+    assert set(reasons.values()) == {
+        f"it could not be placed ({system_refusals.words(refused, 'place')}); "
+        f"{system_refusals.next_step(refused)}"}, reasons
+    logged = [rec for rec in caplog.records if rec.exc_info and marker in str(rec.exc_info[1])]
+    assert len(logged) == len(reasons), [rec.getMessage() for rec in caplog.records]
+    again = _import(gene, b, name=None, into="fixture",
+                    job_id="package_import-20261201-000000-f6f6f6")
+    assert {state for _l, _n, state in again.runs} == {"added"}
+
+
+@pytest.mark.parametrize("step", ["staging", "commit"])
+@pytest.mark.parametrize("errno_name", ["EMFILE", "EIO", "EACCES"])
+def test_a_registry_step_the_system_refuses_leaves_the_results_not_added_by_its_class(
+        made, drive, b, reg, monkeypatch, caplog, step, errno_name):
+    """**N3 fix round 5, the sweep: the import's test results** (BACKLOG 122): a results
+    registry whose step the system refused (this job's folder in it, ``.incoming``, not made;
+    the results' commit not written) left the results not added with "the results registry
+    cannot be used (<the system's text>)", which the job's progress holds and the import's
+    end shows under Details. Now the reason says the step by its class and the class's next
+    step, the exception logged once; the model is imported, and without the fault the same
+    package adds its results."""
+    import logging
+
+    import src.evaluation.package_results as pr
+    from src.config import system_refusals
+    from src.evaluation.package_transfer import REGISTRY_UNUSABLE
+    from tests.fixtures.refused_reads import CLASSES
+
+    marker, refused = f"N3R5_REGISTRY_{step}_{errno_name}", CLASSES[errno_name]
+    code = getattr(errno, errno_name)
+    if step == "staging":
+        real = Path.mkdir
+
+        def made_dir(self, *args, **kwargs):
+            if self == reg / ".incoming":
+                raise OSError(code, marker, str(self))
+            return real(self, *args, **kwargs)
+
+        target, verb, what = Path, "mkdir", ("this job's folder in it could not be made",
+                                             system_refusals.CREATE)
+        fault = made_dir
+    else:
+        def fault(staged, registry, *args, **kwargs):
+            raise OSError(code, marker, str(registry / "versions"))
+
+        target, verb, what = pr, "commit", ("the test results could not be written to it",
+                                            system_refusals.WRITE)
+    said = _Said()
+    with monkeypatch.context() as patched, caplog.at_level(logging.WARNING):
+        patched.setattr(target, verb, fault)
+        result = _import(_copy(made, drive, "results", "results"), b, progress=said,
+                         registry=reg)
+    ((label, _run_id, state, why),) = result.results
+    words = (f"{REGISTRY_UNUSABLE}: {what[0]} ({system_refusals.words(refused, what[1])}); "
+             f"{system_refusals.next_step(refused)}")
+    assert (state, why) == ("not_added", words), why
+    item = said.said[f"results:{label}"] if step == "commit" else said.said["results"]
+    assert item["reason"] == words and marker not in str(said.said)
+    logged = [rec for rec in caplog.records if rec.exc_info and marker in str(rec.exc_info[1])]
+    assert len(logged) == 1 and str(reg) in logged[0].getMessage(), \
+        [rec.getMessage() for rec in caplog.records]
+    root, _sources = b
+    assert (root / "fixture" / "split_manifest.json").is_file()
+    shutil.rmtree(root / "fixture")
+    again = _import(_copy(made, drive, "results", "again"), b, registry=reg,
+                    job_id="package_import-20261201-000000-f7f7f7")
+    assert [state for _l, _r, state, _w in again.results] == ["added"]
+
+
+@pytest.mark.parametrize("errno_name", ["EMFILE", "EIO", "EACCES"])
+def test_a_gene_fixture_whose_read_the_system_refuses_is_said_by_its_class(
+        world, pkg, b, monkeypatch, caplog, errno_name):
+    """**N3 fix round 5, the sweep: the import's gene fixture** (BACKLOG 122): the import's
+    read of the gene fixture it copied into its staging, refused by the system, was said
+    "the package's gene fixture does not pass its own checks: <the system's text>", the job's
+    last words and its end's Why. Now the import is refused by its class at the workspace
+    step (`refused_by_system`: the class's code, whose next step a page and the last words
+    say), the exception logged once, the workspace as it was; without the fault the same
+    import adds the fixture."""
+    import logging
+
+    import src.evaluation.package_transfer as pt
+    from src.config import system_refusals
+    from src.kg.source_store import READ_REFUSED
+    from tests.fixtures.refused_reads import CLASSES
+
+    _import(pkg("workspace"), b, name="fixture")
+    root, _sources = b
+    ws = root / "fixture"
+    shutil.rmtree(ws / "derived")
+    before = tree(ws)
+    marker, refused = f"N3R5_FIXTURE_{errno_name}", CLASSES[errno_name]
+    real = pt.read_gene_fixture
+
+    def read(folder, *args, **kwargs):
+        if _in_staging(folder):
+            raise OSError(getattr(errno, errno_name), marker, str(folder / "task_fixture.json"))
+        return real(folder, *args, **kwargs)
+
+    gene = pkg("gene")
+    with monkeypatch.context() as patched, caplog.at_level(logging.WARNING):
+        patched.setattr(pt, "read_gene_fixture", read)
+        error = _refused(gene, b, READ_REFUSED[refused],
+                         name=None, into="fixture", job_id="package_import-20261201-000000-f8f8f8")
+    assert error.words == ("the package's gene fixture could not be read on this server "
+                           f"({system_refusals.words(refused, system_refusals.READ)})."), \
+        error.words
+    assert error.stage == "workspace" and marker not in error.words
+    assert pt.refusal_words(error) == f"{error.words} {system_refusals.next_step(refused)}"
+    logged = [rec for rec in caplog.records if rec.exc_info and marker in str(rec.exc_info[1])]
+    assert len(logged) == 1, [rec.getMessage() for rec in caplog.records]
+    assert tree(ws) == before
+    result = _import(gene, b, name=None, into="fixture",
+                     job_id="package_import-20261201-000000-f9f9f9")
+    assert result.fixture == "added"
+
+
+def _in_staging(folder) -> bool:
+    """Whether `folder` is in an import's staging (``<workspace>/.incoming/<job>/…``)."""
+    from src.kg import source_store
+
+    return source_store.INCOMING in Path(folder).parts
+
+
+# ---------------------------------------------------------------------------
+# N3 fix round 6 (BACKLOG 122): the import job's own check of a workspace here, and of the
+# new workspace it staged, a read of its split_manifest.json or its dataset record refused
+# ---------------------------------------------------------------------------
+def _ended_import_card(job_id, package, b, error, stage):
+    from src.evaluation.package_transfer import record_refusal
+    from src.webui.components import package_panel as pp
+
+    root, sources = b
+    recorded = _Said()
+    record_refusal(recorded, error)
+    job = {"job_id": job_id, "kind": "package_import", "status": "failed",
+           "started": "2026-12-20T07:40:00Z", "ended": "2026-12-20T07:45:00Z",
+           "error_message": None,
+           "inputs": {"transfer_dir": str(package.parent), "sources_dir": str(sources),
+                      "workspaces_root": str(root)},
+           "progress": {"stage": stage, "items": {
+               "refusal": {"level": "refused", **recorded.said["refusal"]}}},
+           "after_publish": False}
+    return _plain(pp.import_ended_html(pp._with_roots(job)))
+
+
+def _plain(html: str) -> str:
+    import re
+    from html import unescape
+
+    return " ".join(unescape(re.sub(r"<[^>]+>", " ", html)).split())
+
+
+def _refusing_open(monkeypatch, target, code, marker):
+    """`Path.open` of `target` (a callable telling the file) refused with ``OSError(code,
+    marker)``; every other open the real one."""
+    real = Path.open
+
+    def opener(self, *args, **kwargs):
+        if target(Path(self)):
+            raise OSError(code, marker, str(self))
+        return real(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "open", opener)
+
+
+_READ_FILES = {"manifest": ("split_manifest.json", "split_manifest.json"),
+               "record": ("kg.provenance.json", "the dataset record kg.provenance.json")}
+
+
+@pytest.mark.parametrize("read", ["manifest", "record"])
+@pytest.mark.parametrize("errno_name", ["EMFILE", "EIO", "EACCES"])
+def test_an_import_into_a_workspace_here_whose_read_the_system_refuses_says_its_class(
+        pkg, b, monkeypatch, caplog, read, errno_name):
+    """**N3 fix round 6, P6-1** (BACKLOG 122; the probe of wt/n3's head 5a6614b3,
+    2026-12-20): an import into a workspace here checks it as it is (`_reused_workspace`,
+    through `verify_workspace`), and took every exception for a workspace that fails its
+    checks: a refused read of its split_manifest.json was "the workspace fixture here does not
+    pass its own checks; Ref: OSError", a refused read of its dataset record (R2) R2's words
+    cut before their step, reason ``workspace``, and the end card had no next step at all
+    (the preview never reads the target's record, so a record the service may not read
+    reached this card every time). Now the read's refusal at the workspace step, by its
+    class, its reason the class's code (the card's and the last words' step the class's),
+    logged once, the workspace as it was; without the fault the same import goes."""
+    import logging
+
+    import src.evaluation.package_transfer as pt
+    from src.config import system_refusals
+    from src.kg.source_store import READ_REFUSED
+    from tests.fixtures.refused_reads import CLASSES
+
+    package = pkg()
+    _import(package, b)
+    root, _sources = b
+    ws = root / "fixture"
+    name, said_file = _READ_FILES[read]
+    target = (ws / name).resolve()
+    before = tree(ws)
+    marker, refused = f"N3R6_IMPORT_{read}_{errno_name}", CLASSES[errno_name]
+    job_id = "package_import-20261201-000000-f6f6f6"
+    with monkeypatch.context() as patched, caplog.at_level(logging.WARNING):
+        _refusing_open(patched, lambda path: path.resolve() == target,
+                       getattr(errno, errno_name), marker)
+        error = _refused(package, b, READ_REFUSED[refused], name=None, into="fixture",
+                         job_id=job_id)
+    said, step = system_refusals.words(refused, "read"), system_refusals.next_step(refused)
+    words = f"{said_file} in the workspace fixture here could not be read on this server ({said})."
+    assert (error.words, error.stage) == (words, "workspace"), error.words
+    assert pt.refusal_words(error) == f"{words} {step}"
+    logged = [rec for rec in caplog.records if rec.exc_info and marker in str(rec.exc_info[1])]
+    assert len(logged) == 1 and str(target) in logged[0].getMessage(), \
+        [rec.getMessage() for rec in caplog.records]
+    card = _ended_import_card(job_id, package, b, error, "workspace")
+    assert card.startswith(f"✕ Not imported: {words}"), card
+    assert card.count(step) == 1, card
+    assert [text for text in (marker, "Errno", "Error", "does not pass", "a server path")
+            if text in card] == [], card
+    assert tree(ws) == before
+    result = _import(package, b, name=None, into="fixture",
+                     job_id="package_import-20261201-000000-f7f7f7")
+    assert result.created is False
+
+
+@pytest.mark.parametrize("read", ["manifest", "record"])
+def test_a_new_workspace_s_staged_read_the_system_refuses_is_said_by_its_class(
+        pkg, b, monkeypatch, caplog, read):
+    """**N3 fix round 6, P6-1, the same root at the new workspace's check** (BACKLOG 122):
+    the import's check of the workspace it staged (`_new_workspace`: its split manifest, then
+    `verify_workspace`) caught every exception as "the package's workspace does not pass its
+    own checks", a refused read by its kind ("; Ref: PermissionError") or R2's words cut, with
+    reason ``workspace``. Now the read's refusal by its class at the workspace step, its
+    reason the class's code, logged once; nothing is left; without the fault it imports."""
+    import logging
+
+    from src.config import system_refusals
+    from src.kg.source_store import READ_REFUSED
+
+    package = pkg()
+    root, _sources = b
+    name, said_file = _READ_FILES[read]
+    staged = root.resolve() / f".build-{JOB}" / name
+    marker = f"N3R6_STAGED_{read}"
+    with monkeypatch.context() as patched, caplog.at_level(logging.WARNING):
+        _refusing_open(patched, lambda path: path == staged, errno.EACCES, marker)
+        error = _refused(package, b, READ_REFUSED[system_refusals.PERMISSION])
+    said = system_refusals.words(system_refusals.PERMISSION, "read")
+    assert (error.words, error.stage) == (
+        f"{said_file} in the package's workspace could not be read on this server ({said}).",
+        "workspace"), error.words
+    logged = [rec for rec in caplog.records if rec.exc_info and marker in str(rec.exc_info[1])]
+    assert len(logged) == 1, [rec.getMessage() for rec in caplog.records]
+    _untouched(b)
+    assert _import(package, b).created is True

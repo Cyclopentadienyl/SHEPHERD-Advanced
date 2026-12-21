@@ -20,12 +20,16 @@ Module: src/kg/artifacts.py
 from __future__ import annotations
 
 import json
+import logging
 import re
 from pathlib import Path
 from typing import Any, Dict, Mapping, NamedTuple, Optional, Tuple
 
+from src.config import system_refusals
 from src.config.plain_data import plain_data_problem
 from src.utils.fingerprint import ReadIdentity
+
+logger = logging.getLogger(__name__)
 
 #: Manifest role → filename, for the artifacts a graph consumer reads.
 #:
@@ -506,9 +510,13 @@ class DatasetRecordRefused(ArtifactRefused):
     `binding` is the binding state established: `mismatch`, `unrecorded` or
     `unverifiable`, or `verified` for a bound `files` record that leaves a
     required input unidentified. `origin` is the record's, when it was read.
+    `refused` is the class of a read of the record the system refused
+    (`system_refusals.CLASSES`), so a reader tells it from a record refused for
+    what it holds (N3 fix round 4, P4-1, 2026-12-20); None otherwise.
     """
 
-    def __init__(self, message: str, binding: str, origin: Optional[str] = None) -> None:
+    def __init__(self, message: str, binding: str, origin: Optional[str] = None, *,
+                 refused: str | None = None) -> None:
         from src.kg.provenance import BINDING_STATES
 
         if binding not in BINDING_STATES:
@@ -516,6 +524,7 @@ class DatasetRecordRefused(ArtifactRefused):
         super().__init__(message)
         self.binding = binding
         self.origin = origin
+        self.refused = refused
 
 
 def verify_dataset_record(manifest: ManifestRead, kg_digest: str) -> DatasetRecord:
@@ -584,10 +593,15 @@ def verify_dataset_record(manifest: ManifestRead, kg_digest: str) -> DatasetReco
             "unverifiable",
         ) from None
     except OSError as exc:
+        # A read the system refused (N3 fix round 3, R2, 2026-12-20): by its class with
+        # the next step, never its text, which reached the workspace list and the Test
+        # and evaluation paths' refusals; the exception logged here, once.
+        said, step = system_refusals.refused_words(exc, system_refusals.READ)
+        logger.warning("The dataset record %s could not be read (%s).", path, said, exc_info=exc)
         raise DatasetRecordRefused(
-            f"{path} could not be read ({type(exc).__name__}: {exc}), so whether it is "
-            f"the record {manifest_path} binds cannot be established (unverifiable)",
-            "unverifiable",
+            f"{path} could not be read ({said}), so whether it is the record {manifest_path} "
+            f"binds cannot be established (unverifiable). {step}",
+            "unverifiable", refused=system_refusals.cause_class(exc),
         ) from exc
     identity = read.identity
     if identity.sha256 != bound:

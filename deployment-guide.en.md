@@ -2669,7 +2669,34 @@ and from your shells.
 
 A root that is set but unusable (a relative path, a directory that does not exist, a path under a
 directory the service account may not search) refuses every job rather than running it unlocked,
-and the status shows why (`gpu.lock.problem`).
+and the status shows why (`gpu.lock.problem`). *2026-12-19 (BACKLOG 120):* so does a root saved
+in Settings › Data locations while the saved settings file cannot be read: the status says the
+cause, never the system's text, and the next step for the administrator, "The saved settings
+file … cannot be read (the server has too many open files): the workspaces folder is not known.
+Ask the administrator to check the open-file limit, then try again. The GPU lock under it cannot
+be checked either, so every managed GPU job is refused until the file can be read." ("permission
+to read it is denied" with the file's permissions as the step, "the system could not read it"
+with the service log). A training or Fine-tune start refused for it says "The server has too
+many open files, so training did not start. Ask the administrator …" ("The server could not check
+the GPU lock, …" for another cause; for a permission refusal, "The GPU lock cannot be checked: "
+and the status's words). A test start checks its report's place first (since fix round 1) and
+says that refusal, in the same class's words and step, for example "The test report … cannot be
+checked against the results registry, so it is not written: The saved settings file … cannot be
+read (the server has too many open files): the results registry is not known. Ask the
+administrator to check the open-file limit, then try again. Nothing was started."
+The system's text is in the service log, and the next start reads the file again: once the cause
+is gone it goes ahead, with no change to the file and no restart. It said "(OSError: Too many
+open files) … Fix it in Settings › Data locations." and, read from a cache, kept refusing until
+the file changed or the service restarted. *2026-12-19 (BACKLOG 120, fix round 2):* the job's own
+process reads the file too (its write rule and its GPU lock), and when the system refuses that
+read there only, the job ends with its refusal in the class's words and step, as its last error;
+its output says "The saved settings file … cannot be read (…)." and, for the exception, the one
+line "An unexpected error, written to the service log with this job's whole output (job …); Ref:
+OSError" (PermissionError for a permission refusal: the exception's type, never its text). The
+system's text is in the service log only: until then it was in the job's status and the error
+banner's Details for every viewer. A permission refusal of the file is a lock not checked, as the
+other causes are: the start leads "The GPU lock cannot be checked: " (it said "cannot be used",
+above words that said the lock cannot be checked).
 
 `train_model.py` and `measure_scorer.py` take the lock right after reading their command line,
 before the device or any input is read, and hold it until they end. When it is busy they keep
@@ -3182,6 +3209,13 @@ line of its own (since 2026-11-25). With the box:
   `claude/datasets-pipeline`: the registry's and the Import folder's next step names Datasets ›
   Evaluation data, where the import moved (before, "… appears in Research › Test."), and the
   Source files folder's "Each file got or added appears in Datasets › Sources."*);
+  *2026-12-20 (BACKLOG 122, N3 fix round 2):* in a source files folder, a role's folder the
+  system refuses to list or check is named, never counted as empty: "Holds at least 2 source
+  files: <folder>/hpo cannot be listed (permission to list it is denied). Ask the administrator to
+  check the file's permissions, then try again.", or with no file listed "Its contents cannot be
+  listed: …", each class's step once. It had said "Holds no source file yet. Each file got or
+  added appears in Datasets › Sources." (with no free descriptor too), or counted the other
+  roles' files only;
 - **Save**: saves it and applies it at once (below); a refused value saves nothing and says why;
 - **Create suggested folder**, for a required folder that is not set: `~/SHEPHERD-data/workspaces`,
   `~/SHEPHERD-data/registry` or `~/SHEPHERD-data/import` (on `claude/datasets-pipeline` also
@@ -3247,7 +3281,48 @@ Nothing writes an environment value into the file.
 empty: every location that would come from it is off, naming the file, and the panel shows one ✕
 notice with **Replace the unreadable file (a copy is kept)**, which renames it to
 `deployment.json.unreadable-<UTC time>` beside it; Save is off until then. A file that cannot be
-opened (permissions, the disk) is fixed where it is and never renamed.
+opened (permissions, the disk) is fixed where it is and never renamed. *2026-12-19 (BACKLOG 120):*
+a read the system refuses is said by its cause, never the system's text: "The saved settings
+file … cannot be read (the server has too many open files)", "(permission to read it is
+denied)" or "(the system could not read it)". The ✕ notice reads "Settings file cannot be read:
+the folders saved in it are unknown and not used. Save is off until the server can read it.
+Folders set when the service started still apply.", then the next step for the administrator
+(check the open-file limit, the file's permissions or the service log, then try again), with no
+Replace; every location that would come from the file says the same step, never "Fix it in
+Settings › Data locations", and Save, Apply and Replace refuse with it. The next read tries
+again: once the cause is gone the file is read, with no change to it and no restart (until then
+one such read was kept, from a cache, until the file changed or the service restarted). The
+file's path is shown to an operator only, as before. *2026-12-19 (BACKLOG 120, fix round 1):* a
+folder saved in that file is not known, never taken for none saved: a command's folder, a write
+(a workspace, a run, the GPU lock, a source file, a package) and Create suggested folder that must
+be kept apart from it are refused, for example "The workspace … cannot be checked against the
+source files folder, so it is not written: The saved settings file … cannot be read (…): the
+source files folder is not known. …", and Check says "Cannot be checked" with the same words (it
+said "Usable"). CUDA inference refused for such a read says its cause and step, "CUDA inference is
+refused: the GPU lock cannot be checked, because the saved settings file cannot be read (the
+server has too many open files). Ask the administrator to check the open-file limit, then try
+again.", and the GPU chip's ⓘ leads with "The GPU lock cannot be checked: managed jobs are refused
+until the server can check it." for every viewer. One page (Data locations, Datasets › Sources)
+reads the file once, so it never says the file cannot be read beside folders read from it.
+*2026-12-19 (BACKLOG 120, fix round 2):* that lead holds for a permission refusal of the file
+too (it led "The GPU lock cannot be used: …"). The page's view of the GPU lock (`GET
+/api/v1/settings/deployment`, `scripts/deployment_settings.py show`) checks the lock's place as
+every GPU start and the chip do: a lock under a workspaces folder that overlaps the source files
+or transfer folder, or that cannot be checked against one saved in a file that cannot be read,
+is "not configured", with the lock's problem for an operator and the chip's lead for anyone else;
+it said configured, with no problem. Apply takes the GPU lock under the old workspaces folder; when
+a read of the file after Apply's own is refused, so that lock's place cannot be checked, it applies
+nothing and says "Nothing was applied: The GPU lock … cannot be checked against the workspaces
+folder, so it is not written: The saved settings file … cannot be read (…): the workspaces folder
+is not known. Ask the administrator to …, then try again." (it applied without taking that lock).
+*2026-12-20 (BACKLOG 122, N3):* Save, Apply and Replace open the file's lock before they read it;
+a lock the system refuses to open is said as that step, "Nothing was saved: the settings file's
+lock …/deployment.json.lock cannot be opened (the server has too many open files). Ask the
+administrator to check the open-file limit, then try again." ("Saved, not applied yet: …",
+"Nothing was replaced: …"), and a write or a rename the system refuses as "… cannot be written
+(…)" or "… cannot be renamed (…)" with the class's step. They said "… cannot be written ([Errno
+24] Too many open files: '….lock')", a write that was never tried. Nothing is changed, and the
+next Save or Apply, the cause gone, goes ahead. Operator only, as before.
 
 **For a read-only browser** every path reads "Set (path hidden)", the sources stay, and every box
 and button is locked. One notice above the rows says what that means, "🔒 Folder paths are hidden
@@ -3743,7 +3818,7 @@ dataset to start."). None of them says "disabled".
 | `GPU jobs: not set up` (grey ○) | No workspaces folder is set, so the GPU lock is not configured and every training and test run is refused until one is chosen in ⚙ Settings › Data locations (§4.11, §4.12); the ⓘ gives that step. *Until 2026-11-22 it read "refused, no workspaces folder", and until 2026-11-16 "refused, lock not configured", naming `SHEPHERD_WORKSPACES_ROOT`* |
 | `GPU jobs: not read yet` (grey, no mark) | The page has not read the state yet (just after it loads; the operator chip then says "Operator controls: not read yet") |
 | `GPU jobs: could not be read` (grey ○) | The read failed, so the state cannot be verified |
-| `GPU jobs: lock not usable` (red ✕) | The lock setting is set and cannot be used, so every managed GPU job is refused. The ⓘ says why, naming the path only to a browser D8 allows |
+| `GPU jobs: lock not usable` (red ✕) | The lock setting is set and cannot be used, so every managed GPU job is refused. The ⓘ says why, naming the path only to a browser D8 allows. *2026-12-18 (BACKLOG 117):* a lock the system will not let the service check (too many open files, a permission) is said by the cause's class and the next step, "… cannot be checked because the server has too many open files. Ask the administrator to check the open-file limit, then try again.", the system's own text only in the service log (it said "([Errno 24] Too many open files: '…')") |
 
 Since 2026-11-24 each of these four states has its own words and look; before, "not read" stood
 for more than one of them.
@@ -4112,7 +4187,34 @@ with no receipt); **Version**, what the newest ready file declares, or "Not decl
   version it declares, how far it was checked and how it was acquired, its receipt behind
   "Details ›". A file with no receipt has **Check**, which makes checking it that role's part of
   the next Get. A file the latest job did not keep reads "✕ Not kept. …", why and the addresses
-  tried behind "Details ›".
+  tried behind "Details ›". *2026-12-20 (BACKLOG 122, N3):* a read of the source files folder the
+  system refuses (a file's receipt, its folder's listing, the file's check, the roles' folders)
+  is said at its step with its cause in our words and the next step for the administrator, for a
+  read-only browser and an operator alike, never the system's text: the file reads "✕ Not usable",
+  and its "Details ›" "The receipt … cannot be read (the system could not read it). Ask the
+  administrator to check the service log for the cause, then try again." The other roles' files
+  stay usable. So does a read of `configs/deployment.yaml` the system refuses, in every role's
+  address: "<repository>/configs/deployment.yaml is present and could not be read (the server
+  has too many open files). Ask the administrator to check the open-file limit, then try again."
+  (every server path there hidden, as before); a Get says it after "The source settings cannot
+  be read: ". Both said the system's text ("(<its message>)", "(OSError: [Errno 24] Too many open
+  files: …)"). The service log has the file and the exception, and the next drawing, the cause
+  gone, reads the file again; a receipt or a YAML file whose content is invalid keeps its own words.
+  *2026-12-20 (BACKLOG 122, N3 fix round 1):* a role's folder the system refuses to list or check
+  no longer empties the list: that role reads "✕ Cannot be read", its Files say
+  "<sources>/hpo cannot be listed (the system could not list it). Ask the administrator to check
+  the service log for the cause, then try again.", Get leaves it unticked, and the other roles
+  stay listed and usable (it had said "The source files folder cannot be listed (…)" with no file
+  of any role). A Get of a file kept beside a receipt the system refuses to read reads "✕ Not
+  kept. The copy kept as … is not usable while its folder cannot be read (the server has too many
+  open files)." with that cause's step for the administrator as its one way forward; it had said
+  "Remove that receipt from the source files folder, then retry.", which loses a valid receipt's
+  provenance (the `acquire_sources` command says the same). The check that
+  `configs/deployment.yaml` is there, refused by the system (a folder the service's account
+  cannot search, an I/O error), is said in every role's address, "<repository>/configs/
+  deployment.yaml could not be checked (permission to check it is denied). Ask the administrator
+  to check the file's permissions, then try again", and in a Get's refusal; it had raised, and
+  the page said a bare "Error".
 - **Add a file**: the title over a pick among the import folder's files of that role (`.obo` or
   `.owl` for an ontology, `.hpoa`, `.txt` or `.tsv` for the annotations; the pick draws no label
   of its own, and a screen reader names it "File in the import folder"), then **Add**; "The
@@ -4149,6 +4251,22 @@ folder does not keep; a synthetic build has none).
   (128), "Checked by the same rules as the command line. How many the graph can hold is known
   once it is built." A field's problem stands under it once you change it; until then the form's
   first need stands beside the dimmed **Build workspace** ("○ Name the workspace first.").
+  *2026-12-20 (BACKLOG 122, N3 fix round 2):* a role whose folder the system refuses to list or
+  check says so under its select, as Sources says it ("✕ <sources>/hpo cannot be listed
+  (permission to list it is denied). Ask the administrator to check the file's permissions, then
+  try again."), and beside Build workspace "○ The HPO files cannot be read now."; in a
+  workspace's Sources (4) its file reads "✕ Cannot be read", with the same words after the
+  table. They had said "○ No HPO file is ready. Get one in Sources." and "○ Not kept here" (for a
+  workspace a package brought, "Import its workspace package with the source files to keep them
+  here."), though the file is kept and a build can read it; the next drawing, the cause gone,
+  offers it again. *2026-12-20 (BACKLOG 122, N3 fix round 3):* so is a role whose only kept files
+  have their own read refused (a receipt's read, the file's folder's listing or check, the file's
+  check), in the store's words for that file ("✕ The receipt … cannot be read (the system could
+  not read it). Ask the administrator to check the service log for the cause, then try again."),
+  with the file chosen too, and that file's row in a workspace's Sources (4) reads "✕ Cannot be
+  read" with its words after the table; they had said "○ No HPO file is ready. Get one in
+  Sources.", "Get a HPO file in Sources first." and "○ Unknown". A refused check of the file's
+  folder no longer raises out of the form's check.
 - **Build workspace** starts the runner's build data job with exactly the files chosen, by their
   digests (§4.5: checked again, staged, checked whole, published under a name nothing holds). The
   details' place then shows its stages (Check the form, Load MONDO, Load HPO, Read the
@@ -4248,7 +4366,33 @@ server's desktop before unplugging it.", then "On the other server: Datasets ›
 
 - **Datasets › Workspaces › Export…** (the selected workspace's details): the workspace, with its
   source files when **Include the source files** is ticked. No evaluation data or patient data goes
-  in.
+  in. *2026-12-20 (BACKLOG 122, N3 fix round 3):* a kept source file whose own read the system
+  refuses (its receipt's read, its folder's listing or check, the file's check) dims the box with
+  that refusal, as Datasets › Sources says it ("✕ HPO: the receipt … cannot be read (the system
+  could not read it). Ask the administrator to check the service log for the cause, then try
+  again.", the folder as "<sources>"), here and in Models' export, and an export with them is
+  refused in the same words; it had said "○ Not all 4 are kept here: HPO.", which sends you to a
+  Get that is refused too. A refused check of that file's folder no longer keeps Export… from
+  opening (the system's error had come out of the export's plan): an export without the source
+  files goes ahead. *2026-12-20 (BACKLOG 122, N3 fix round 4):* so does a read of the workspace's
+  dataset record or its split_manifest.json that the system refuses, in that read's words
+  ("✕ <workspaces>/…/kg.provenance.json could not be read (the server has too many open files), so
+  whether it is the record … binds cannot be established (unverifiable). Ask the administrator to
+  check the open-file limit, then try again."), here and in Models' export; it had said "○ It names
+  no source files.", though the record names them. *2026-12-20 (BACKLOG 122, N3 fix round 5):* the export job says a file of this server
+  it cannot copy because the system refuses its open or read (a kept source file, a workspace's file, a
+  run's checkpoint) at the copy, by its class, with the administrator's step alone ("✕ Not exported:
+  sources/hp.obo could not be read on this server (permission to read it is denied). No package was
+  written. Ask the administrator to check the file's permissions, then try again."), here and in
+  Models' export; it had said the system's text ("✕ Not exported: Permission denied.") and logged
+  nothing. A kept source file whose read is refused when the job checks it says that step alone too,
+  no longer followed by "Get that source again in Datasets › Sources, then export again.".
+  *2026-12-20 (BACKLOG 122, N3 fix round 6):* so does the job's own check of the workspace when the
+  system refuses a read of its split_manifest.json or its dataset record ("✕ Not exported:
+  split_manifest.json in this workspace could not be read on this server (permission to read it is
+  denied). No package was written. Ask the administrator to check the file's permissions, then try
+  again."); it had said "this workspace does not pass its own checks" with "Rebuild the workspace,
+  then export again.", which mends no refused read.
 - **Models › Export with its workspace…** (the selected model): the model's run with its workspace,
   always, and two boxes:
   - **Include the runs it was trained from**, ticked by default. Unticked, those runs stay here and
@@ -4289,7 +4433,32 @@ server's desktop before unplugging it.", then "On the other server: Datasets ›
   test result by the registry's own readers). **One file that does not match fails the whole
   import**, names the file and the check ("… was damaged on the way."), and adds nothing; only an
   intact source file this server cannot keep is ▲ and left out. A run of the same name that is not
-  the same run stops the import; nothing is renamed or replaced.
+  the same run stops the import; nothing is renamed or replaced. *2026-12-20 (BACKLOG 122, N3 fix
+  round 3):* a package's source file this server keeps, whose read the system refuses, is not
+  counted "to add" in **Source files** (the import cannot add it beside that copy): after the
+  counts, "✕ HPO: <sources>/hpo/… cannot be listed (…). Ask the administrator …", in the store's
+  words. *2026-12-20 (BACKLOG 122, N3 fix round 4):* the import itself says such a file the same
+  way: it does not try to add it, its end says "✕ HPO: <the store's words>" where it said "▲ 1
+  source file was not kept.", and its job's line is "HPO: not added. …". For a role's folder the
+  server may not search, the import had tried to add the file and said "HPO: not kept. The file
+  could not be kept (Permission denied).". *2026-12-20 (BACKLOG 122, N3 fix round 5):* a failure of the system that
+  the import's words do not name is said by its class with the administrator's step ("✕ Not imported:
+  a file of this import could not be read or written (the server has too many open files). … Ask the
+  administrator to check the open-file limit, then try again."), never the system's text, which it
+  had printed ("Not imported: <the system's text>."); so are a run it could not place, a results
+  registry whose step the system refuses ("the results registry cannot be used: this job's folder in it
+  could not be made (permission to create it is denied). Ask the administrator …" under the ▲ line's
+  Details) and the package's gene fixture when its read is refused. *2026-12-20 (BACKLOG 122, N3 fix
+  round 6):* a package whose dataset may be here already is not offered as a new dataset while the
+  server cannot tell: when the system refuses the listing of the workspaces folder, or the read of a
+  workspace's split_manifest.json, the form says so under the list ("Whether this package's dataset
+  is here already cannot be known: <the refused read, its class>. Ask the administrator …"), beside a
+  dimmed Import package "The package cannot be previewed now.", and an import is refused in the same
+  words. It had offered a new workspace ("A workspace named … holds another dataset here. Choose a new
+  name."), and an import under another name made a second copy of the dataset. An import into a
+  workspace here whose split_manifest.json or dataset record the system refuses to read says that read
+  by its class with the administrator's step, where it said "does not pass its own checks" with no
+  step.
 - **After an import**, Models › By family draws the whole lineage of the model: runs on this server
   lit and selectable, runs the package did not carry grey, "Not on this server", which no list,
   select or job offers. Every test result the import added reads **"Measured on another server ·
@@ -4350,6 +4519,10 @@ a run.
   batch counts with the epoch's end (validation follows it), so the bar reads 100 only once the
   run's last epoch is recorded, never by rounding (it read 100 during the last epoch's validation,
   and from 99.95 % up).
+  *2026-12-18 (BACKLOG 117, Codex's review, R1):* an ended run's count is its history's, else its
+  own `last.pt`'s; a run whose history is gone and that kept only an earlier file (a `best.pt`
+  saved at epoch 2, say) has no count, "FAILED" alone, never that file's epoch (it read "FAILED · 2
+  of 100 epochs completed" for a run that completed 4).
 - **Run name**, beside Dataset. Since 2026-11-24 the bar is two groups: what you set (Dataset and
   Run name, the facts line under them) and what you do (Start, Continue… and Stop, the job's
   state under them). It stands on one line only while the facts line is the dataset's identity
@@ -4464,7 +4637,16 @@ a run.
   paths as text, whatever characters a workspace or run name holds. *2026-12-17 (BACKLOG 117):*
   the headline says how many epochs the run completed when its record holds a count, "✕ Training
   failed (2 of 100 epochs completed): Process exited with code 1"; it read "Training failed at
-  epoch 2 of 100" for a run that failed during its third epoch.
+  epoch 2 of 100" for a run that failed during its third epoch. *2026-12-18 (BACKLOG 117, Codex's
+  review, R1 and R2):* the count follows the pill's rule (no count from an earlier `best.pt`). A
+  job whose process the server could not start says why in plain words and what to do, the
+  system's own text only in the service log: "✕ Training failed: The server has too many open
+  files, so training did not start. Ask the administrator to check the open-file limit, then try
+  again.", and for any other cause "✕ Training failed: The server could not start the process
+  for training. Ask the administrator to check the service log for the cause, then try again."
+  (the start's answer says the same after "Not started: "). It said "The training process could
+  not be started: " and the system's text ("[Errno 24] Too many open files"). Such a notice has no
+  Details ›: the process printed nothing.
 
 **Parameters, "for the next base run"**: every setting a new base takes, each starting at the
 value the run takes without it (the reference recipe's, `src/config/recipe.py` BASE, or this
@@ -4530,7 +4712,52 @@ panel's **Stop** is drawn only while a child of this page's start runs or stops 
 finetune-7), as the Training run bar's. *2026-12-17 (BACKLOG 117, fix round 2):* a start whose
 first child's process cannot start (the system refused it) is the job card's start: its first task
 "✕ Failed" with why, the tasks after it "○ Cancelled"; it showed the previous start's children,
-"● Completed", beside the new failed job until the next start.
+"● Completed", beside the new failed job until the next start. *2026-12-18 (Codex's review, R2):*
+the why of a child whose process could not start is the failure banner's words ("The server has
+too many open files, so training did not start. Ask the administrator …"), for a read-only browser
+and an operator alike, never the system's text. *2026-12-18 (BACKLOG 117, R2, fix round 1):* so is
+the why of a child the server refused just before its process, when its configuration file could
+not be opened or its run directory could not be named, in the card and after Start's "Not
+started: " alike; it said "Its configuration could not be written ([Errno 24] Too many open files:
+'/tmp/…')". The system's text is in the service log. *2026-12-18 (BACKLOG 117, R2, fix round 2):*
+so is the why of a child whose configuration file could not be written (it said "Its configuration
+could not be written (an unexpected error, written to the service log)."), and of a start the
+server refuses at the GPU lock's own check, which is the first step to fail when no file can be
+opened at all: a training or Fine-tune start says the same words after "Not started: " (a test
+run in its start's notice), and the children after one that ended "✕ Refused" with them; it
+said "The GPU lock cannot be used: the GPU lock … cannot be checked ([Errno 24] …)". *2026-12-18
+(BACKLOG 117, R2, fix round 3):* for a cause other than open files that check says "The server
+could not check the GPU lock, so training did not start. Ask the administrator …", since no
+process was tried. Until 2026-12-19 this was not so with the workspaces folder saved in Settings ›
+Data locations: a saved settings file read again while no file could be opened failed first, and
+the start was refused with "The saved settings file … cannot be read (OSError: Too many open
+files)" until the file changed or the service restarted. *2026-12-19 (BACKLOG 120):* such a start
+says the same words now, the children after it "✕ Refused" with them, and the next start reads
+the file again (a test run, which checks its report's place first, says that this place cannot
+be checked, in the same class's words and step; fix round 1). *2026-12-20 (BACKLOG 122, N3):* the
+other steps before a job that the system can refuse say the same classes, each at its own stage,
+for every viewer, never the system's text: a Fine-tune start's read of the dataset's
+split_manifest.json ("The dataset's split_manifest.json cannot be read now (the server has too
+many open files). Ask the administrator to check the open-file limit, then try again. Nothing
+was started."; it said "([Errno 24] Too many open files: '<path>')", or "(OSError)" with the
+dataset's fingerprint shown), a test run's start loading the code that checks it ("The server
+could not load the code that checks a test run (…). …"; the start failed with the page's
+unexpected error), listing its report store ("The report store … cannot be listed (…), so …")
+and making its outcome's folder, and a data job's record ("A package export could not be
+recorded (…), so a restart could not recover it. …") or its progress folder. A workspace whose
+link cannot be resolved and a cohort version whose cohort.json cannot be read are said the same
+way in every list and in a start's refusal. *2026-12-20 (BACKLOG 122, N3 fix round 3):* so are the
+workspaces root's listing ("the workspaces root … cannot be listed (the server has too many open
+files). Ask the administrator to check the open-file limit, then try again."; it said "(OSError:
+[Errno 24] Too many open files: …)", on Datasets under real descriptor exhaustion too) and a
+workspace's dataset record read ("… could not be read (…), so whether it is the record … binds
+cannot be established (unverifiable). Ask the administrator …"; it said "(OSError: …)" in the
+workspace list and in a test run's and an evaluation's refusal). The words are "(the server has too many open
+files)", "(permission to <read, write, …> it is denied)" or "(the system could not <read, write,
+…> it)", then the step: check the open-file limit, the file's permissions or the service log,
+then try again. The service log has the place and the exception; once the cause is gone the next
+start goes ahead, with no change to any file and no restart. A file whose content cannot be read
+(a manifest that is not JSON) keeps its own words.
 **Data Paths and its Save Path are gone**: the workspace
 is the run bar's choice, and the dashboard no longer reads or writes
 `.shepherd_training_config.json` in the server's working directory (a file left there is
@@ -4731,6 +4958,10 @@ stopped or failed, reads "Stopped · 2 of 100 epochs completed" or "Failed · 2 
 completed" (it read "epoch 2 of 100"), a completed one "Completed · epoch 60 of 60" as before.
 *2026-12-17 (BACKLOG 117, fix round 2):* one that completed no epoch reads "Stopped." or
 "Failed." before "Checkpoint details are an operator control" (it lost the word).
+*2026-12-18 (BACKLOG 117, Codex's review, R1):* so does one whose history is gone and that kept
+only an earlier file (it read "Failed · 2 of 100 epochs completed" from a `best.pt` saved at
+epoch 2 of a run that completed 4); the operator's line names that file with its own epoch, as
+above.
 **Details ›** holds what is read less often: the run's folder (relative to the
 workspaces root), its checkpoint and its log by their place in that folder (the newest
 checkpoint while it runs), the checkpoint's model fingerprint (12 hex digits; Copy gives all 64),

@@ -79,7 +79,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Dict, List, Mapping, Optional, Tuple
 
-from src.config import deployment_settings, kg_sources
+from src.config import deployment_settings, kg_sources, system_refusals
 from src.config.plain_data import PLAIN_DEPTH, PLAIN_VALUES, plain_data_problem
 
 logger = logging.getLogger(__name__)
@@ -373,12 +373,15 @@ def _saved_sources() -> Dict[str, Tuple[str, ...]]:
 
     Raises:
         OntologySettingsError: the file, or its place, cannot be read; naming
-            it. A saved value is never ignored because it cannot be read."""
+            it, with where it is corrected: a read the system refused by its
+            class's next step for the administrator (BACKLOG 120), anything
+            else in Settings. A saved value is never ignored because it cannot
+            be read."""
     saved = deployment_settings.read_saved()
     if saved.problem is not None:
+        step = (saved.next_step or "Fix it in Settings › Data locations.").rstrip(".")
         raise OntologySettingsError(
-            f"{saved.problem}, so the source URLs saved in Datasets are not known. Fix it in "
-            "Settings › Data locations")
+            f"{saved.problem}, so the source URLs saved in Datasets are not known. {step}")
     return dict(saved.applied.get(deployment_settings.KEY_SOURCE_URLS) or {})
 
 
@@ -410,12 +413,28 @@ def load_ontology_settings(config_path: Any = None) -> OntologySettings:
 
     Raises:
         OntologySettingsError: the file is present and a key in it is
-            malformed, or the saved settings file cannot be read.
+            malformed, or the system refused its read or the check that it is
+            there (said at that stage by the class and the next step,
+            `src.config.system_refusals`; N3, BACKLOG 122, and its fix round 1),
+            or the saved settings file cannot be read.
     """
     explicit = config_path is not None
     path = Path(config_path) if explicit else DEFAULT_CONFIG_PATH
 
-    if not path.exists():
+    try:
+        present = path.exists()
+    except OSError as exc:
+        # The check that the file is there, refused by the system (N3 fix round 1, F3,
+        # 2026-12-20: a folder the service's account cannot search, an I/O error; Python's
+        # `Path.exists` raises every errno but a missing file's). It escaped as the system's
+        # own error out of every caller, Datasets › Sources for both levels and a Get among
+        # them. Said at its stage, by its class, the next step for the administrator; the
+        # file and the exception in the service log, once, here. Never the defaults instead.
+        said, step = system_refusals.refused_words(exc, system_refusals.CHECK)
+        logger.warning("%s could not be checked (%s).", path, said, exc_info=exc)
+        raise OntologySettingsError(
+            f"{path} could not be checked ({said}). {step.rstrip('.')}") from None
+    if not present:
         logger.debug("no deployment configuration at %s; using defaults", path)
         sources, layers = _layered({}, explicit=explicit)
         return OntologySettings(config_path=None, sources=sources, url_layers=layers)
@@ -430,7 +449,16 @@ def load_ontology_settings(config_path: Any = None) -> OntologySettings:
 
     try:
         document = yaml.safe_load(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError) as exc:
+    except OSError as exc:
+        # A read the system refused (N3, BACKLOG 122; the probe of wt/s120, O1): its class
+        # and the next step for the administrator, never the system's text, which every
+        # role of Datasets › Sources showed to both access levels; the file and the
+        # exception in the service log, once, here. Never the defaults instead.
+        said, step = system_refusals.refused_words(exc, system_refusals.READ)
+        logger.warning("%s is present and could not be read (%s).", path, said, exc_info=exc)
+        raise OntologySettingsError(
+            f"{path} is present and could not be read ({said}). {step.rstrip('.')}") from None
+    except ValueError as exc:
         raise OntologySettingsError(
             f"{path} is present and could not be read ({type(exc).__name__}: {exc})"
         ) from exc

@@ -656,6 +656,40 @@ class TestTheCommand:
                              "retry."), line
         assert line.endswith(source_store.way_forward(source_store.KEPT_RECEIPT_UNUSABLE))
 
+    def test_a_receipt_the_system_refuses_to_read_gives_the_administrator_s_step(
+            self, root, monkeypatch):
+        """N3 fix round 1, F1 (BACKLOG 122, 2026-12-20; the probe of wt/n3's head 7e7f3435):
+        the same HPO file got again while the system refused to read the receipt beside it
+        printed "… Remove that receipt from the source files folder, then retry.", a removal
+        that loses a valid receipt's provenance. The line ends with the read's class and its
+        one step for the administrator (`source_store.way_forward` by the class's cause),
+        never the system's text; once the cause is gone the same file is kept."""
+        source = FIXTURE / "hp.obo"
+        assert _command("--sources-dir", str(root), f"hpo={source}").returncode == 0
+        [receipt] = (root / "hpo").glob("*/receipt-*.json")
+        spec = importlib.util.spec_from_file_location("acquire_sources_cli", SCRIPT)
+        cli = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(cli)
+        marker = "N3_SYNTHETIC_CLI_EMFILE"
+        real = Path.open
+
+        def opened(path, *args, **kwargs):
+            if path == receipt:
+                raise OSError(errno.EMFILE, marker, str(path))
+            return real(path, *args, **kwargs)
+
+        item = AcquireItem("hpo", "server_file", path=source, locator="hp.obo")
+        monkeypatch.setattr(Path, "open", opened)
+        [result] = acquire(root, [item], job_id="sources-2", policy=POLICY)
+        line = cli._say(result)
+        assert "Remove" not in line and marker not in line and "Errno" not in line, line
+        assert line.endswith(f"the receipt {receipt.name} cannot be read (the server has too "
+                             "many open files). Ask the administrator to check the open-file "
+                             "limit, then try again."), line
+        monkeypatch.setattr(Path, "open", real)
+        [again] = acquire(root, [item], job_id="sources-3", policy=POLICY)
+        assert again.kept and cli._say(again).startswith("HPO: kept ")
+
     def test_a_sources_dir_that_is_not_a_folder_is_exit_2(self, tmp_path):
         done = _command("--sources-dir", str(tmp_path / "missing"), f"hpo={FIXTURE / 'hp.obo'}")
         assert done.returncode == 2
@@ -821,6 +855,42 @@ class TestTheSnapshot:
         with pytest.raises(AcquisitionRefused, match="No hpo file"):
             source_acquisition._plan([RequestItem("hpo", "adopted", sha256="b" * 64)],
                                      job_id="sources-2")
+
+    def test_a_check_in_a_role_folder_the_system_refuses_says_it_and_another_role_goes(
+            self, service, monkeypatch, caplog):
+        """N3 fix round 1, F2 (BACKLOG 122, 2026-12-20): one role's folder the system refused
+        to list raised out of the store's whole listing, so a Check of any role's file ended
+        in the system's error. A Check in that role says its folder's stage and class with
+        the administrator's step, never the system's text; another role's Check goes ahead."""
+        import logging
+
+        root = service["root"]
+        digests = {}
+        for role, name in (("hpo", "hp.obo"), ("mondo", "mondo.obo")):
+            data = (FIXTURE / name).read_bytes()
+            digests[role] = hashlib.sha256(data).hexdigest()
+            (root / role / digests[role]).mkdir(parents=True)
+            (root / role / digests[role] / name).write_bytes(data)
+        marker = "N3_SYNTHETIC_ROLE_FOLDER"
+        real = Path.iterdir
+
+        def listed(path):
+            if path == root / "hpo":
+                raise OSError(errno.EIO, marker, str(path))
+            return real(path)
+
+        monkeypatch.setattr(Path, "iterdir", listed)
+        with caplog.at_level(logging.WARNING):
+            with pytest.raises(AcquisitionRefused) as refused:
+                source_acquisition._plan([RequestItem("hpo", "adopted", sha256=digests["hpo"])],
+                                         job_id="sources-1")
+        assert str(refused.value) == (f"{root / 'hpo'} cannot be listed (the system could not "
+                                      "list it); Ask the administrator to check the service log "
+                                      "for the cause, then try again.")
+        assert marker in caplog.text and marker not in str(refused.value)
+        plan = source_acquisition._plan([RequestItem("mondo", "adopted",
+                                                     sha256=digests["mondo"])], job_id="sources-2")
+        assert plan.args[-1] == f"mondo={root / 'mondo' / digests['mondo'] / 'mondo.obo'}"
 
     @pytest.mark.parametrize("items,words", [
         ([], "No file is chosen"),

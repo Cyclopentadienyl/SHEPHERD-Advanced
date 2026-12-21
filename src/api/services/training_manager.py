@@ -135,6 +135,7 @@ from __future__ import annotations
 
 import contextlib
 import copy
+import importlib
 import json
 import logging
 import os
@@ -159,11 +160,18 @@ from typing import (
 import yaml
 
 from src.api.services.response_models import UNEXPECTED_IN_LOG
-from src.config import deployment_settings, server_settings
+from src.config import deployment_settings, server_settings, system_refusals
 from src.config.deployment_settings import KEY_REGISTRY, KEY_TRANSFER_DIR
 from src.config.atomic_json import ensure_directory, write_json_atomic
 from src.config.serving_device import requested_serving_device
-from src.utils.gpu_lock import STOP_INFERENCE, held_by_inference, lock_state
+from src.utils.gpu_lock import (
+    OPEN_FILES,
+    OTHER_CAUSE,
+    STOP_INFERENCE,
+    TOO_MANY_OPEN_FILES,
+    held_by_inference,
+    lock_state,
+)
 from src.utils.job_progress import (
     OPEN_STATUSES,
     OWNER_ENV,
@@ -472,6 +480,84 @@ JOB_TYPES: Dict[str, JobType] = {
     "package_import": JobType("package_import", "A package import", "No package import is running",
                               "scripts/import_package.py", "cancelled", resource=DATA),
 }
+
+
+def start_failure_words(kind: JobType, exc: BaseException | None = None, *,
+                        open_files: bool = False, lock_check: bool = False) -> str:
+    """**Why a job of `kind` did not start when its process could not be
+    started** (`_spawn_locked`: `Popen` raised; for a Fine-tune child also the
+    system's refusal before it, of its run directory or its configuration file,
+    `_launch_child_locked`, fix round 1, F1, and fix round 2, N2: its writing
+    too; for every GPU start, the system's refusal of the GPU lock's check,
+    `_slot_refusal_locked`, fix round 2, N1, `open_files` saying its class), the
+    one message its start's answer, the job, its record and every page say
+    (Codex's review of `768e217f`, S7-R2): the cause's class in our words, the
+    next step and where the details are, never the exception's text, which can
+    name a path, a limit or an argument (the WebUI skill's §9b); the caller
+    writes that to the service log. Too many open files has its own words
+    (`gpu_lock.TOO_MANY_OPEN_FILES`); any other cause, `exc` None included,
+    is said as the process not started, the log having the cause; at the GPU
+    lock's check (`lock_check`), where no process was tried, as the lock not
+    checked (the probe of `db264a3a`, O2). The job is named by its type's noun
+    ("training", "the test run")."""
+    subject = re.sub(r"^An? ", "the ", kind.noun).lower()
+    if open_files or (isinstance(exc, OSError) and exc.errno in TOO_MANY_OPEN_FILES):
+        return (f"The server has too many open files, so {subject} did not start. Ask the "
+                "administrator to check the open-file limit, then try again.")
+    if lock_check:
+        return (f"The server could not check the GPU lock, so {subject} did not start. Ask "
+                "the administrator to check the service log for the cause, then try again.")
+    return (f"The server could not start the process for {subject}. Ask the administrator "
+            "to check the service log for the cause, then try again.")
+
+
+def refusal_logged(exc: OSError, verb: str, what: str) -> tuple[str, str]:
+    """**A step the system refused before a job started, said by its class** (N3, BACKLOG
+    122; Codex's R9 review of 2026-12-20): `exc`'s class in our words for the refused
+    `verb` and its next step for the administrator (`system_refusals.refused_words`), the
+    caller saying the stage in its own subject, never the exception's text; `what` (the
+    stage and its place, a path the service log may name) and the exception are written to
+    the service log here, once, where it was caught."""
+    said, step = system_refusals.refused_words(exc, verb)
+    logger.warning("%s (%s).", what, said, exc_info=exc)
+    return said, step
+
+
+#: **The code a test run's start reads its inputs with**, loaded there on its first use
+#: (`TestRunInputs.reports_dir`, `run_file_apart`): `start_test` loads it first, so a read
+#: of it the system refuses is said at that stage (`_code_not_loaded`), never raised (N3,
+#: BACKLOG 122; the probe of wt/s7, N3: the OSError escaped the start).
+_TEST_START_MODULES: tuple[str, ...] = (
+    "src.evaluation.protocols", "src.evaluation.cohort_registry", "src.utils.checkpoint_paths")
+
+
+def _code_not_loaded(modules: Sequence[str], subject: str) -> str | None:
+    """Why a start that checks its inputs with `modules` cannot go on, or None once each is
+    loaded: a read of a module's code the system refused (N3, a module load), said by its
+    class and next step (`refusal_logged`: the module and the exception in the service
+    log). A module already loaded reads nothing again."""
+    for name in modules:
+        try:
+            importlib.import_module(name)
+        except OSError as exc:
+            said, step = refusal_logged(exc, system_refusals.READ,
+                                        f"The module {name} could not be loaded for {subject}")
+            return f"The server could not load the code that checks {subject} ({said}). {step}"
+    return None
+
+
+def _manifest_unreadable(workspace: Path | None, exc: OSError) -> str:
+    """Why a start whose read of `workspace`'s split_manifest.json the system refused
+    did not start (N3, a manifest read): the class and the next step; the file and the
+    exception in the service log. A manifest that is not one (its content) keeps the
+    reader's own words."""
+    from src.kg.artifacts import MANIFEST_FILENAME
+
+    said, step = refusal_logged(exc, system_refusals.READ,
+                                f"The dataset's {MANIFEST_FILENAME} in {workspace} cannot be read")
+    return f"The dataset's {MANIFEST_FILENAME} cannot be read now ({said}). {step}"
+
+
 #: **The data location a data job's staging is written for**, by kind, for the
 #: kinds whose ended jobs' staging `TrainingManager.remove_leftovers` sweeps: the
 #: write rule judges each removal by it (fix round 1, F5).
@@ -1700,10 +1786,12 @@ class TrainingManager:
         **Only a GPU start reads the deployment's GPU lock**: a job started
         elsewhere (a CLI over SSH) is refused here, naming its holder, and a
         lock setting that cannot be used refuses every GPU start rather than
-        running unlocked. **This service's CUDA inference** holding it is
-        named as such, with how to stop it (I8), by the one rule that names
-        it (`gpu_lock.held_by_inference`). Words only: the flock decides, and
-        starting a job never unloads a model. A data job never reads or takes
+        running unlocked; a check of it that the system refuses is said as a
+        start the server could not make (`start_failure_words`). **This
+        service's CUDA inference** holding it is named as such, with how to stop
+        it (I8), by the one rule that names it (`gpu_lock.held_by_inference`).
+        Words only: the flock decides, and starting a job never unloads a
+        model. A data job never reads or takes
         the GPU lock (C2), so it needs neither CUDA nor a workspaces root of
         the runner's.
         """
@@ -1722,8 +1810,18 @@ class TrainingManager:
         if wanted.resource != GPU:
             return None
         lock = lock_state()
+        if lock.get("refused_by_system") in (OPEN_FILES, OTHER_CAUSE):
+            # The system refused the lock's check (with no descriptor free, the first step
+            # of a start that fails): a start the server could not make, said by the cause's
+            # class as at its process; `lock_state` logged the exception (R2 fix round 2, N1).
+            return start_failure_words(wanted, open_files=lock["refused_by_system"] == OPEN_FILES,
+                                       lock_check=True)
         if lock["problem"]:
-            return f"The GPU lock cannot be used: {lock['problem']} Nothing was started."
+            # A permission refusal of the saved settings file that names the lock is a lock
+            # not checked, as every viewer reads it (`server_settings.gpu_lock_lead`; BACKLOG
+            # 120, fix round 2, G5), in the location's own words: the file and its step.
+            how = "checked" if lock.get("refused_by_system") else "used"
+            return f"The GPU lock cannot be {how}: {lock['problem']} Nothing was started."
         if lock["held_by"]:
             if held_by_inference(lock):
                 return ("The GPU is in use by this service's inference: a model is loaded on "
@@ -1815,7 +1913,9 @@ class TrainingManager:
         (`config`), which its status reads; a job whose process could not
         start keeps its request and no run directory (BACKLOG 117). A Fine-tune
         child's job (`child`) is that child's whether it started or not, so its
-        status shows its own Fine-tune start (fix round 2, N1).
+        status shows its own Fine-tune start (fix round 2, N1). Such a job, its
+        record and the answer say `start_failure_words`; the exception's text is
+        written to the service log only (Codex's review of `768e217f`, S7-R2).
         """
         job_id = job_id or _new_job_id(kind.name)
         started = datetime.now()
@@ -1829,7 +1929,14 @@ class TrainingManager:
                       "owned_paths": [str(path) for path in owned_paths]}
             try:
                 _write_record(record_path, record)
-            except (OSError, TypeError, ValueError) as exc:
+            except OSError as exc:
+                # The system refused the record's write: its class and next step, the
+                # record's file and the exception in the service log (N3, BACKLOG 122).
+                said, step = refusal_logged(exc, system_refusals.WRITE,
+                                            f"{kind.noun} could not be recorded in {record_path}")
+                return None, (f"{kind.noun} could not be recorded ({said}), so a restart could "
+                              f"not recover it. {step} Nothing was started.")
+            except (TypeError, ValueError) as exc:
                 error = (f"{kind.noun} could not be recorded ({exc}), so a restart could not "
                          "recover it. Nothing was started.")
                 logger.error(error)
@@ -1864,7 +1971,9 @@ class TrainingManager:
                        if sys.platform == "win32" else {"process_group": 0}),
                 )
         except (OSError, ValueError) as e:
-            error = f"The {kind.name} process could not be started: {e}"
+            # The cause's class in our words for the answer, the job, its record and every
+            # page; the exception's text in the service log only (S7-R2, §9b).
+            error = start_failure_words(kind, e)
             ended = datetime.now()
             # Its own request, and no run directory: its process never claimed one.
             self._last[kind.name] = _Job(kind, job_id, started, status="failed",
@@ -1879,7 +1988,8 @@ class TrainingManager:
             if record is not None:
                 self._close_record(record_path, {**record, "status": "failed",
                                                  "ended": _utc(ended), "error_message": error})
-            logger.error(error)
+            logger.error("The %s process of job %s could not be started: %s", kind.name, job_id,
+                         e, exc_info=True)
             return None, error
 
         job = _Job(kind, job_id, started, process=process, inputs=inputs,
@@ -2178,17 +2288,23 @@ class TrainingManager:
         expected_sha256=)`, P22-S2) and raises `DatasetChanged`, the refusal
         the training process says too. A value that is not a full SHA-256
         hexdigest is refused, and so is a manifest that cannot be read now:
-        nothing then says the run would use what was shown."""
+        nothing then says the run would use what was shown. A read the system
+        refused says its class and next step (N3, BACKLOG 122: it said
+        "(OSError)"); a manifest that is not one, the reader's refusal's type."""
         if not (isinstance(expected, str) and _SHA256.fullmatch(expected)):
             return ("The dataset fingerprint sent with the start is not a full SHA-256 "
                     "hexdigest, so the dataset cannot be checked. Nothing was started.")
         from src.kg.artifacts import MANIFEST_FILENAME, DatasetChanged, read_split_manifest
 
+        workspace: Path | None = None
         try:
-            read_split_manifest(self.workspace_path(data_dir), expected_sha256=expected)
+            workspace = self.workspace_path(data_dir)
+            read_split_manifest(workspace, expected_sha256=expected)
         except DatasetChanged as exc:
             return f"{exc} Nothing was started."
-        except (ValueError, OSError) as exc:  # the reader's refusals name the path
+        except OSError as exc:
+            return f"{_manifest_unreadable(workspace, exc)} Nothing was started."
+        except ValueError as exc:  # the reader's refusals name the path
             return (f"The dataset's {MANIFEST_FILENAME} cannot be read now "
                     f"({type(exc).__name__}). Nothing was started.")
         return None
@@ -2288,7 +2404,9 @@ class TrainingManager:
                                      "artifacts").get("kg")
         except DatasetChanged as exc:
             return {**refused(str(exc)), "dataset_changed": True}
-        except (ValueError, OSError) as exc:  # the reader's refusals name the path
+        except OSError as exc:  # a read the system refused: its class (N3, BACKLOG 122)
+            return refused(_manifest_unreadable(workspace, exc))
+        except ValueError as exc:  # the reader's refusals name the path
             return refused(f"The dataset's {MANIFEST_FILENAME} cannot be read now ({exc}).")
 
         # The parent, read once, against the digest shown (the training
@@ -2371,29 +2489,47 @@ class TrainingManager:
 
         inputs = sequence.inputs
         kind = JOB_TYPES["training"]
+
+        def refused_by_the_system(exc: OSError, what: str) -> str:
+            # Before its process, as when its process could not be started: the
+            # cause's class in our words, the exception's text in the service log only
+            # (S7-R2; fix round 1, F1: it said "Its configuration could not be written
+            # ([Errno 24] Too many open files: '/tmp/…')" and logged nothing).
+            logger.error("The Fine-tune child %s could not be started: %s: %s", child.task,
+                         what, exc, exc_info=True)
+            child.status, child.error = "failed", start_failure_words(kind, exc)
+            return child.error
+
         try:
             run_dir = propose_run_dir(self.workspace_path(inputs.data_dir), sequence.encoder,
                                       "-".join(filter(None, (inputs.run_name, child.task))))
-        except (ValueError, OSError) as exc:
+        except ValueError as exc:  # a refusal in our words, as a base start says it
             child.status, child.error = "failed", str(exc)
             return str(exc)
+        except OSError as exc:
+            return refused_by_the_system(exc, "its run directory could not be named")
         config = {"data_dir": inputs.data_dir, "learning_stage": "finetune", "task": child.task,
                   "finetune_from": inputs.finetune_from, "device": inputs.device,
                   **dict(inputs.settings), "run_dir": str(run_dir)}
         try:
             temp_fd, temp_path = tempfile.mkstemp(suffix=".yaml", prefix="train_config_")
         except OSError as exc:
-            child.status, child.error = "failed", f"Its configuration could not be written ({exc})."
-            return child.error
+            return refused_by_the_system(exc, "its configuration file could not be opened")
         config_path = Path(temp_path)
         try:
             with os.fdopen(temp_fd, "w") as f:
                 yaml.dump(config, f, default_flow_style=False)
-        except Exception:  # noqa: BLE001 - recorded on the child, its text in the log (§9b)
-            logger.exception("A finetune child's configuration could not be written")
+        except OSError as exc:
+            # The same file's refusal says what its opening's does (R2 fix round 2, N2: it
+            # said "Its configuration could not be written (an unexpected error, written to
+            # the service log).", with no next step).
             config_path.unlink(missing_ok=True)
-            child.status, child.error = ("failed", "Its configuration could not be written "
-                                         f"({UNEXPECTED_IN_LOG}).")
+            return refused_by_the_system(exc, "its configuration file could not be written")
+        except Exception:  # noqa: BLE001 - a fault of the write: any other cause's words (§9b)
+            logger.exception("The Fine-tune child %s could not be started: its configuration "
+                             "file could not be written", child.task)
+            config_path.unlink(missing_ok=True)
+            child.status, child.error = "failed", start_failure_words(kind)
             return child.error
         cmd = [sys.executable, str(PROJECT_ROOT / kind.script), "--config", str(config_path),
                "--expect-parent-sha256", sequence.parent_sha256]
@@ -2480,6 +2616,10 @@ class TrainingManager:
         outcome can still be told apart when it ends.
         """
         kind = JOB_TYPES["test"]
+        refusal = _code_not_loaded(_TEST_START_MODULES, "a test run")
+        if refusal:
+            return {"success": False, "error": f"{refusal} Nothing was started.",
+                    "status": self.get_job_status_word("test")}
         try:
             reports_dir = inputs.reports_dir()
             device = deployment_device()
@@ -2501,16 +2641,21 @@ class TrainingManager:
             try:
                 before = _report_names(reports_dir)
             except OSError as exc:
+                said, step = refusal_logged(exc, system_refusals.LIST,
+                                            f"The report store {reports_dir} cannot be listed")
                 return {"success": False, "status": self._status_locked("test"),
-                        "error": f"The report store {reports_dir} cannot be listed ({exc}), so "
+                        "error": f"The report store {reports_dir} cannot be listed ({said}), so "
                                  "this run's report could not be told from others when it "
-                                 "ends. Nothing was started."}
+                                 f"ends. {step} Nothing was started."}
             try:
                 job_dir = Path(tempfile.mkdtemp(prefix="shepherd-test-job-"))
             except OSError as exc:
+                said, step = refusal_logged(exc, system_refusals.CREATE,
+                                            "A directory for a test run's outcome could not be "
+                                            "made")
                 return {"success": False, "status": self._status_locked("test"),
                         "error": f"A directory for this run's outcome could not be made "
-                                 f"({exc}). Nothing was started."}
+                                 f"({said}). {step} Nothing was started."}
             outcome = job_dir / OUTCOME_FILE
             job, error = self._spawn_locked(
                 kind, build_test_argv(inputs, device, outcome),
@@ -2699,8 +2844,14 @@ class TrainingManager:
             try:
                 own = Path(tempfile.mkdtemp(prefix="shepherd-data-job-"))
             except OSError as exc:
-                return (f"A directory for the job's progress could not be made ({exc}). "
-                        "Nothing was started.")
+                # Reached in the service when its records could not be opened at startup
+                # (`src.api.main._open_job_records`): its class, never its text (N3, K00 §7
+                # item 8).
+                said, step = refusal_logged(exc, system_refusals.CREATE,
+                                            f"A directory for the progress of job {job_id} "
+                                            "could not be made")
+                return (f"A directory for the job's progress could not be made ({said}). "
+                        f"{step} Nothing was started.")
             cleanup.append(own)
             progress = progress_file(own, job_id)
         argv = [sys.executable, str(PROJECT_ROOT / kind.script), *args,
@@ -3690,9 +3841,12 @@ class TrainingManager:
         the GB10 report of 2026-12-17).
 
         **Once it ended** (D3) `current_epoch` is the epochs the run completed,
-        by its metrics history, else its last snapshot's own record, else
-        None; no batch, total of batches or phase is said: the trainer writes
-        the reading "completed" in its cleanup after a stop or a failure too.
+        by its metrics history, else its own ``last.pt``'s record, else None:
+        a best or top-k file left without ``last.pt`` is where the run stood
+        when it was saved, so it is the `outcome` only, named as that file's
+        (S7-R1); no batch, total of batches or phase is said: the trainer
+        writes the reading "completed" in its cleanup after a stop or a failure
+        too.
         """
         with self._lock:
             job = self._last.get("training")
@@ -3710,7 +3864,7 @@ class TrainingManager:
         result["gpu"] = self.gpu_state()
         if run_dir is None:
             return result
-        from src.utils.checkpoint_paths import run_log_dir
+        from src.utils.checkpoint_paths import run_checkpoint_dir, run_log_dir
 
         log_dir = run_log_dir(run_dir)
         metrics = self._read_latest_metrics(run_dir)
@@ -3754,7 +3908,12 @@ class TrainingManager:
             snapshot = self.latest_snapshot(run_dir)
             result["outcome"] = snapshot
             recorded = (snapshot or {}).get("completed_epochs")
-            if done is None and (snapshot or {}).get("readable") and _count(recorded):
+            # The count is the run's own last save's: another file it kept (a best or
+            # top-k save, `latest_saved`'s fallback when last.pt is gone) says where the
+            # run stood when that file was saved, and the outcome names it as that file's
+            # (Codex's review of 768e217f, S7-R1).
+            if done is None and (snapshot or {}).get("readable") and _count(recorded) \
+                    and Path(snapshot["checkpoint"]) == run_checkpoint_dir(run_dir) / "last.pt":
                 done = recorded
         result["current_epoch"] = result["completed_epochs"] = done
         progress = self._read_progress_file(log_dir)

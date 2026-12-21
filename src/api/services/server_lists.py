@@ -107,7 +107,7 @@ from pathlib import Path, PurePosixPath
 from typing import Any, Callable, Dict, List, Mapping, Optional, Tuple
 
 from src.api.services.response_models import UNEXPECTED_IN_LOG
-from src.config import server_settings
+from src.config import server_settings, system_refusals
 
 __all__ = [
     "CASES",
@@ -189,7 +189,15 @@ ReportStateReader = Callable[[Path], Mapping[str, Any]]
 
 class ServerListRefused(ValueError):
     """A name that is not an item of the server's list, or a list the server
-    cannot offer (its setting is missing or refused)."""
+    cannot offer (its setting is missing or refused). **A listing the system
+    refused** carries its class (`refused`, `system_refusals.CLASSES`; None for
+    every other refusal), so a reader that says no path still says that
+    refusal, never that the name is not listed (N3 fix round 5, P4-3,
+    2026-12-20; the workspaces root's listing, R1)."""
+
+    def __init__(self, *args: Any, refused: str | None = None) -> None:
+        super().__init__(*args)
+        self.refused = refused
 
 
 @dataclass(frozen=True)
@@ -200,13 +208,18 @@ class Listing:
     (`skipped`) and names the first `MAX_NOT_PACKAGES` of them by name
     (`not_packages`, a name that is not text with backslash escapes; the
     rest are `skipped` less those), and counts the packages past its cap,
-    never judged (`more`); every other list leaves them 0 and empty."""
+    never judged (`more`); the source files' list (`list_sources`) names each
+    role whose folder the system refused to list or check, with why
+    (`unread`: ``(role, problem, steps)``, N3 fix round 1, F2, 2026-12-20; its
+    next steps apart since fix round 7, `StoredSource.steps`); every other list
+    leaves them 0 and empty."""
 
     items: Tuple[Any, ...]
     problem: Optional[str] = None
     skipped: int = 0
     more: int = 0
     not_packages: Tuple[str, ...] = ()
+    unread: tuple[tuple[str, str, tuple[str, ...]], ...] = ()
 
     @property
     def available(self) -> bool:
@@ -233,6 +246,12 @@ class WorkspaceItem:
     the package's folder name), from its import records
     (`package_format.read_import_records`, the package round, 2026-12-01), None
     when none was; descriptive only, never consulted to skip a check.
+    `refused` is the class (`system_refusals.CLASSES`) of a read the system
+    refused that leaves its dataset unknown (its entry's resolve, its
+    split_manifest.json's read; `not_trainable` says it), None otherwise, so a
+    reader that decides by which dataset a workspace holds never takes it for
+    another (N3 fix round 6, P6-2, 2026-12-20: the import preview offered a
+    dataset here as a new one).
     """
 
     name: str
@@ -245,6 +264,7 @@ class WorkspaceItem:
     train_samples: Optional[int] = None
     val_samples: Optional[int] = None
     imported: Optional[Dict[str, Any]] = None
+    refused: str | None = None
 
 
 @dataclass(frozen=True)
@@ -522,13 +542,18 @@ def _is_workspace_entry(entry: Path) -> bool:
 
 
 def _workspace_entries(root: Path) -> List[Path]:
-    """The root's subdirectories, by name."""
+    """The root's subdirectories, by name. **A listing the system refused** is said
+    by its class with the next step, never its text, the exception logged here (N3
+    fix round 3, R1, 2026-12-20: "(OSError: [Errno 24] Too many open files: …)" was
+    in the list every page reads and in a start's refusal)."""
     try:
         entries = [p for p in root.iterdir() if _is_workspace_entry(p)]
     except OSError as exc:
+        said, step = system_refusals.refused_words(exc, system_refusals.LIST)
+        logger.warning("The workspaces root %s cannot be listed (%s).", root, said, exc_info=exc)
         raise ServerListRefused(
-            f"the workspaces root {root} cannot be listed ({type(exc).__name__}: {exc})"
-        ) from None
+            f"the workspaces root {root} cannot be listed ({said}). {step}",
+            refused=system_refusals.cause_class(exc)) from None
     return sorted(entries, key=lambda p: p.name)
 
 
@@ -559,6 +584,20 @@ NAME_NOT_TEXT = ("its folder name is not valid text, so nothing in it is read. T
                  "with backslash escapes. Rename the folder to use it.")
 
 
+def _unresolved(entry: Path, exc: BaseException) -> str:
+    """Why a workspace entry cannot be resolved, after "cannot be resolved": a
+    resolution the system refused (`Path.resolve` lets a link's ``readlink`` error
+    through) by its class and the next step for the administrator, "(<class>). <step>",
+    the entry and the exception logged here (N3, BACKLOG 122; K00 §7 item 8: "(OSError:
+    [Errno 5] <the system's text>: '<path>')" reached every workspace list and a start's
+    refusal); a link loop (`RuntimeError`) as before, "(<type>: <its words>)"."""
+    if not isinstance(exc, OSError):
+        return f"({type(exc).__name__}: {exc})"
+    said, step = system_refusals.refused_words(exc, system_refusals.RESOLVE)
+    logger.warning("The workspace entry %s cannot be resolved (%s).", entry, said, exc_info=exc)
+    return f"({said}). {step}"
+
+
 def _workspace_item(root: Path, entry: Path) -> WorkspaceItem:
     from src.kg.artifacts import (
         GRAPH_ARTIFACTS,
@@ -579,10 +618,12 @@ def _workspace_item(root: Path, entry: Path) -> WorkspaceItem:
     try:
         resolved = entry.resolve()
     except (OSError, RuntimeError) as exc:
-        problem = f"{name} cannot be resolved ({type(exc).__name__}: {exc})"
+        problem = f"{name} cannot be resolved {_unresolved(entry, exc)}"
         return WorkspaceItem(name, None, False, problem, _not_read(problem),
                              {"state": "not_recorded", "built_at": None,
-                              "code_revision": None, "reason": problem})
+                              "code_revision": None, "reason": problem},
+                             refused=(system_refusals.cause_class(exc)
+                                      if isinstance(exc, OSError) else None))
     if not _inside(resolved, root):
         problem = (f"{name} resolves to {resolved}, outside the workspaces root {root}, so it "
                    "is not in the server's one workspace namespace")
@@ -593,10 +634,20 @@ def _workspace_item(root: Path, entry: Path) -> WorkspaceItem:
     try:
         manifest = read_split_manifest(resolved)
     except (ValueError, OSError) as exc:
+        problem, why, refused = str(exc), str(exc), None
+        if isinstance(exc, OSError):
+            # A read the system refused (N3 fix round 5, the sweep; probe 4's O1): by its class
+            # and step, as Export…'s source files box says the same read, never its text.
+            said, step = system_refusals.refused_words(exc, system_refusals.READ)
+            path = resolved / "split_manifest.json"
+            logger.warning("The workspace's manifest %s could not be read (%s).", path, said,
+                           exc_info=exc)
+            problem = f"{path} could not be read ({said}). {step}"
+            why, refused = said, system_refusals.cause_class(exc)
         return WorkspaceItem(
-            name, None, False, str(exc),
-            _not_read(f"not read: the workspace has no readable split_manifest.json ({exc})"),
-            read_workspace_build(resolved, None)._asdict(),
+            name, None, False, problem,
+            _not_read(f"not read: the workspace has no readable split_manifest.json ({why})"),
+            read_workspace_build(resolved, None)._asdict(), refused=refused,
         )
     fingerprint = manifest.identity.sha256
 
@@ -708,8 +759,8 @@ def _resolved_workspace(entry: Path, root: Path) -> Path:
         resolved = entry.resolve()
     except (OSError, RuntimeError) as exc:
         raise ServerListRefused(
-            f"the workspace {entry.name!r} cannot be resolved "
-            f"({type(exc).__name__}: {exc})") from None
+            f"the workspace {entry.name!r} cannot be resolved {_unresolved(entry, exc)}"
+        ) from None
     if not _inside(resolved, root):
         raise ServerListRefused(
             f"the workspace {entry.name!r} resolves outside the workspaces root "
@@ -831,6 +882,12 @@ READINESS_WORDS = {
 }
 
 
+#: Why no task can be started while the workspaces root's listing is refused by the
+#: system (R1; `task_readiness`): its class (``{said}``) and the class's next step
+#: (``{step}``, its full stop left to the sentence it ends), with no path.
+ROOT_UNLISTED = "the workspaces root cannot be listed ({said}). {step}"
+
+
 def task_readiness(workspace: Any, *, environ: Optional[Mapping[str, str]] = None
                    ) -> Dict[str, Optional[str]]:
     """Whether each task can be finetuned on the listed workspace `workspace`
@@ -844,7 +901,10 @@ def task_readiness(workspace: Any, *, environ: Optional[Mapping[str, str]] = Non
     build of the workspace (`read_fixture_record` against the fingerprint the
     item read): "ready" says no more than that. The sample files are hashed
     by the training process, which may still refuse them, and a Fine-tune start
-    checks the record again (`TrainingManager.start_finetune`).
+    checks the record again (`TrainingManager.start_finetune`). **The root's
+    listing the system refused** (R1, between a page's listing and this one) is
+    said for every task by its class and step (`ROOT_UNLISTED`), never "not a
+    listed workspace" (N3 fix round 5, P4-3).
     """
     from src.kg.task_fixture import FIXTURE_TASKS, TaskFixtureError, read_fixture_record
     from src.models.bundle.spec import TASKS
@@ -852,7 +912,13 @@ def task_readiness(workspace: Any, *, environ: Optional[Mapping[str, str]] = Non
     try:
         root = _workspace_root(environ)
         entry = next((e for e in _workspace_entries(root) if e.name == workspace), None)
-    except ServerListRefused:
+    except ServerListRefused as exc:
+        if exc.refused is not None:
+            # The root's listing the system refused (R1) is no workspace not listed (N3
+            # fix round 5, P4-3): its words, by class, with no path.
+            return dict.fromkeys(TASKS, ROOT_UNLISTED.format(
+                said=system_refusals.words(exc.refused, system_refusals.LIST),
+                step=system_refusals.next_step(exc.refused).rstrip(".")))
         entry = None
     if entry is None:
         return dict.fromkeys(TASKS, READINESS_WORDS["not_listed"])
@@ -1847,7 +1913,14 @@ class SourceItem:
     newest receipt; None: none declared, or no receipt), whether a build may
     use it (`buildable`), its receipts as plain data (oldest first; none: of
     unknown origin, for Check to adopt), and why it is not usable
-    (`problem`)."""
+    (`problem`). **A read the system refused** while it was read (its receipt's
+    read, its digest folder's listing or check, its file's check) leaves its class
+    in `refused` (`system_refusals.CLASSES`; `StoredSource.refused`), None when
+    none was, so a reader tells a file it cannot read now from one not kept (N3
+    fix round 3, 2026-12-20), and each distinct next step of those reads in `steps`
+    (`StoredSource.steps`), which `problem` says after its facts, for a reader that
+    says the steps apart (N3 fix round 7, 2026-12-21). The WebUI's readers only: no
+    route sends this list."""
 
     role: str
     sha256: str
@@ -1857,6 +1930,8 @@ class SourceItem:
     buildable: bool
     receipts: Tuple[Dict[str, Any], ...]
     problem: Optional[str]
+    refused: str | None = None
+    steps: tuple[str, ...] = ()
 
 
 def _sources_directory(environ: Optional[Mapping[str, str]]) -> Path:
@@ -1870,24 +1945,33 @@ def list_sources(environ: Optional[Mapping[str, str]] = None) -> Listing:
     """The source files kept in the source files folder, by role and digest
     (`SourceItem`), from the store's one lister (`source_store.list_store`:
     stats and receipts, nothing hashed). No folder set, or one that cannot be
-    listed: no item, and why."""
+    listed: no item, and why; a listing the system refused by its class and next
+    step, never its text, the exception logged here (N3, BACKLOG 122). **A role's
+    folder the system refused** (the store's entry of that role with no digest) is
+    no item: it is named with why in `Listing.unread`, and the other roles' files
+    are listed (N3 fix round 1, F2, 2026-12-20; it had emptied the whole list)."""
     from src.kg import source_store
 
     try:
         root = _sources_directory(environ)
-        stored = source_store.list_store(root)
     except ServerListRefused as exc:
         return Listing((), str(exc))
+    try:
+        stored = source_store.list_store(root)
     except OSError as exc:
-        return Listing((), f"the source files folder cannot be listed "
-                           f"({type(exc).__name__}: {exc.strerror or exc})")
+        said, step = system_refusals.refused_words(exc, system_refusals.LIST)
+        logger.warning("The source files folder %s cannot be listed (%s).", root, said,
+                       exc_info=exc)
+        return Listing((), f"the source files folder cannot be listed ({said}); {step}")
     return Listing(tuple(
         SourceItem(role=entry.role, sha256=entry.sha256, size_bytes=entry.size_bytes,
                    filename=entry.filename, declared_version=entry.declared_version,
                    buildable=entry.buildable,
                    receipts=tuple(receipt.as_json() for receipt in entry.receipts),
-                   problem=entry.problem)
-        for entry in stored))
+                   problem=entry.problem, refused=entry.refused, steps=entry.steps)
+        for entry in stored if entry.sha256),
+        unread=tuple((entry.role, str(entry.problem), entry.steps)
+                     for entry in stored if not entry.sha256))
 
 
 def resolve_source(role: Any, sha256: Any, environ: Optional[Mapping[str, str]] = None, *,

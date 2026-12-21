@@ -32,6 +32,7 @@ from src.utils.job_progress import PUBLISHED, JobProgress, progress_file  # noqa
 from tests.fixtures.job_processes import FakeProcess  # noqa: E402
 from tests.unit.test_job_slots import (  # noqa: E402
     KIND,
+    NOUN,
     end_probe,
     install_probe,
     start_probe,
@@ -364,6 +365,161 @@ def test_a_data_start_that_breaks_a_rule_starts_nothing(runner, tmp_path, monkey
     assert result["success"] is False and words in result["error"], result
     assert result["error"].endswith("Nothing was started.") and result["status"] == "idle"
     assert list(records.glob("*.json")) == [], "a refused start writes no record"
+
+
+#: N3 (BACKLOG 122): each errno a test injects, by its class, as a refusal says it, by the
+#: operation the system refused ("write", "create").
+N3_CLASS = {"EMFILE": "open_files", "ENFILE": "open_files", "EIO": "other",
+            "EACCES": "permission", "EPERM": "permission"}
+N3_STEP = {"open_files": "check the open-file limit",
+           "other": "check the service log for the cause",
+           "permission": "check the file's permissions"}
+
+
+def _n3_words(errno_name: str, verb: str) -> tuple:
+    refused = N3_CLASS[errno_name]
+    words = {"open_files": "the server has too many open files",
+             "other": f"the system could not {verb} it",
+             "permission": f"permission to {verb} it is denied"}[refused]
+    return words, f"Ask the administrator to {N3_STEP[refused]}, then try again."
+
+
+def _logged_once(caplog, marker: str) -> bool:
+    """The refused operation's exception is in the service log once, where it was caught."""
+    return len([record for record in caplog.records
+                if record.exc_info and marker in str(record.exc_info[1])]) == 1
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX processes")
+@pytest.mark.parametrize("errno_name", sorted(N3_CLASS))
+def test_a_data_job_whose_record_the_system_refuses_says_its_class_then_goes(
+        runner, monkeypatch, caplog, errno_name):
+    """**N3, a record write** (BACKLOG 122; Codex's R9 review of 2026-12-20; the probe of
+    wt/s7, N3, probe2_data.json): a data job's record is written before its process starts,
+    and one the system refused said "A package export could not be recorded ([Errno 24] Too
+    many open files: '<the records' path>/.<job>.json.<…>.tmp'), so a restart could not
+    recover it. Nothing was started." in the start's answer, which Datasets' Get, a
+    workspace build and a package's export or import show. It says the class in our words
+    for a write and the next step, never the system's text or the records' path; the service
+    log has the record's file and the exception; the next start writes its record and runs."""
+    import errno
+    import logging
+
+    manager, records = runner
+    marker = f"N3_SYNTHETIC_RECORD_{errno_name}"
+    code = getattr(errno, errno_name)
+    real = tm.write_json_atomic
+    armed = {"on": True}
+
+    def refused(path, data, **kwargs):
+        if armed["on"] and Path(path).parent == records:
+            raise OSError(code, marker, str(Path(path).with_name(f".{Path(path).name}.n3.tmp")))
+        return real(path, data, **kwargs)
+
+    monkeypatch.setattr(tm, "write_json_atomic", refused)
+    monkeypatch.setattr("subprocess.Popen", lambda *a, **k: pytest.fail("a process started"))
+    job_id = manager.new_job_id(KIND)
+    with caplog.at_level(logging.WARNING):
+        reply = start_probe(manager, "publish", job_id=job_id)
+    said = json.dumps({"reply": reply, "job": manager.job_status(job_id),
+                       "last": manager.last_job(KIND)}, default=str)
+    assert [text for text in (marker, "Errno", "OSError", str(records)) if text in said] == []
+    words, step = _n3_words(errno_name, "write")
+    assert (reply["success"], reply["status"], reply["error"]) == (False, "idle", (
+        f"{NOUN} could not be recorded ({words}), so a restart could not recover it. {step} "
+        "Nothing was started."))
+    assert list(records.glob("*.json")) == [] and manager.job_status(job_id) is None
+    assert marker in caplog.text and str(records) in caplog.text
+    assert _logged_once(caplog, marker)
+    armed["on"] = False
+    monkeypatch.setattr("subprocess.Popen", REAL_POPEN)
+    again = start_probe(manager, "publish")
+    assert again["success"], again
+    assert manager._last[KIND].done.wait(30)
+    assert manager.job_status(again["job_id"])["status"] == "completed"
+
+
+@pytest.mark.skipif(not Path("/proc/self/fd").is_dir(), reason="RLIMIT_NOFILE, /proc/self/fd")
+def test_a_data_job_with_no_descriptor_free_says_the_open_file_words_then_goes(runner, caplog):
+    """N3, a record write, by real exhaustion (BACKLOG 122; the probe of wt/s7, N3, k=0): with
+    no descriptor free a data job's start failed first at writing its record and said the
+    system's text with the records' path. It says the open-file words and the next step, the
+    service log has the cause, and once descriptors are free again the next start runs."""
+    import errno
+    import logging
+
+    from tests.fixtures.refused_reads import NoFreeDescriptors
+
+    manager, records = runner
+    warm = start_probe(manager, "publish")
+    assert warm["success"], warm
+    assert manager._last[KIND].done.wait(30)
+    before = sorted(records.glob("*.json"))
+    reply = None
+    with caplog.at_level(logging.WARNING):
+        with NoFreeDescriptors():
+            reply = start_probe(manager, "publish")
+    assert [text for text in ("Errno", "OSError", os.strerror(errno.EMFILE), str(records))
+            if text in json.dumps(reply)] == []
+    assert (reply["success"], reply["error"]) == (False, (
+        f"{NOUN} could not be recorded (the server has too many open files), so a restart "
+        "could not recover it. Ask the administrator to check the open-file limit, then try "
+        "again. Nothing was started."))
+    assert os.strerror(errno.EMFILE) in caplog.text and str(records) in caplog.text
+    assert sorted(records.glob("*.json")) == before
+    again = start_probe(manager, "publish")
+    assert again["success"], again
+    assert manager._last[KIND].done.wait(30)
+    assert manager.job_status(again["job_id"])["status"] == "completed"
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX processes")
+@pytest.mark.parametrize("errno_name", sorted(N3_CLASS))
+def test_a_data_job_s_progress_folder_the_system_refuses_says_its_class_then_goes(
+        monkeypatch, tmp_path, caplog, errno_name):
+    """**N3, K00's §7 item 8, the first point** (training_manager.py:2701-2703 at
+    `768e217f`): a data job run without records makes a folder of its own for its progress,
+    and one the system refused said "A directory for the job's progress could not be made
+    (<the system's text>). Nothing was started." It reaches a user: the service runs data
+    jobs without records when its startup cannot open them (`src.api.main._open_job_records`
+    logs that and calls `open_records(None)`), and the start's answer is what Datasets' Get,
+    a workspace build and a package's export or import show the operator. It says the class
+    in our words and the next step; the service log has the exception; the next start runs."""
+    import errno
+    import logging
+    import tempfile
+
+    install_probe(monkeypatch, tmp_path)
+    manager = tm.TrainingManager()
+    assert manager.open_records(None) == []          # as `_open_job_records` falls back
+    marker = f"N3_SYNTHETIC_PROGRESS_{errno_name}"
+    code = getattr(errno, errno_name)
+    real = tempfile.mkdtemp
+    armed = {"on": True}
+
+    def mkdtemp(*args, **kwargs):
+        if armed["on"] and kwargs.get("prefix") == "shepherd-data-job-":
+            raise OSError(code, marker, str(tmp_path / "shepherd-data-job-n3"))
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(tempfile, "mkdtemp", mkdtemp)
+    try:
+        with caplog.at_level(logging.WARNING):
+            reply = start_probe(manager, "publish")
+        assert [text for text in (marker, "Errno", "OSError", str(tmp_path))
+                if text in json.dumps(reply)] == []
+        words, step = _n3_words(errno_name, "create")
+        assert (reply["success"], reply["error"]) == (False, (
+            f"A directory for the job's progress could not be made ({words}). {step} "
+            "Nothing was started."))
+        assert marker in caplog.text and _logged_once(caplog, marker)
+        armed["on"] = False
+        again = start_probe(manager, "publish")
+        assert again["success"], again
+        assert manager._last[KIND].done.wait(30)
+        assert manager._last[KIND].status == "completed"
+    finally:
+        end_probe(manager)
 
 
 def test_a_job_id_is_used_once(runner, monkeypatch):

@@ -76,10 +76,11 @@ from src.api.services import server_lists
 from src.api.services.server_lists import ServerListRefused
 from src.api.services.training_manager import (
     INPUTS_WORKSPACES_ROOT,
+    refusal_logged,
     start_from_one_reading,
     training_manager,
 )
-from src.config import server_settings
+from src.config import server_settings, system_refusals
 from src.config.deployment_settings import (
     KEY_REGISTRY,
     KEY_SOURCES_DIR,
@@ -150,6 +151,9 @@ RETRY_UNRECORDED = ("This export's record names no fingerprint for its model, so
 NOT_WRITABLE = "The service cannot write to the transfer folder."
 #: A form that no longer matches what the folder or this server holds (§C.3 step 2).
 CHANGED = "What the folder or this server holds changed since it was shown. Look at it again."
+#: Why a package's preview is refused when this server cannot tell whether its dataset is
+#: here (N3 fix round 6, P6-2, 2026-12-20): said before the refused read's words.
+HERE_UNKNOWN = "Whether this package's dataset is here already cannot be known"
 #: Nothing the package holds would be added (§C.4).
 EVERYTHING_HERE = "Everything in it is here already."
 #: Nothing but its test results would be added, and they cannot be (§C.4,
@@ -192,6 +196,23 @@ def _sentence(text: Any) -> str:
         return ""
     text = text[0].upper() + text[1:]
     return text if text.endswith((".", "?", "!")) else text + "."
+
+
+def _workspaces_here(environ: Mapping[str, str] | None) -> tuple[Any, ...]:
+    """**The listed workspaces, for a reader that decides by what is here** (the export
+    plan's workspace item, the import preview's same dataset, the import form's name):
+    `server_lists.list_workspaces`' items, or, when it offers none and says why (the
+    workspaces root's listing the system refused, R1), that refusal, never an empty list
+    taken for "nothing here" (N3 fix round 6, P6-2, 2026-12-20: the preview offered a dataset
+    here as a new one, the plan said "it is not listed now").
+
+    Raises:
+        ServerListRefused: the workspaces root cannot be listed now (its words).
+    """
+    listing = server_lists.list_workspaces(environ=environ)
+    if listing.problem is not None:
+        raise ServerListRefused(listing.problem)
+    return listing.items
 
 
 # =============================================================================
@@ -457,7 +478,12 @@ class ExportPlan:
     `sources` the digests the dataset record names by role, `sources_bytes`
     their size when all are kept here, `sources_cause` why they cannot go
     (None: they can), whether or not the form sends them (`total_bytes` and
-    `need_bytes` take the form's choice); `default_name` (§B.4) and `taken`,
+    `need_bytes` take the form's choice), and `sources_unread` the roles among
+    them whose kept file's read the system refused, which that cause says in the
+    store's words (N3 fix round 3, 2026-12-20: a refusal, never "not kept here"), and
+    `sources_refused` whether that cause is a read the system refused: such a file's, or,
+    before any file, the dataset record's or the manifest's (N3 fix round 4, P4-1:
+    never "It names no source files."); `default_name` (§B.4) and `taken`,
     the names in the transfer folder; `folder` its facts, `folder_cause` why
     it cannot be used now; `live_run` whether a run that goes is being
     trained now; `record_cause` why the chosen file cannot go (its record,
@@ -512,6 +538,8 @@ class ExportPlan:
     stage: Optional[str] = None
     results: Optional[Mapping[bool, CarriedResults]] = None
     results_cause: Optional[str] = None
+    sources_unread: tuple[str, ...] = ()
+    sources_refused: bool = False
     #: Internal: what a start needs and a form does not show.
     _workspace_dir: Optional[Path] = field(default=None, repr=False, compare=False)
     _fingerprint: Optional[str] = field(default=None, repr=False, compare=False)
@@ -641,53 +669,98 @@ def _workspace_part(ws: Path, fingerprint: Optional[str]) -> Tuple[int, int, boo
     return total, len(paths), fixture
 
 
-def _named_sources(ws: Path) -> Dict[str, str]:
+def _named_sources(ws: Path) -> tuple[dict[str, str], str | None]:
     """The source digests the workspace's dataset record names by role (none
-    for a synthetic workspace or one whose record cannot be read): the one
-    record read through its reader, against the graph digest the manifest
-    binds; no graph file is hashed."""
-    from src.kg.artifacts import manifest_section, read_split_manifest, verify_dataset_record
+    for a synthetic workspace or one whose record is refused for what it holds):
+    the one record read through its reader, against the graph digest the manifest
+    binds; no graph file is hashed. And, when a read the system refused stops it,
+    that read in its words (None otherwise).
+
+    **A read the system refused is no record that names none** (N3 fix round 4,
+    P4-1, 2026-12-20): the dataset record's (R2, `DatasetRecordRefused.refused`) in
+    its reader's words, logged there; the manifest's at its stage, by its class
+    with the administrator's step (`system_refusals`), logged here once. Each had
+    been "It names no source files.", the same form's workspace line saying the
+    record's refusal."""
+    from src.kg.artifacts import (
+        MANIFEST_FILENAME,
+        DatasetRecordRefused,
+        manifest_section,
+        read_split_manifest,
+        verify_dataset_record,
+    )
 
     try:
         manifest = read_split_manifest(ws)
         artifacts = manifest_section(manifest.manifest, manifest.identity.path, "artifacts")
         record = verify_dataset_record(manifest, artifacts.get("kg"))
-    except (ValueError, OSError):
-        return {}
+    except DatasetRecordRefused as exc:
+        return {}, (str(exc) if exc.refused is not None else None)
+    except OSError as exc:
+        path = ws / MANIFEST_FILENAME
+        said, step = refusal_logged(exc, system_refusals.READ,
+                                    f"The workspace's manifest {path} could not be read")
+        return {}, f"{path} could not be read ({said}). {step}"
+    except ValueError:
+        return {}, None
     named = {}
     for entry in record.record.get("sources") or []:
         if isinstance(entry, Mapping) and entry.get("role") in SOURCE_ROLES \
                 and isinstance(entry.get("digest"), str):
             named[entry["role"]] = entry["digest"]
-    return named
+    return named, None
 
 
 def _sources_part(named: Mapping[str, str], environ: Optional[Mapping[str, str]]
-                  ) -> Tuple[Optional[Path], Optional[int], Optional[str]]:
+                  ) -> Tuple[Optional[Path], Optional[int], Optional[str], tuple[str, ...]]:
     """The source files folder, the bytes of the files `named` when every one
     is kept there (`source_store.resolve_entry`: one regular file with a
-    receipt saying it was checked as buildable), and why they cannot go."""
+    receipt saying it was checked as buildable), why they cannot go, and the
+    roles whose kept file's read the system refused.
+
+    **A kept file whose read the system refused is no missing one** (N3 fix
+    round 3, P3-1, 2026-12-20; the store's refusal carries the read's class,
+    `source_store.READ_REFUSED`): its role is said in the store's words (its
+    stage, the class) after its name, each class's next step once after them
+    all (`system_refusals.said_together`). It had been "Not all 4 are kept
+    here: HPO.", which sends the operator to a Get the store refuses too. The
+    store's steps are its refusal's field (`SourceRefused.steps`), its facts taken
+    by them (`system_refusals.facts_of`; N3 fix round 7, 2026-12-21)."""
     from src.kg import source_store
 
     if not named:
-        return None, None, "It names no source files."
+        return None, None, "It names no source files.", ()
     setting = server_settings.sources_directory(environ)
     if not setting.available:
-        return None, None, setting.problem
+        return None, None, setting.problem, ()
     root = Path(setting.value)
     total, missing = 0, []
+    unread: dict[str, str] = {}
+    steps: list[str] = []
+    refused_causes = set(source_store.READ_REFUSED.values())
     for role in SOURCE_ROLES:
         if role not in named:
             continue
         try:
             entry = source_store.resolve_entry(root, role, named[role])
-        except source_store.SourceRefused:
-            missing.append(ROLE_NAMES[role])
+        except source_store.SourceRefused as exc:
+            if exc.cause in refused_causes:
+                # The store's facts, its steps from its field (N3 fix round 7): its words say
+                # them after the facts as sentences, which no split of the words tells apart.
+                unread[role] = system_refusals.facts_of(str(exc), exc.steps)
+                steps += exc.steps
+            else:
+                missing.append(ROLE_NAMES[role])
             continue
         total += int(entry.size_bytes or 0)
+    if unread:
+        absent = [f"Not all {len(named)} are kept here: {', '.join(missing)}"] if missing else []
+        return root, None, system_refusals.said_together(
+            absent + [f"{ROLE_NAMES[role]}: {words}" for role, words in unread.items()] + steps
+        ), tuple(unread)
     if missing:
-        return root, None, f"Not all {len(named)} are kept here: {', '.join(missing)}."
-    return root, total, None
+        return root, None, f"Not all {len(named)} are kept here: {', '.join(missing)}.", ()
+    return root, total, None, ()
 
 
 def _run_dirs(ws: Path, runs: Tuple[Tuple[str, str], ...]) -> List[Path]:
@@ -990,8 +1063,13 @@ def plan_export(form: ExportForm, environ: Optional[Mapping[str, str]] = None) -
         ws = server_lists.resolve_workspace(form.workspace, environ=environ)
     except ServerListRefused as exc:
         raise _NotListed(WORKSPACE, _sentence(exc)) from None
-    item = next((entry for entry in server_lists.list_workspaces(environ=environ).items
-                 if entry.name == form.workspace), None)
+    try:
+        listed = _workspaces_here(environ)
+    except ServerListRefused as exc:
+        # The root's listing refused at this second reading (R1): its words, as at the first,
+        # never "it is not listed now" (N3 fix round 6, probe 6's P6-3, the same root as P6-2).
+        raise _NotListed(WORKSPACE, _sentence(exc)) from None
+    item = next((entry for entry in listed if entry.name == form.workspace), None)
     fingerprint = item.dataset_fingerprint if item is not None else None
     not_trainable = (None if item is not None and item.trainable
                      else (item.not_trainable if item is not None else "it is not listed now"))
@@ -1046,8 +1124,10 @@ def plan_export(form: ExportForm, environ: Optional[Mapping[str, str]] = None) -
         except (OSError, RuntimeError):
             continue
 
-    named = _named_sources(ws)
-    sources_dir, sources_bytes, sources_cause = _sources_part(named, environ)
+    named, record_unread = _named_sources(ws)
+    sources_dir, sources_bytes, sources_cause, sources_unread = _sources_part(named, environ)
+    if record_unread is not None:
+        sources_cause = record_unread
     transfer, facts, folder_cause = _transfer(environ)
     taken = _taken(transfer)
     today = datetime.now(timezone.utc).date()
@@ -1056,6 +1136,8 @@ def plan_export(form: ExportForm, environ: Optional[Mapping[str, str]] = None) -
         runs=runs, run_files=run_files, log_files=log_files, base_elsewhere=elsewhere,
         workspace_bytes=workspace_bytes, run_bytes=run_bytes, fixture=fixture,
         sources=dict(named), sources_bytes=sources_bytes, sources_cause=sources_cause,
+        sources_unread=sources_unread,
+        sources_refused=bool(sources_unread) or record_unread is not None,
         default_name=default_package_name(form.workspace, task if form.model else None, taken,
                                           today),
         taken=taken, folder=facts, folder_cause=folder_cause, live_run=live,
@@ -1342,7 +1424,11 @@ class ImportPreview:
     the fixture here is not the package's); `fixture` ``added`` (it goes),
     ``already_here``, ``differs`` or ``none``; `sources` each as ``(role,
     state)``, ``to_add``, ``already_kept`` or ``not_added`` (why:
-    `sources_cause`); `need_bytes` the workspace and run bytes to copy,
+    `sources_cause`, one cause for all; or, for a source this store keeps
+    whose read the system refused, its words by role in `sources_causes`: the
+    import's acquisition is refused beside that copy, so it adds nothing; N3
+    fix round 3, 2026-12-20, where it read "to add"); `need_bytes` the
+    workspace and run bytes to copy,
     `free_bytes` the free space where the workspaces are (None: unknown);
     `sources_bytes` the bytes of the source files to add, which go to the
     source files folder, not where the workspaces are (*2026-12-02, the
@@ -1392,6 +1478,7 @@ class ImportPreview:
     best_weights_in: Optional[Tuple[str, str]] = None
     best_weights_file: Optional[str] = None
     sources_bytes: int = 0
+    sources_causes: Mapping[str, str] = field(default_factory=dict)
     results: Tuple[Tuple[str, str, str], ...] = ()
     results_versions: Tuple[Tuple[str, str], ...] = ()
     results_cause: Optional[str] = None
@@ -1589,7 +1676,13 @@ def preview_import(package: str, environ: Optional[Mapping[str, str]] = None) ->
 
     Raises:
         ServerListRefused: no usable transfer folder, or `package` is not one
-            the server lists there.
+            the server lists there; or whether its dataset is here cannot be
+            known (`HERE_UNKNOWN`): the workspaces root's listing, or a listed
+            workspace's split manifest read or entry's resolve, refused by the
+            system (`WorkspaceItem.refused`) while no listed workspace holds it,
+            said by that refusal's class and step (N3 fix round 6, P6-2,
+            2026-12-20: such a workspace was taken for another dataset, so the
+            package was offered as a new one and imported a second time).
     """
     from src.evaluation.cohort import SPLIT_NAME
     from src.kg import source_store
@@ -1614,9 +1707,17 @@ def preview_import(package: str, environ: Optional[Mapping[str, str]] = None) ->
 
     root_setting = server_settings.workspaces_root(environ)
     root = Path(root_setting.value) if root_setting.available else None
-    listed = server_lists.list_workspaces(environ=environ).items if root is not None else ()
+    try:
+        listed = _workspaces_here(environ) if root is not None else ()
+    except ServerListRefused as exc:
+        raise ServerListRefused(_sentence(f"{HERE_UNKNOWN}: {exc}")) from None
     same_as = tuple(sorted(entry.name for entry in listed
                            if entry.dataset_fingerprint == manifest.fingerprint))
+    unknown = [entry for entry in listed if entry.refused is not None]
+    if not same_as and unknown:
+        # A workspace whose dataset a read the system refused leaves unknown may hold this
+        # one: never offered as new (N3 fix round 6, P6-2), said by that read's class and step.
+        raise ServerListRefused(_sentence(f"{HERE_UNKNOWN}: {unknown[0].not_trainable}"))
     into = same_as[0] if same_as else None
     suggested, suggested_taken = None, False
     into_dir: Optional[Path] = None
@@ -1662,6 +1763,8 @@ def preview_import(package: str, environ: Optional[Mapping[str, str]] = None) ->
 
     sources: List[Tuple[str, str]] = []
     sources_cause, sources_bytes = None, 0
+    sources_causes: dict[str, str] = {}
+    refused_causes = set(source_store.READ_REFUSED.values())
     sources_setting = server_settings.sources_directory(environ)
     sources_dir = Path(sources_setting.value) if sources_setting.available else None
     for source in sorted(manifest.sources, key=lambda entry: SOURCE_ROLES.index(entry.role)):
@@ -1672,7 +1775,12 @@ def preview_import(package: str, environ: Optional[Mapping[str, str]] = None) ->
             continue
         try:
             source_store.resolve(sources_dir, source.role, source.sha256)
-        except source_store.SourceRefused:
+        except source_store.SourceRefused as exc:
+            if exc.cause in refused_causes:
+                # Kept here, its read refused (N3 fix round 3): not added, in the store's words.
+                sources.append((source.role, "not_added"))
+                sources_causes[source.role] = str(exc)
+                continue
             sources.append((source.role, "to_add"))
             sources_bytes += sum(member.size for member in manifest.members
                                  if member.path == f"{SOURCES_TOP}/{source.filename}")
@@ -1692,7 +1800,7 @@ def preview_import(package: str, environ: Optional[Mapping[str, str]] = None) ->
         item=item, same_as=same_as, into=into, suggested=suggested,
         suggested_taken=suggested_taken, runs=tuple(runs), fixture=fixture,
         sources=tuple(sources), sources_cause=sources_cause, need_bytes=need, free_bytes=free,
-        nothing_to_add=nothing, sources_bytes=sources_bytes,
+        nothing_to_add=nothing, sources_bytes=sources_bytes, sources_causes=sources_causes,
         lineage_grey=_lineage_grey(manifest, environ),
         best_weights_in=best[:2] if best else None, best_weights_file=best[2] if best else None,
         **results,
@@ -1776,16 +1884,23 @@ def check_import(form: ImportForm, preview: Optional[ImportPreview] = None,
         problems[WORKSPACES_ROOT] = preview._root_cause
     if not reuse and PACKAGE not in problems and preview._root is not None:
         name = form.name if isinstance(form.name, str) else ""
-        listed = {entry.name: entry for entry
-                  in server_lists.list_workspaces(environ=environ).items}
-        if not SPLIT_NAME.fullmatch(name):
-            problems[NAME] = f"{name[:80]!r} is not a workspace name. {NAME_RULE}"
-        elif name in listed:
-            problems[NAME] = (f"A workspace named {name} holds another dataset here. Choose a "
-                              "new name.")
-        elif os.path.lexists(preview._root / name):
-            problems[NAME] = (f"Something named {name} is in the workspaces folder already. "
-                              "Choose a new name.")
+        try:
+            listed = {entry.name: entry for entry in _workspaces_here(environ)}
+        except ServerListRefused as exc:
+            # The root's listing refused (R1): its words, never a name looked up in an empty
+            # list (N3 fix round 6, P6-2).
+            problems[WORKSPACES_ROOT] = _sentence(exc)
+        else:
+            if not SPLIT_NAME.fullmatch(name):
+                problems[NAME] = f"{name[:80]!r} is not a workspace name. {NAME_RULE}"
+            elif name in listed and listed[name].refused is None:
+                problems[NAME] = (f"A workspace named {name} holds another dataset here. "
+                                  "Choose a new name.")
+            elif name in listed or os.path.lexists(preview._root / name):
+                # A workspace whose dataset a read the system refused leaves unknown is said
+                # by its name, never as another dataset (N3 fix round 6, P6-2).
+                problems[NAME] = (f"Something named {name} is in the workspaces folder "
+                                  "already. Choose a new name.")
     for _layout, run, state in preview.runs:
         if state == "conflict":
             problems.setdefault(RUNS, f"Another run of this name is here: {run}. Nothing is "

@@ -2758,7 +2758,28 @@ shell 或從服務啟動：這個版本的鎖看不到較早版本所啟動的�
 請從服務的環境與你的 shell 中移除 `SHEPHERD_GPU_LOCK_FILE`。
 
 設定了卻無法使用的根目錄（相對路徑、不存在的目錄、服務帳號無權進入的目錄底下的路徑）會拒絕
-所有工作，而不是在沒有鎖的情況下執行，狀態也會說明原因（`gpu.lock.problem`）。
+所有工作，而不是在沒有鎖的情況下執行，狀態也會說明原因（`gpu.lock.problem`）。*2026-12-19（BACKLOG 120）：*
+根目錄儲存在 Settings › Data locations、而已儲存的設定檔當下讀不出來時也一樣：狀態說明原因（絕不顯示系統
+的原文）以及管理員該做的下一步，"The saved settings file … cannot be read (the server has too many open
+files): the workspaces folder is not known. Ask the administrator to check the open-file limit, then try
+again. The GPU lock under it cannot be checked either, so every managed GPU job is refused until the file
+can be read."（權限不足是 "permission to read it is denied"，下一步是檔案的權限；其他原因是 "the system could
+not read it"，下一步是服務日誌）。因此被拒絕的 training 或 Fine-tune 啟動會說 "The server has too many
+open files, so training did not start. Ask the administrator …"（其他原因是 "The server could not check the
+GPU lock, …"；權限不足則以 "The GPU lock cannot be checked: " 開頭，接著是狀態的那段文字）。測試執行的啟動
+會先檢查報告的位置（修正第 1 輪起），並以同一原因的文字與下一步說明那項拒絕，例如 "The test report …
+cannot be checked against the results registry, so it is not written: The saved settings file … cannot be
+read (the server has too many open files): the results registry is not known. Ask the administrator to check
+the open-file limit, then try again. Nothing was started."。系統的原文只寫進服務日誌，而下一次啟動會重新
+讀取檔案：原因消除後就會啟動，不必修改檔案，也不必重新啟動服務。之前顯示 "(OSError: Too many open files) …
+Fix it in Settings › Data locations."，而且因為讀取結果被快取，會一直拒絕，直到檔案變更或服務重新啟動為止。
+*2026-12-19（BACKLOG 120，修正第 2 輪）：* 工作本身的程序也會讀取這個檔案（它的寫入規則與 GPU 鎖）；系統只在
+那個程序裡拒絕這次讀取時，工作以原因的文字與下一步拒絕並結束，這就是它最後的錯誤；它的輸出說 "The saved
+settings file … cannot be read (…)."，例外則只以一行說明："An unexpected error, written to the service log
+with this job's whole output (job …); Ref: OSError"（權限不足時是 PermissionError：只有例外的類型，絕不是它的
+文字）。系統的原文只寫進服務日誌：在此之前，每位檢視者都會在
+工作的狀態與錯誤橫幅的 Details 中看到它。權限不足與其他原因一樣，視為鎖無法檢查：啟動以 "The GPU lock
+cannot be checked: " 開頭（之前是 "cannot be used"，後面的文字卻說鎖無法檢查）。
 
 `train_model.py` 與 `measure_scorer.py` 在讀完命令列後立刻取鎖——在解析裝置或讀取任何輸入
 之前——並持有到結束。鎖被占用時，它們會再嘗試約一秒（讓剛要結束的工作不會擋下下一個），
@@ -3171,7 +3192,12 @@ Holds 一行之下說明「▲ On this server's own disk: no drive is mounted th
   yet. Each one imported into it appears in Datasets › Evaluation data.」；*2026-11-29，在
   `claude/datasets-pipeline` 上：registry 與匯入資料夾的下一步指名匯入移去的 Datasets › Evaluation data
   （以前是「… appears in Research › Test.」），Source files folder 則是「Each file got or added appears in
-  Datasets › Sources.」*）；
+  Datasets › Sources.」*）；*2026-12-20（BACKLOG 122，N3 修正第 2 輪）：* 在 source files folder 中，系統拒絕
+  列出或檢查某個角色的資料夾時，會指名它，絕不當成空的："Holds at least 2 source files: <資料夾>/hpo cannot be
+  listed (permission to list it is denied). Ask the administrator to check the file's permissions, then try
+  again."，一個檔案都沒列出時則是 "Its contents cannot be listed: …"，每類原因的下一步只說一次。之前顯示
+  「Holds no source file yet. Each file got or added appears in Datasets › Sources.」（沒有空閒的檔案描述符時也
+  一樣），或只計算其他角色的檔案；
 - **Save**：儲存並立即套用（見下文）；被拒絕的值不會儲存任何東西，並說明原因；
 - **Create suggested folder**，用於尚未設定的必要資料夾：服務帳號 home 下的
   `~/SHEPHERD-data/workspaces`、`~/SHEPHERD-data/registry` 或 `~/SHEPHERD-data/import`（自 2026-11-29 起在
@@ -3224,7 +3250,39 @@ files folder 只等待資料工作。）*
 **讀不出的儲存檔**（不是 JSON、結構錯誤、其他格式）絕不會被當成空的：所有會來自它的位置都關閉並指出
 這個檔案，面板顯示一個 ✕ 提示與 **Replace the unreadable file (a copy is kept)**，它會把檔案改名為旁邊的
 `deployment.json.unreadable-<UTC 時間>`；在那之前 Save 關閉。無法開啟的檔案（權限、磁碟）要在原處
-修正，絕不改名。
+修正，絕不改名。*2026-12-19（BACKLOG 120）：* 系統拒絕的讀取依原因說明，絕不顯示系統的原文："The saved
+settings file … cannot be read (the server has too many open files)"、"(permission to read it is denied)" 或
+"(the system could not read it)"。✕ 提示顯示 "Settings file cannot be read: the folders saved in it are unknown
+and not used. Save is off until the server can read it. Folders set when the service started still apply."，
+接著是管理員該做的下一步（檢查開啟檔案數上限、檔案的權限或服務日誌，然後再試一次），不提供 Replace；所有
+會來自這個檔案的位置都說同樣的下一步，絕不說 "Fix it in Settings › Data locations"，Save、Apply 與 Replace
+也以它拒絕。下一次讀取會重新嘗試：原因消除後就能讀到檔案，不必修改它，也不必重新啟動服務（在此之前，這樣
+的一次讀取結果會被快取，直到檔案變更或服務重新啟動為止）。檔案的路徑和以前一樣只顯示給 operator。
+*2026-12-19（BACKLOG 120，修正第 1 輪）：* 這個檔案裡儲存的資料夾視為未知，絕不當成沒有儲存：必須與它
+分開的命令資料夾、寫入（工作區、執行、GPU 鎖、來源檔、套件）與 Create suggested folder 都會被拒絕，例如
+"The workspace … cannot be checked against the source files folder, so it is not written: The saved settings
+file … cannot be read (…): the source files folder is not known. …"，Check 也以同樣的文字顯示 "Cannot be
+checked"（之前顯示 "Usable"）。因為這樣的讀取而被拒絕的 CUDA 推論會說明原因與下一步："CUDA inference is
+refused: the GPU lock cannot be checked, because the saved settings file cannot be read (the server has too
+many open files). Ask the administrator to check the open-file limit, then try again."；GPU chip 的 ⓘ 對每位
+檢視者都以 "The GPU lock cannot be checked: managed jobs are refused until the server can check it." 開頭。
+同一個頁面（Data locations、Datasets › Sources）只讀取這個檔案一次，因此不會一邊說檔案無法讀取、一邊顯示
+從它讀到的資料夾。*2026-12-19（BACKLOG 120，修正第 2 輪）：* 權限不足而無法讀取這個檔案時，也是以這句開頭
+（之前是 "The GPU lock cannot be used: …"）。這個頁面的 GPU 鎖檢視（`GET /api/v1/settings/deployment`、
+`scripts/deployment_settings.py show`）與每次 GPU 啟動及 chip 一樣檢查鎖的位置：工作區資料夾與來源檔或傳輸
+資料夾重疊、或無法與儲存在讀不出的檔案裡的這類資料夾比對時，鎖顯示為「未設定」（not configured），operator
+看到鎖的問題，其他人看到 chip 的開頭句；之前顯示已設定且沒有問題。Apply 會取舊工作區資料夾底下的 GPU 鎖；
+若在 Apply 自己的讀取之後，再次讀取檔案被拒絕，以致無法檢查那個鎖的位置，Apply 不套用任何東西，並說
+"Nothing was applied: The GPU lock … cannot be checked against the workspaces folder, so it is not written:
+The saved settings file … cannot be read (…): the workspaces folder is not known. Ask the administrator to …,
+then try again."（之前它沒有取那個鎖就套用了）。
+*2026-12-20（BACKLOG 122，N3）：* Save、Apply 與 Replace 在讀取檔案之前會先開啟它的鎖；系統拒絕開啟這個
+鎖時，會在這個步驟說明："Nothing was saved: the settings file's lock …/deployment.json.lock cannot be opened
+(the server has too many open files). Ask the administrator to check the open-file limit, then try again."
+（"Saved, not applied yet: …"、"Nothing was replaced: …"）；系統拒絕寫入或改名時則說 "… cannot be written
+(…)" 或 "… cannot be renamed (…)"，加上該原因的下一步。之前顯示 "… cannot be written ([Errno 24] Too many
+open files: '….lock')"，說的是根本沒有嘗試的寫入。什麼都不會變更；原因消除後，下一次 Save 或 Apply 就能進行。
+和以前一樣只顯示給 operator。
 
 **對唯讀的瀏覽器**，每個路徑都顯示「Set (path hidden)」，來源照樣顯示，每個路徑框與按鈕都上鎖。
 各列上方的一則通知說明這代表什麼：「🔒 Folder paths are hidden in this read-only view.」（自 2026-11-24
@@ -3638,7 +3696,7 @@ CORS 只決定頁面能讀取什麼。不需要預檢的跨來源請求仍會抵
 | `GPU jobs: not set up`（灰色 ○） | 沒有設定 workspaces 資料夾，所以沒有 GPU 鎖，在 ⚙ Settings › Data locations 中選擇一個之前，每個訓練與測試執行都會被拒絕（§4.11、§4.12）；ⓘ 寫出這一步。*2026-11-22 以前它寫作「refused, no workspaces folder」，2026-11-16 以前寫作「refused, lock not configured」並指名 `SHEPHERD_WORKSPACES_ROOT`* |
 | `GPU jobs: not read yet`（灰色，無標記） | 頁面還沒讀取狀態（剛載入時；此時操作者 chip 寫著「Operator controls: not read yet」） |
 | `GPU jobs: could not be read`（灰色 ○） | 讀取失敗，因此無法確認狀態 |
-| `GPU jobs: lock not usable`（紅色 ✕） | 鎖的設定已設定但無法使用，因此每個受管理的 GPU 工作都會被拒絕。ⓘ 會說明原因，但只對 D8 允許的瀏覽器顯示路徑 |
+| `GPU jobs: lock not usable`（紅色 ✕） | 鎖的設定已設定但無法使用，因此每個受管理的 GPU 工作都會被拒絕。ⓘ 會說明原因，但只對 D8 允許的瀏覽器顯示路徑。*2026-12-18（BACKLOG 117）：* 系統不讓服務檢查鎖時（開啟的檔案過多、權限不足），以原因的類別與下一步說明，例如 "… cannot be checked because the server has too many open files. Ask the administrator to check the open-file limit, then try again."，系統原本的文字只寫入服務日誌（之前顯示 "([Errno 24] Too many open files: '…')"） |
 
 自 2026-11-24 起，這四個狀態各有自己的文字與外觀；在那之前，「not read」代表其中不只一個狀態。
 
@@ -3932,7 +3990,27 @@ is running.」）。頁面在每次打開、切換檢視以及 shell 快速計�
   否則自成一行放在它們下方。選取其他角色時，每個角色保留自己的草稿。然後是
   **Files (n)**：每個已保存檔案的 digest（12 個十六進位數字，附 Copy）、它宣告的版本、檢查到哪一層與取得方式，收據
   在「Details ›」之後。沒有收據的檔案有 **Check**，它讓檢查這個檔案成為該角色在下一次 Get 中的部分。最近一次工作
-  未保存的檔案顯示「✕ Not kept. …」，原因與試過的位址在「Details ›」之後。
+  未保存的檔案顯示「✕ Not kept. …」，原因與試過的位址在「Details ›」之後。*2026-12-20（BACKLOG 122，N3）：*
+  系統拒絕讀取來源檔資料夾時（檔案的收據、它所在資料夾的列出、檔案的檢查、各角色的資料夾），會在實際失敗的
+  步驟以我們的文字說明原因與管理員的下一步，唯讀瀏覽器與 operator 都一樣，絕不顯示系統的原文：該檔案顯示
+  「✕ Not usable」，它的「Details ›」顯示 "The receipt … cannot be read (the system could not read it). Ask the
+  administrator to check the service log for the cause, then try again."，其他角色的檔案照樣可用。系統拒絕讀取
+  `configs/deployment.yaml` 時也一樣，顯示在每個角色的位址："<repository>/configs/deployment.yaml is present and
+  could not be read (the server has too many open files). Ask the administrator to check the open-file limit,
+  then try again."（那裡的伺服器路徑和以前一樣都隱藏）；Get 則在 "The source settings cannot be read: " 之後
+  說明。之前兩者都顯示系統的原文（"(<它的訊息>)"、"(OSError: [Errno 24] Too many open files: …)"）。服務日誌記錄
+  檔案與例外；原因消除後，下一次畫面會重新讀取檔案；內容無效的收據或 YAML 檔保留它自己的說明。
+  *2026-12-20（BACKLOG 122，N3 修正第 1 輪）：* 系統拒絕列出或檢查某個角色的資料夾時，不再清空整個清單：該角色
+  顯示「✕ Cannot be read」，它的 Files 顯示 "<sources>/hpo cannot be listed (the system could not list it). Ask
+  the administrator to check the service log for the cause, then try again."，Get 預設不勾選它，其他角色照樣列出
+  且可用（之前顯示 "The source files folder cannot be listed (…)"，任何角色的檔案都不列出）。已保存的檔案旁有一份
+  系統拒絕讀取的收據時，再次 Get 同一個檔案會顯示「✕ Not kept. The copy kept as … is not usable while its folder
+  cannot be read (the server has too many open files).」，唯一的下一步是該原因給管理員的步驟；之前顯示 "Remove
+  that receipt from the source files folder, then retry."，刪除一份有效的收據會失去它的來源紀錄
+  （`acquire_sources` 指令的說法相同）。系統拒絕檢查 `configs/deployment.yaml` 是否存在時（服務帳號無法搜尋
+  的資料夾、I/O 錯誤），會顯示在每個角色的位址："<repository>/configs/deployment.yaml could not be checked
+  (permission to check it is denied). Ask the administrator to check the file's permissions, then try again"，
+  Get 的拒絕訊息也一樣；之前會直接拋出例外，頁面只顯示 "Error"。
 - **Add a file**：標題下方是從匯入資料夾中該角色的檔案挑選（本體為 `.obo` 或 `.owl`，註解檔為 `.hpoa`、`.txt` 或
   `.tsv`；挑選欄位不畫出自己的標籤，螢幕閱讀器讀到的名稱是「File in the import folder」），再按 **Add**；下方寫「The
   import folder is on the server, set in Settings › Data locations. Up to 1 GB. Copied, never moved, and checked as
@@ -3960,7 +4038,18 @@ digest 在 source files folder 中找回（資料夾已不保存的檔案顯示�
   **Val samples**（兩者都沒有預設值）、**Val fraction**（0.15）、**Sample seed**（42）與 **Feature size**（128），「Checked
   by the same rules as the command line. How many the graph can hold is known once it is built.」。欄位一經修改，
   它的問題就寫在它下方；在那之前，表單的第一個需求寫在變暗的 **Build workspace** 旁（「○ Name the workspace
-  first.」）。
+  first.」）。*2026-12-20（BACKLOG 122，N3 修正第 2 輪）：* 系統拒絕列出或檢查某個角色的資料夾時，該角色的選單
+  下方以 Sources 的說法說明（"✕ <sources>/hpo cannot be listed (permission to list it is denied). Ask the
+  administrator to check the file's permissions, then try again."），Build workspace 旁顯示「○ The HPO files
+  cannot be read now.」；workspace 的 Sources (4) 中它的檔案顯示「✕ Cannot be read」，表格之後是同樣的說明。之前
+  顯示「○ No HPO file is ready. Get one in Sources.」與「○ Not kept here」（由套件帶來的 workspace 還有「Import its
+  workspace package with the source files to keep them here.」），但檔案其實保存著，建置也讀得到；原因消除後，
+  下一次畫面會再次提供它。*2026-12-20（BACKLOG 122，N3 修正第 3 輪）：* 某個角色保存的檔案只有那些本身的讀取被
+  拒絕的檔案時（收據的讀取、檔案所在資料夾的列出或檢查、檔案的檢查），也以同樣方式、用保存處對那個檔案的說法
+  說明（"✕ The receipt … cannot be read (the system could not read it). Ask the administrator to check the
+  service log for the cause, then try again."），已選擇該檔案時也一樣；workspace 的 Sources (4) 中那個檔案顯示
+  「✕ Cannot be read」，表格之後是它的說明。之前顯示「○ No HPO file is ready. Get one in Sources.」、「Get a HPO
+  file in Sources first.」與「○ Unknown」。檔案所在資料夾的檢查被拒絕時，不再從表單的檢查中拋出錯誤。
 - **Build workspace** 以所選檔案的確切 digest 啟動 runner 的建置資料工作（§4.5：再次檢查、暫存、整體檢查、以沒有
   任何東西佔用的名稱發布）。細節的位置接著顯示它的階段（Check the form、Load MONDO、Load HPO、Read the
   annotations、Build the graph、Write the files、Check the workspace、Publish）、「It runs on the server: leaving
@@ -4033,7 +4122,29 @@ hidden)」；擁有者 2026-12-06 的 D2）。每次匯出與匯入都是一個�
 the server's desktop before unplugging it.」，然後「On the other server: Datasets › Import package…」）。
 
 - **Datasets › Workspaces › Export…**（所選 workspace 的細節）：workspace 本身；勾選 **Include the source
-  files** 時連同它的來源檔案。不會放入任何評估資料或病患資料。
+  files** 時連同它的來源檔案。不會放入任何評估資料或病患資料。*2026-12-20（BACKLOG 122，N3 修正第 3 輪）：*
+  保存著的來源檔案本身的讀取被系統拒絕時（它的收據讀取、它所在資料夾的列出或檢查、檔案的檢查），勾選框變暗，
+  並以 Datasets › Sources 的說法說明這個拒絕（"✕ HPO: the receipt … cannot be read (the system could not read
+  it). Ask the administrator to check the service log for the cause, then try again."，資料夾寫成
+  "<sources>"），Models 的匯出也一樣；勾選來源檔案的匯出以同樣的說明被拒絕。之前顯示「○ Not all 4 are kept
+  here: HPO.」，把人引向同樣會被拒絕的 Get。那個檔案所在資料夾的檢查被拒絕時，Export… 不再無法開啟（之前系統的
+  錯誤直接從匯出的規劃中拋出）：不帶來源檔案的匯出照常進行。*2026-12-20（BACKLOG 122，N3 修正第 4 輪）：*
+  系統拒絕讀取 workspace 的 dataset record 或它的 split_manifest.json 時也一樣，以那次讀取的說法說明（"✕
+  <workspaces>/…/kg.provenance.json could not be read (the server has too many open files), so whether it is
+  the record … binds cannot be established (unverifiable). Ask the administrator to check the open-file
+  limit, then try again."），Models 的匯出也一樣；之前顯示「○ It names no source files.」，但那份紀錄其實
+  有列出來源檔案。*2026-12-20（BACKLOG 122，N3 修正第 5 輪）：* 匯出工作複製這台伺服器上的檔案
+  （保存著的來源檔案、workspace 的檔案、run 的 checkpoint）時，若系統拒絕開啟或讀取它，會在複製階段依原因說明，
+  並只給管理員的下一步（"✕ Not exported: sources/hp.obo could not be read on this server (permission to read it
+  is denied). No package was written. Ask the administrator to check the file's permissions, then try
+  again."），Models 的匯出也一樣；之前顯示系統的文字（「✕ Not exported: Permission denied.」），且什麼都沒有記錄。
+  工作檢查時讀取被拒絕的保存來源檔案也只給這個下一步，不再接著顯示「Get that source again in Datasets ›
+  Sources, then export again.」。*2026-12-20（BACKLOG 122，N3 修正第 6 輪）：* 工作自己檢查 workspace 時，
+  若系統拒絕讀取它的 split_manifest.json 或 dataset record，也一樣依原因說明並只給管理員的下一步（"✕ Not
+  exported: split_manifest.json in this workspace could not be read on this server (permission to read it is
+  denied). No package was written. Ask the administrator to check the file's permissions, then try
+  again."）；之前顯示「this workspace does not pass its own checks」並附上「Rebuild the workspace, then export
+  again.」，但重建無法解決被拒絕的讀取。
 - **Models › Export with its workspace…**（所選模型）：模型的 run 一律連同它的 workspace，以及兩個勾選框：
   - **Include the runs it was trained from**，預設勾選。取消勾選時，那些 run 留在這裡，只以 lineage 的形式隨行：
     「Left out: the other server cannot fine-tune, continue or branch from them.」；模型的 best weights 在其中
@@ -4066,7 +4177,26 @@ the server's desktop before unplugging it.」，然後「On the other server: Da
   checkpoint、每個來源檔案對照 workspace 的 dataset record、每個測試結果以 registry 自己的讀取器）。**只要有一個
   檔案不符，整個匯入就失敗**，指出是哪個檔案與哪項檢查（「… was damaged on the way.」），且什麼都不加入；只有這台
   伺服器無法保留、但完好無損的來源檔案會 ▲ 被略過。同名但不是同一個 run 的 run 會讓匯入停止；不會改名或取代任何
-  東西。
+  東西。*2026-12-20（BACKLOG 122，N3 修正第 3 輪）：* 套件中的某個來源檔案這台伺服器保存著、但它的讀取被系統
+  拒絕時，**Source files** 不再把它算成「to add」（匯入無法在那份副本旁加入它）：數量之後以保存處的說法說明，
+  例如 "✕ HPO: <sources>/hpo/… cannot be listed (…). Ask the administrator …"。*2026-12-20（BACKLOG 122，N3
+  修正第 4 輪）：* 匯入本身也以同樣方式說明這樣的檔案：不再嘗試加入它，匯入結束時顯示 "✕ HPO: <保存處的說法>"，
+  而不是「▲ 1 source file was not kept.」，工作的輸出行是 "HPO: not added. …"。之前若伺服器無法搜尋某個角色
+  的資料夾，匯入會嘗試加入那個檔案，並顯示「HPO: not kept. The file could not be kept (Permission
+  denied).」。*2026-12-20（BACKLOG 122，N3 修正第 5 輪）：* 匯入的說明沒有涵蓋的系統失敗，會依原因並附上
+  管理員的下一步說明（"✕ Not imported: a file of this import could not be read or written (the server has too
+  many open files). … Ask the administrator to check the open-file limit, then try again."），不再顯示系統的
+  文字（之前輸出「Not imported: <系統的文字>.」）；無法放入的 run、系統拒絕其步驟的結果 registry（▲ 那一行的
+  「Details ›」之後是 "the results registry cannot be used: this job's folder in it could not be made
+  (permission to create it is denied). Ask the administrator …"），以及讀取被拒絕的套件 gene fixture 也都一樣。
+  *2026-12-20（BACKLOG 122，N3 修正第 6 輪）：* 伺服器無法判斷套件的資料集是否已在這裡時，不再把它當成新的資料集
+  提供：系統拒絕列出 workspaces 資料夾，或拒絕讀取某個 workspace 的 split_manifest.json 時，表單在清單下方說明
+  （"Whether this package's dataset is here already cannot be known: <被拒絕的讀取與其原因>. Ask the
+  administrator …"），停用的 Import package 旁顯示「The package cannot be previewed now.」，匯入也以同樣的
+  文字被拒絕。之前會提供新的 workspace（「A workspace named … holds another dataset here. Choose a new
+  name.」），以另一個名稱匯入時就會產生同一個資料集的第二份副本。匯入到這裡的某個 workspace 時，若系統拒絕讀取
+  它的 split_manifest.json 或 dataset record，會依原因並附上管理員的下一步說明那次讀取；之前顯示「does not pass
+  its own checks」且沒有任何下一步。
 - **匯入之後**，Models › By family 會畫出模型完整的 lineage：在這台伺服器上的 run 亮起且可選；套件沒有帶來的 run
   顯示為灰色「Not on this server」，任何清單、選單或工作都不會提供它們。匯入加入的每個測試結果，在 Models ›
   Results 與 Compare、Test 頁面以及每筆紀錄的區塊中顯示 **「Measured on another server · package <name>」**，並在
@@ -4112,6 +4242,10 @@ Training Console 現在是分成三部分的一個頁面：上方橫跨整頁的
   *2026-12-17（BACKLOG 117，修正第 1 輪）：* 一輪要做完才算整輪：該輪最後一個 batch 要等該輪結束
   （之後還有驗證）才計入，所以只有最後一輪記錄完成後進度條才顯示 100，不會因四捨五入而顯示 100
   （之前在最後一輪驗證時，以及 99.95 % 以上時，就顯示 100）。
+  *2026-12-18（BACKLOG 117，Codex 複審 R1）：* 已結束 run 的完成輪數取自它的訓練歷史，沒有歷史時取自
+  它自己的 `last.pt`；歷史已不存在、只留下較早存檔（例如第 2 輪存的 `best.pt`）的 run 沒有完成輪數，
+  只顯示「FAILED」，不會把那個存檔的輪數當成整個工作的完成數（之前完成 4 輪的 run 會顯示「FAILED · 2
+  of 100 epochs completed」）。
 - **Run name**，在 Dataset 旁邊。自 2026-11-24 起，bar 分為兩組：要設定的（Dataset 與 Run name，
   其下是資料行）與要執行的（Start、Continue… 與 Stop，其下是工作的狀態）。只有資料行是資料集的身分、
   動作旁沒有任何說明，而且這一列放得下時（例如選了資料集的 1850 × 960），它才排成一行；較窄時，兩組
@@ -4202,7 +4336,14 @@ Training Console 現在是分成三部分的一個頁面：上方橫跨整頁的
   瀏覽器分頁中隱藏橫幅。run bar 中的每則通知都把名稱與路徑當作文字顯示，不論 workspace 或 run
   名稱含有什麼字元。*2026-12-17（BACKLOG 117）：* 紀錄中有完成輪數時，標題會說明已完成幾輪：
   "✕ Training failed (2 of 100 epochs completed): Process exited with code 1"；第 3 輪中途失敗的
-  run 之前顯示 "Training failed at epoch 2 of 100"。
+  run 之前顯示 "Training failed at epoch 2 of 100"。*2026-12-18（BACKLOG 117，Codex 複審 R1、R2）：*
+  完成輪數依上面狀態標籤的規則（不會取自較早的 `best.pt`）。伺服器無法啟動訓練程序時，以一般文字說明
+  原因與下一步，系統原本的錯誤文字只寫入服務日誌："✕ Training failed: The server has too many open
+  files, so training did not start. Ask the administrator to check the open-file limit, then try
+  again."；其他原因則是 "✕ Training failed: The server could not start the process for training.
+  Ask the administrator to check the service log for the cause, then try again."（啟動的回覆在
+  "Not started: " 之後說同樣的話）。之前顯示 "The training process could not be started: " 加上系統的
+  文字（"[Errno 24] Too many open files"）。這種通知沒有 Details ›，因為程序沒有任何輸出。
 
 **參數，「for the next base run」**：新 base 會讀取的每一項設定，每一欄都從不設定時 run 會採用的
 值開始（參考 recipe 的值，`src/config/recipe.py` 的 BASE；recipe 未設定者則為本版本的預設值）。
@@ -4249,7 +4390,41 @@ weight must be set.」，旁邊不再多一則通知。表單夠寬時（部署�
 子模型執行或停止中時才顯示（NEW-training-finetune-7），與 Training 的 run bar 相同。
 *2026-12-17（BACKLOG 117，修正第 2 輪）：* 第一個子模型的程序無法啟動（被系統拒絕）時，工作卡顯示的是
 這次啟動：第一個任務「✕ Failed」並附原因，其後的任務「○ Cancelled」；之前會把上一次啟動的子模型
-（「● Completed」）和新的失敗工作放在一起顯示，直到下一次啟動。
+（「● Completed」）和新的失敗工作放在一起顯示，直到下一次啟動。*2026-12-18（Codex 複審 R2）：*
+程序無法啟動的子模型，其原因與失敗橫幅的文字相同（"The server has too many open files, so training
+did not start. Ask the administrator …"），唯讀瀏覽器與操作者看到的都一樣，不會顯示系統的錯誤文字。
+*2026-12-18（BACKLOG 117，R2 修正第 1 輪）：* 子模型在程序啟動前就被伺服器拒絕（設定檔無法開啟，或無法為它
+命名 run 目錄）時也一樣，工作卡與 Start 的「Not started: 」之後都是這段文字；之前顯示 "Its configuration
+could not be written ([Errno 24] Too many open files: '/tmp/…')"。系統的錯誤文字只寫入服務日誌。
+*2026-12-18（BACKLOG 117，R2 修正第 2 輪）：* 子模型的設定檔無法寫入時也一樣（之前顯示 "Its configuration
+could not be written (an unexpected error, written to the service log)."）；伺服器在 GPU 鎖本身的檢查就
+拒絕啟動時（完全無法再開啟檔案時，這是第一個失敗的步驟）也一樣：training 或 Fine-tune 的啟動在
+「Not started: 」之後說同樣的話（測試執行則在它啟動的通知中），已結束的子模型之後的子模型則以這段文字
+顯示「✕ Refused」；之前顯示 "The GPU lock cannot be used: the GPU lock … cannot be checked ([Errno 24] …)"。
+*2026-12-18（BACKLOG 117，R2 修正第 3 輪）：* 若原因不是開啟的檔案過多，這項檢查會說 "The server could not
+check the GPU lock, so training did not start. Ask the administrator …"，因為並未嘗試啟動程序。在
+2026-12-19 之前，工作區資料夾儲存在 Settings › Data locations 時並非如此：若在無法開啟任何檔案的當下需要
+重新讀取已儲存的設定檔，最先失敗的是這次讀取，啟動會以 "The saved settings file … cannot be read (OSError:
+Too many open files)" 被拒絕，直到檔案變更或服務重新啟動為止。*2026-12-19（BACKLOG 120）：* 現在這樣的
+啟動也說同樣的話，之後的子模型以這段文字顯示「✕ Refused」，而下一次啟動會重新讀取檔案（測試執行會先檢查
+報告的位置，以同一原因的文字與下一步說明這個位置無法檢查；修正第 1 輪）。*2026-12-20（BACKLOG 122，N3）：*
+工作開始前其他可能被系統拒絕的步驟，也依同樣的原因分類、在各自實際失敗的步驟說明，對每位檢視者都絕不顯示系統的
+原文：Fine-tune 啟動時讀取資料集的 split_manifest.json（"The dataset's split_manifest.json cannot be read now
+(the server has too many open files). Ask the administrator to check the open-file limit, then try again.
+Nothing was started."；之前顯示 "([Errno 24] Too many open files: '<路徑>')"，顯示了資料集指紋時則是
+"(OSError)"）、測試執行啟動時載入檢查它的程式碼（"The server could not load the code that checks a test run
+(…). …"；之前啟動直接失敗，頁面只顯示非預期錯誤）、列出報告存放處（"The report store … cannot be listed (…),
+so …"）與建立結果資料夾，以及資料工作的紀錄（"A package export could not be recorded (…), so a restart could
+not recover it. …"）或它的進度資料夾。連結無法解析的工作區、cohort.json 無法讀取的 cohort 版本，在每個清單與
+啟動的拒絕訊息中也以同樣方式說明。*2026-12-20（BACKLOG 122，N3 修正第 3 輪）：* workspaces root 的列出（"the
+workspaces root … cannot be listed (the server has too many open files). Ask the administrator to check the
+open-file limit, then try again."；之前顯示 "(OSError: [Errno 24] Too many open files: …)"，在檔案描述元真的
+耗盡時的 Datasets 頁面上也是如此）與工作區 dataset record 的讀取（"… could not be read (…), so whether it is
+the record … binds cannot be established (unverifiable). Ask the administrator …"；之前在工作區清單與測試執行、
+評估的拒絕訊息中顯示 "(OSError: …)"）也一樣。文字為 "(the server has too many open files)"、"(permission to <read、
+write …> it is denied)" 或 "(the system could not <read、write …> it)"，接著是下一步：檢查開啟檔案數上限、
+檔案的權限或服務日誌，然後再試一次。服務日誌記錄位置與例外；原因消除後，下一次啟動就能進行，不必修改任何
+檔案，也不必重新啟動服務。內容無法讀取的檔案（不是 JSON 的 manifest）保留它自己的說明。
 **Data Paths 與它的 Save Path 已移除**：workspace 由 run bar 選擇，儀表板不再
 讀取或寫入伺服器工作目錄中的 `.shepherd_training_config.json`（留在那裡的檔案會被忽略；是否
 提供「Save as the default dataset」是擁有者要決定的問題）。參數放不進視窗時（兩個收合區都收合時，
@@ -4404,6 +4579,9 @@ run（在建立 run 目錄之前就被拒絕）會如實說明：沒有 checkpoi
 「Failed · 2 of 100 epochs completed」（之前是「epoch 2 of 100」），已完成的 run 照舊顯示
 「Completed · epoch 60 of 60」。*2026-12-17（BACKLOG 117，修正第 2 輪）：* 一輪都沒完成的 run，在
 「Checkpoint details are an operator control」之前顯示「Stopped.」或「Failed.」（之前少了這個字）。
+*2026-12-18（BACKLOG 117，Codex 複審 R1）：* 歷史已不存在、只留下較早存檔的 run 也是如此（之前完成
+4 輪的 run 會依第 2 輪存的 `best.pt` 顯示「Failed · 2 of 100 epochs completed」）；操作者看到的那一行
+仍寫出該檔名與它自己的輪數，如上。
 **Details ›** 收著較少看的資訊：run 的資料夾（相對於 workspace 根目錄）、它的 checkpoint 與日誌在該
 資料夾中的位置（執行中為最新的 checkpoint）、checkpoint 的模型指紋（12 個十六進位字元；Copy 會複製
 完整的 64 個），以及它使用的資料集：與 run bar 相同時寫「same as the run bar」，否則是它的指紋與

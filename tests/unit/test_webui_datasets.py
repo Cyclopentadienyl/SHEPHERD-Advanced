@@ -2346,6 +2346,313 @@ def test_new_workspace_waits_for_both_folders_beside_each_ones_phrase(tmp_path, 
     assert _text(note) == "○ No MONDO file is ready. Get one in Sources."
 
 
+@pytest.mark.parametrize("stage", ["folder", "folder_check"])
+@pytest.mark.parametrize("errno_name", sorted(["EMFILE", "ENFILE", "EIO", "EACCES", "EPERM"]))
+def test_a_kept_file_whose_role_folder_the_system_refuses_is_said_so_never_absent(
+        built, monkeypatch, caplog, stage, errno_name):
+    """**N3 fix round 2, N2** (BACKLOG 122; the probe of wt/n3's head 4f878690, 2026-12-20):
+    the build form's choices and a workspace's Sources group read the source store's list
+    by `build_form.read_source_files`, which kept its items only. A role whose folder the
+    system refused to list or check (`Listing.unread`, fix round 1, F2; before it, every
+    role, by the whole list's problem) was taken for one that holds nothing: the build form
+    said "○ No HPO file is ready. Get one in Sources." (and Build's line "Get a HPO file in
+    Sources first."), a Get of that role refused too, and the Sources group "○ Not kept
+    here" with, for a workspace a package brought, "Import its workspace package with the
+    source files to keep them here.", though the file is kept and a build resolves it. Now
+    each says the folder at its stage, in the class's words, with the administrator's step,
+    as Datasets › Sources says it (the root as "<sources>"): under the HPO select, Build's
+    line "The HPO files cannot be read now.", the group's HPO row "✕ Cannot be read" and the
+    words after the table, no package import offered; never the system's text or the root;
+    the service log has the read once, with the exception; the next drawing, the fault
+    gone, offers the file and reads its receipt."""
+    import errno
+    import logging
+    from html import unescape
+
+    from src.config.system_refusals import NEXT_STEP, words
+    from tests.fixtures.refused_reads import CLASSES
+
+    d, sources = built["digests"], built["sources"]
+    folder = sources / "hpo"
+    marker = f"N3_DATASETS_{stage}_{errno_name}"
+    code = getattr(errno, errno_name)
+    armed = {"on": True}
+    real_iterdir, real_stat = Path.iterdir, Path.stat
+
+    def listed(path):
+        if armed["on"] and stage == "folder" and path == folder:
+            raise OSError(code, marker, str(path))
+        return real_iterdir(path)
+
+    def stated(path, *args, **kwargs):
+        if armed["on"] and stage == "folder_check" and path == folder:
+            raise OSError(code, marker, str(path))
+        return real_stat(path, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "iterdir", listed)
+    monkeypatch.setattr(Path, "stat", stated)
+    verb, at = {"folder": ("list", "cannot be listed"),
+                "folder_check": ("check", "cannot be checked")}[stage]
+    said = (f"<sources>/hpo {at} ({words(CLASSES[errno_name], verb)}). "
+            f"{NEXT_STEP[CLASSES[errno_name]]}")
+    def drawn():
+        caplog.clear()
+        with caplog.at_level(logging.WARNING):
+            data = dsp.read_datasets()
+        logged = [rec for rec in caplog.records if rec.exc_info and marker in str(rec.exc_info[1])]
+        values = {**bf.fresh_values(data), "name": "fresh", "mondo": d["mondo"],
+                  "num_train": 200, "num_val": 50}
+        row = dict(next(x for x in data["rows"] if x["name"] == "fixture-2026-11"))
+        row["imported"] = {"imported_at": "2026-12-19T00:00:00Z"}
+        parts = {"hpo": bf.pick_note_html("hpo", values, {}, [], data),
+                 "mondo": bf.pick_note_html("mondo", bf.fresh_values(data), {}, [], data),
+                 "build": bf.build_state(values, bf.problems_of(values, bf.form_roots()), None,
+                                         data, OPERATOR_ACCESS)[1],
+                 "group": dsp.sources_group_html(data, row)}
+        shown = json.dumps({"unread": data.get("sources_unread"),
+                            "files": data["source_files"]}) + "".join(parts.values())
+        assert [text for text in (marker, "Errno", "OSError", str(sources)) if text in shown] == []
+        return {key: unescape(_text(html)) for key, html in parts.items()}, data, len(logged)
+
+    parts, data, logged = drawn()
+    assert parts["hpo"] == f"✕ {said}"
+    assert parts["mondo"] == "2 files are ready: choose one. A build never picks for you."
+    assert parts["build"] == "○ The HPO files cannot be read now."
+    group = parts["group"]
+    assert f"HPO 2026-09-01 {d['hpo'][:12]} ✕ {r.FOLDER_UNREAD}" in group, group
+    assert f"MONDO 2026-11-03 {d['mondo'][:12]} From the import folder" in group
+    assert r.NOT_KEPT_HERE not in group and dsp.SOURCES_NOT_KEPT_NEXT not in group, group
+    assert group.endswith(f"✕ {said}"), group
+    assert [f["role"] for f in data["source_files"]].count("hpo") == 0
+    assert logged == 1
+    armed["on"] = False
+    parts, data, logged = drawn()
+    assert parts["hpo"] == "" and parts["build"] == ""
+    assert f"HPO 2026-09-01 {d['hpo'][:12]} From the import folder" in parts["group"]
+    assert not data.get("sources_unread") and logged == 0
+
+
+@pytest.mark.parametrize("stage", ["receipt", "listing", "check", "digest_check"])
+@pytest.mark.parametrize("errno_name", sorted(["EMFILE", "ENFILE", "EIO", "EACCES", "EPERM"]))
+def test_a_kept_file_whose_own_read_the_system_refuses_is_said_so_never_absent(
+        built, monkeypatch, caplog, stage, errno_name):
+    """**N3 fix round 3, P3-1 to P3-3** (BACKLOG 122; the probe of wt/n3's head a648cd25,
+    2026-12-20): N2's shape at a kept file's own reads (its receipt's read, its digest
+    folder's listing, its file's check, its digest folder's check). The store listed the
+    file with its refusal, and its readers took it for one not kept: the build form said "○
+    No HPO file is ready. Get one in Sources." and Build's line "Get a HPO file in Sources
+    first." (with the file chosen too, before the service's own words), the workspace's
+    Sources group "○ Unknown", and Export…'s source files box "○ Not all 4 are kept here:
+    HPO."; a refused check of its digest folder raised the system's error out of the build's
+    check and out of Export…'s plan. Now each says the read at its stage, in the class's
+    words, with the administrator's step, as Datasets › Sources says it (the root as
+    "<sources>"), the box drawn as a refusal (✕, not ticked); never the system's text or the
+    root; the log has the read once a drawing; the next drawing, the fault gone, offers the
+    file and its export."""
+    import errno
+    import logging
+    from html import unescape
+
+    from src.config.system_refusals import NEXT_STEP, words
+    from src.webui.components import datasets_packages as dpk
+    from src.webui.components import package_panel as pp
+    from tests.fixtures.refused_reads import CLASSES
+
+    d, sources = built["digests"], built["sources"]
+    directory = sources / "hpo" / d["hpo"]
+    [receipt] = directory.glob("receipt-*.json")
+    [kept] = [p for p in directory.iterdir() if not p.name.startswith("receipt-")]
+    marker = f"N3_FIX3_DATASETS_{stage}_{errno_name}"
+    code = getattr(errno, errno_name)
+    armed = {"on": True}
+    real_open, real_iterdir, real_lstat, real_stat = Path.open, Path.iterdir, Path.lstat, Path.stat
+
+    def refused(path):
+        raise OSError(code, marker, str(path))
+
+    def opened(path, *args, **kwargs):
+        if armed["on"] and stage == "receipt" and path == receipt:
+            refused(path)
+        return real_open(path, *args, **kwargs)
+
+    def listed(path):
+        if armed["on"] and stage == "listing" and path == directory:
+            refused(path)
+        return real_iterdir(path)
+
+    def checked(path):
+        if armed["on"] and stage == "check" and path == kept:
+            refused(path)
+        return real_lstat(path)
+
+    def stated(path, *args, **kwargs):
+        if armed["on"] and stage == "digest_check" and path == directory:
+            refused(path)
+        return real_stat(path, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "open", opened)
+    monkeypatch.setattr(Path, "iterdir", listed)
+    monkeypatch.setattr(Path, "lstat", checked)
+    monkeypatch.setattr(Path, "stat", stated)
+    verb = {"receipt": "read", "listing": "list", "check": "check", "digest_check": "check"}[stage]
+    step = NEXT_STEP[CLASSES[errno_name]]
+    stage_words = f"({words(CLASSES[errno_name], verb)}). {step}"
+    said = {"receipt": f"The receipt {receipt.name} cannot be read {stage_words}",
+            "listing": f"<sources>/hpo/{d['hpo']} cannot be listed {stage_words}",
+            "check": f"{kept.name} cannot be checked {stage_words}",
+            "digest_check": f"<sources>/hpo/{d['hpo']} cannot be checked {stage_words}"}[stage]
+    # After "HPO: " the store's words go on as written ("the receipt …").
+    named = "HPO: " + (said[0].lower() + said[1:] if stage == "receipt" else said)
+
+    def drawn():
+        caplog.clear()
+        with caplog.at_level(logging.WARNING):
+            data = dsp.read_datasets()
+        logged = [rec for rec in caplog.records if rec.exc_info and marker in str(rec.exc_info[1])]
+        values = {**bf.fresh_values(data), "name": "fresh", "mondo": d["mondo"],
+                  "num_train": 200, "num_val": 50}
+        # Build again's form: the kept file chosen, and touched.
+        chosen = {**values, "hpo": d["hpo"]}
+        problems = bf.problems_of(chosen, bf.form_roots())
+        row = dict(next(x for x in data["rows"] if x["name"] == "fixture-2026-11"))
+        row["imported"] = {"imported_at": "2026-12-19T00:00:00Z"}
+        read = dpk.read_export("fixture-2026-11", {"sources": True})
+        box = pp.sources_box(read["plan"], control=dpk.SOURCES_ID)
+        parts = {"hpo": bf.pick_note_html("hpo", values, {}, [], data),
+                 "chosen": bf.pick_note_html("hpo", chosen, problems, ["hpo"], data),
+                 "build": bf.build_state(values, bf.problems_of(values, bf.form_roots()), None,
+                                         data, OPERATOR_ACCESS)[1],
+                 "group": dsp.sources_group_html(data, row),
+                 "export": box.html}
+        shown = json.dumps({"files": data["source_files"], "problems": problems,
+                            "read": read["problem"]}) + "".join(parts.values())
+        assert [text for text in (marker, "Errno", "OSError", str(sources)) if text in shown] == []
+        return ({key: unescape(_text(html)) for key, html in parts.items()}, data, len(logged),
+                problems, box)
+
+    parts, data, logged, problems, box = drawn()
+    assert parts["hpo"] == f"✕ {said}"
+    assert parts["chosen"] == f"✕ {said}" and problems["hpo"] == named
+    assert parts["build"] == "○ The HPO files cannot be read now."
+    group = parts["group"]
+    assert f"HPO 2026-09-01 {d['hpo'][:12]} ✕ {r.FOLDER_UNREAD}" in group, group
+    assert r.NOT_KEPT_HERE not in group and dsp.SOURCES_NOT_KEPT_NEXT not in group, group
+    assert group.endswith(f"✕ {said}"), group
+    assert not box.interactive and parts["export"] == f"✕ {named}", parts["export"]
+    assert logged == 1
+    armed["on"] = False
+    parts, data, logged, problems, box = drawn()
+    assert parts["hpo"] == "" and parts["build"] == "" and "hpo" not in problems
+    assert f"HPO 2026-09-01 {d['hpo'][:12]} From the import folder" in parts["group"]
+    assert box.interactive and parts["export"].startswith("The 4 files it was built from")
+    assert logged == 0
+
+
+def test_a_role_with_two_unread_files_one_with_two_refused_receipts_says_each_step_once(
+        tmp_path, monkeypatch):
+    """**N3 fix round 7, the sweep: the build form's note for a role** (BACKLOG 122,
+    2026-12-21; `build_form.unread_words`): two kept HPO files, no ready one; the first has two
+    receipts whose reads the system refuses by two classes (EIO, EACCES), the second one
+    refused by the first class (EIO). The note said each file's words without its last step,
+    found by the end of its words, so the first file's other step stayed inside its facts and
+    the second file's step came again ("… service log … The receipt … service log …"). Now
+    each file's facts and steps come from the store's field (`SourceItem.steps`): the facts,
+    then each distinct step once."""
+    import errno
+    import hashlib
+    from html import unescape
+
+    from src.config.system_refusals import NEXT_STEP, words
+    from src.kg import source_store
+
+    fixtures = Path(__file__).resolve().parents[1] / "fixtures" / "sources"
+    sources = tmp_path / "sources"
+    sources.mkdir()
+    data = (fixtures / "hp.obo").read_bytes()
+    for number, content in enumerate((data, data + b"\n! another release\n")):
+        staged = sources / f".stage-{number}"
+        staged.write_bytes(content)
+        source_store.publish(sources, "hpo", staged, source_store.Receipt(
+            role="hpo", sha256=hashlib.sha256(content).hexdigest(), size_bytes=len(content),
+            filename="hp.obo", declared_version=None, verification="buildable",
+            method="server_file", locator="hp.obo", resolved=(), counts={"rows": 1},
+            acquired_at="2026-12-20T00:00:00Z", job_id="sources-20261220-000000-abcdef"))
+    monkeypatch.setenv("SHEPHERD_SOURCES_DIR", str(sources))
+    two, one = sorted((sources / "hpo").iterdir())
+    [first] = two.glob("receipt-*.json")
+    second = first.with_name(first.name.replace("receipt-2", "receipt-3", 1))
+    shutil.copyfile(first, second)
+    [only] = one.glob("receipt-*.json")
+    faults = {first: errno.EIO, second: errno.EACCES, only: errno.EIO}
+    real_open = Path.open
+
+    def opened(path, *args, **kwargs):
+        if path in faults:
+            raise OSError(faults[path], "N3_FIX7_FORM", str(path))
+        return real_open(path, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "open", opened)
+    files, _notice, unread = bf.read_source_files()
+    form = {"source_files": files, "sources_unread": unread}
+    other, denied = words("other", "read"), words("permission", "read")
+    expected = (f"The receipt {first.name} cannot be read ({other}). The receipt {second.name} "
+                f"cannot be read ({denied}). The receipt {only.name} cannot be read ({other}). "
+                f"{NEXT_STEP['other']} {NEXT_STEP['permission']}")
+    assert bf.unread_words(form, "hpo") == expected, bf.unread_words(form, "hpo")
+    note = unescape(_text(bf.pick_note_html("hpo", bf.fresh_values(form), {}, [], form)))
+    assert note == f"✕ {expected}", note
+    assert "N3_FIX7_FORM" not in json.dumps(files) + note
+
+
+@pytest.mark.parametrize("read", ["record", "manifest"])
+@pytest.mark.parametrize("errno_name", sorted(["EMFILE", "ENFILE", "EIO", "EACCES", "EPERM"]))
+def test_export_s_source_files_box_says_a_refused_record_read_never_names_none(
+        built, monkeypatch, read, errno_name):
+    """**N3 fix round 4, P4-1** (BACKLOG 122; the probe of wt/n3's head 893de11f,
+    2026-12-20): Export…'s Include the source files box said "○ It names no source files.",
+    dimmed and unticked, for a workspace whose dataset record (R2) or manifest the system
+    refused to read, while the same form's workspace line said R2's words. Now the box is a
+    refusal (✕, not ticked) in the read's words without a server path, never that the
+    workspace names no source files; the next drawing, the fault gone, offers the 4 files."""
+    import errno
+    from html import unescape
+
+    from src.config.system_refusals import NEXT_STEP, words
+    from src.webui.components import datasets_packages as dpk
+    from src.webui.components import package_panel as pp
+    from tests.fixtures.refused_reads import CLASSES
+
+    ws = (built["root"] / "fixture-2026-11").resolve()
+    target = ws / ("kg.provenance.json" if read == "record" else "split_manifest.json")
+    marker = f"N3_FIX4_BOX_{read}_{errno_name}"
+    code = getattr(errno, errno_name)
+    armed = {"on": True}
+    real_open = Path.open
+
+    def opened(path, *args, **kwargs):
+        if armed["on"] and os.path.realpath(path) == str(target):
+            raise OSError(code, marker, str(path))
+        return real_open(path, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "open", opened)
+    said, step = words(CLASSES[errno_name], "read"), NEXT_STEP[CLASSES[errno_name]]
+    place = "<workspaces>/fixture-2026-11"
+    expected = (f"✕ {place}/kg.provenance.json could not be read ({said}), so whether it is "
+                f"the record {place}/split_manifest.json binds cannot be established "
+                f"(unverifiable). {step}" if read == "record"
+                else f"✕ {place}/split_manifest.json could not be read ({said}). {step}")
+    box = pp.sources_box(dpk.read_export("fixture-2026-11", {"sources": True})["plan"],
+                         control=dpk.SOURCES_ID)
+    text = unescape(_text(box.html))
+    assert text == expected, text
+    assert not box.interactive
+    assert [part for part in (marker, "Errno", "OSError", str(ws)) if part in box.html] == []
+    armed["on"] = False
+    box = pp.sources_box(dpk.read_export("fixture-2026-11", {"sources": True})["plan"],
+                         control=dpk.SOURCES_ID)
+    assert box.interactive and unescape(_text(box.html)).startswith("The 4 files it was built from")
+
+
 def test_the_build_view_is_wired_in_the_selection_group_and_polls_off_the_queue(monkeypatch):
     """The build's writers of the page run in the Datasets selection group; Build and Cancel
     build in the data acts' one group (a start and a cancel never overlap, Get's included);

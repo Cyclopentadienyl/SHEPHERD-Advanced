@@ -9,6 +9,11 @@ the file). Every write is here, and each one:
 - takes **the file's lock** first (`deployment.json.lock` beside it, an
   exclusive `src.utils.file_lock` lock), so two pages saving at once cannot
   interleave, and reads the file again under it, never from the cache;
+  a lock the system refuses to open is said as that stage, by its class and
+  next step (`src.config.system_refusals`), and so are a write and a rename
+  it refuses, never the system's text, the exception logged where it is
+  caught (N3, BACKLOG 122; it said "… cannot be written ([Errno 24] …:
+  '….lock')" for the lock's open);
 - writes the whole file with **the one atomic writer**
   (`src.config.atomic_json.write_json_atomic`: a staged file, fsync,
   ``os.replace``, the directory flushed; the file 0600, a directory it
@@ -60,12 +65,14 @@ Module: src/utils/settings_store.py
 """
 from __future__ import annotations
 
+import logging
 import os
+from contextlib import ExitStack, contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable, Dict, Iterable, List, Mapping, NamedTuple, Optional, Tuple
 
-from src.config import deployment_settings, kg_sources, server_settings
+from src.config import deployment_settings, kg_sources, server_settings, system_refusals
 from src.config.atomic_json import ensure_directory, write_json_atomic
 from src.config.deployment_settings import (
     KEY_INTAKE_DIR,
@@ -79,7 +86,9 @@ from src.config.deployment_settings import (
     SETTING_KEYS,
 )
 from src.utils.file_lock import FileLockBusy, exclusive_lock
-from src.utils.gpu_lock import GpuLock, GpuLockBusy, place_refused, probe
+from src.utils.gpu_lock import GpuLock, GpuLockBusy, GpuLockMisconfigured, place_refused, probe
+
+logger = logging.getLogger(__name__)
 
 #: How long a write waits for another writer of the file before it refuses.
 WRITE_GRACE_SECONDS = 5.0
@@ -194,10 +203,41 @@ def _place(environ: Optional[Mapping[str, str]]) -> "Path | str":
             "XDG_CONFIG_HOME, HOME or LOCALAPPDATA names one in this environment")
 
 
+class _LockNotOpenedError(Exception):
+    """The settings file's lock could not be opened: the system refused it (making its
+    folder, opening or locking the file), said by its class and next step (N3). Not an
+    `OSError`, so a write's own failure is never taken for it."""
+
+
+@contextmanager
 def _locked(path: Path):
-    """The file's lock, its directory created first (0700) when absent."""
-    ensure_directory(path.parent)
-    return exclusive_lock(deployment_settings.lock_path(path), grace=WRITE_GRACE_SECONDS)
+    """The file's lock, its directory created first (0700) when absent. Another
+    writer holding it for the whole grace raises `FileLockBusy`; a lock the system
+    refuses to open, `_LockNotOpenedError` in our words, its exception logged here, once
+    (N3, BACKLOG 122; the probe of wt/s120, O2)."""
+    lock = deployment_settings.lock_path(path)
+    with ExitStack() as stack:
+        try:
+            ensure_directory(path.parent)
+            stack.enter_context(exclusive_lock(lock, grace=WRITE_GRACE_SECONDS))
+        except FileLockBusy:
+            raise
+        except OSError as exc:
+            said, step = system_refusals.refused_words(exc, system_refusals.OPEN)
+            logger.warning("The settings file's lock %s cannot be opened (%s).", lock, said,
+                           exc_info=exc)
+            raise _LockNotOpenedError(
+                f"the settings file's lock {lock} cannot be opened ({said}). {step}") from None
+        yield lock
+
+
+def _refused(place: Path, exc: OSError, verb: str, done: str) -> str:
+    """The settings file's `verb` (a write, a rename) the system refused, as a clause:
+    "<file> <done> (<class>). <next step>", never the system's text; the exception
+    logged here, once (N3, BACKLOG 122)."""
+    said, step = system_refusals.refused_words(exc, verb)
+    logger.warning("The settings file %s %s (%s).", place, done, said, exc_info=exc)
+    return f"{place} {done} ({said}). {step}"
 
 
 def _refused_save(refusals: Mapping[str, str]) -> SaveOutcome:
@@ -268,9 +308,12 @@ def save(values: Mapping[str, Any], environ: Optional[Mapping[str, str]] = None
         with _locked(place):
             current = deployment_settings.read_file(place)
             if current.problem is not None:
+                # A read the system refused says its class's next step (BACKLOG 120): no
+                # replacing would correct it.
                 return SaveOutcome(False, (
-                    f"Nothing was saved: {current.problem}. Replace the unreadable file first "
-                    "(a copy is kept)."))
+                    f"Nothing was saved: {current.problem}. "
+                    + (current.next_step or "Replace the unreadable file first (a copy is "
+                                            "kept).")))
             # The folders kept apart, against the file as it is now (under its lock, so a save
             # of the other folder meanwhile cannot slip past this one).
             for key, value in normalised.items():
@@ -292,8 +335,11 @@ def save(values: Mapping[str, Any], environ: Optional[Mapping[str, str]] = None
             write_json_atomic(place, deployment_settings.compose(current.document, saved=saved))
     except FileLockBusy as exc:
         return SaveOutcome(False, f"Nothing was saved: {exc}; try again.")
+    except _LockNotOpenedError as exc:
+        return SaveOutcome(False, f"Nothing was saved: {exc}")
     except OSError as exc:
-        return SaveOutcome(False, f"Nothing was saved: {place} cannot be written ({exc}).")
+        return SaveOutcome(False, "Nothing was saved: "
+                                  + _refused(place, exc, system_refusals.WRITE, "cannot be written"))
     return SaveOutcome(True, f"Saved in {place}.")
 
 
@@ -475,7 +521,11 @@ def apply_saved(environ: Optional[Mapping[str, str]] = None, *,
     Held, the key waits as for any held lock; free or absent, nothing is made
     there, since no GPU job of this configuration can take it (`take_gpu_lock`
     refuses that place), and the Apply goes on, so it can still correct the
-    folders."""
+    folders. **A lock file whose place cannot be checked** (a folder it is
+    compared with would come from the saved file, whose read the system refused
+    since Apply's own: `place_refused` raises) refuses the Apply, in that
+    refusal's words, the read's class and step, applying nothing (BACKLOG 120,
+    fix round 2, G3: it was probed only, and the new folder applied)."""
     place = _place(environ)
     if not isinstance(place, Path):
         return ApplyOutcome(False, False, f"Nothing is saved: {place}.")
@@ -490,7 +540,8 @@ def apply_saved(environ: Optional[Mapping[str, str]] = None, *,
         with _locked(place):
             current = deployment_settings.read_file(place)
             if current.problem is not None:
-                return ApplyOutcome(False, False, f"Nothing was applied: {current.problem}.")
+                return ApplyOutcome(False, False, " ".join(filter(None, (
+                    f"Nothing was applied: {current.problem}.", current.next_step))))
             scope = tuple(key for key in current.pending if asked is None or key in asked)
             if not scope:
                 return ApplyOutcome(False, False, "The saved settings are the ones in use.")
@@ -517,6 +568,11 @@ def apply_saved(environ: Optional[Mapping[str, str]] = None, *,
                                              command=APPLY_COMMAND).acquire(grace=0))
                     except GpuLockBusy as exc:
                         why = lock_busy_words(exc.path, exc.holder)
+                    except GpuLockMisconfigured as exc:
+                        # Its place not known: a read of the saved file refused since
+                        # this one (BACKLOG 120, fix round 2, G3). Refused, never only
+                        # probed, so no GPU job under the old folder starts meanwhile.
+                        return ApplyOutcome(False, False, f"Nothing was applied: {exc}")
                     except OSError as exc:
                         why = lock_unchecked_words(lock_file, exc)
                     if why:
@@ -531,9 +587,11 @@ def apply_saved(environ: Optional[Mapping[str, str]] = None, *,
                     current.document, applied=applied))
     except FileLockBusy as exc:
         return ApplyOutcome(False, True, f"Saved, not applied yet: {exc}; press Apply again.")
+    except _LockNotOpenedError as exc:
+        return ApplyOutcome(False, True, f"Saved, not applied yet: {exc}")
     except OSError as exc:
-        return ApplyOutcome(False, True,
-                            f"Saved, not applied yet: {place} cannot be written ({exc}).")
+        return ApplyOutcome(False, True, "Saved, not applied yet: " + _refused(
+            place, exc, system_refusals.WRITE, "cannot be written"))
     finally:
         for lock in reversed(locks):
             lock.release()
@@ -555,8 +613,9 @@ def replace_unreadable(environ: Optional[Mapping[str, str]] = None) -> RepairOut
     """Move a saved settings file whose content cannot be read out of the way,
     keeping it: renamed to ``deployment.json.unreadable-<UTC stamp>`` beside
     it, so nothing is saved until Settings saves again. Refused for a file
-    that can be read, and for one that cannot be opened (a permission or I/O
-    error), which is fixed where it is, never renamed."""
+    that can be read, and for one that cannot be opened (a read the system
+    refused, said by its class's next step, BACKLOG 120; a directory), which
+    is fixed where it is, never renamed."""
     place = _place(environ)
     if not isinstance(place, Path):
         return RepairOutcome(False, f"Nothing was replaced: {place}.")
@@ -568,13 +627,18 @@ def replace_unreadable(environ: Optional[Mapping[str, str]] = None) -> RepairOut
                                             "replaced.")
             if not current.repairable:
                 return RepairOutcome(False, (
-                    f"Nothing was replaced: {current.problem}. A file that cannot be opened is "
-                    "fixed where it is (its permissions, or the disk), never renamed."))
+                    f"Nothing was replaced: {current.problem}. "
+                    + (f"{current.next_step} It is never renamed." if current.next_step else
+                       "A file that cannot be opened is fixed where it is (its permissions, or "
+                       "the disk), never renamed.")))
             kept = _kept_name(place, datetime.now(timezone.utc))
             os.rename(place, kept)
     except FileLockBusy as exc:
         return RepairOutcome(False, f"Nothing was replaced: {exc}; try again.")
+    except _LockNotOpenedError as exc:
+        return RepairOutcome(False, f"Nothing was replaced: {exc}")
     except OSError as exc:
-        return RepairOutcome(False, f"Nothing was replaced: {place} cannot be renamed ({exc}).")
+        return RepairOutcome(False, "Nothing was replaced: " + _refused(
+            place, exc, system_refusals.RENAME, "cannot be renamed"))
     return RepairOutcome(True, (f"The unreadable settings file was renamed to {kept} and kept. "
                                 "Nothing is saved now: choose the data locations again."), kept)

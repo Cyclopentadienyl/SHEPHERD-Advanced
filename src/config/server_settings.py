@@ -49,7 +49,11 @@ functions at each read (`check_operator_directory`, `check_registry_root`,
 `is_directory`), and a value to be saved is checked by them before it is
 (`check_data_location`). A saved settings file that cannot be read is a
 problem for every setting that would come from it, naming the file; it is
-never read as empty.
+never read as empty. *Since BACKLOG 120 (2026-12-19):* a read of it the system
+refused says the class's next step for the administrator (too many open files,
+permission denied, another cause: `deployment_settings.SavedFile.next_step`),
+never Settings, and carries the class (`Setting.refused_by_system`); its next
+read tries again.
 
 **The GPU lock's location is read here too** (`gpu_lock_location`, the one
 rule `src.utils.gpu_lock` applies). **The workspaces root is its one name**:
@@ -154,6 +158,7 @@ from src.config.deployment_settings import (
     KEY_WORKSPACES_ROOT,
     PATH_KEYS,
 )
+from src.config.system_refusals import OPEN_FILES, OTHER_CAUSE, PERMISSION
 
 #: The repository this module is part of. Computed from this file, as
 #: `src/config/runtime_presets.py` does, and compared after `resolve()`.
@@ -205,7 +210,9 @@ PATIENT_LEVEL_DATA = "patient-level data"
 
 __all__ = [
     "ACCEPTS_NETWORK_BIND",
+    "APART_NOT_KNOWN",
     "APART_WHY",
+    "ApartNotKnown",
     "BindDecision",
     "CHOOSE_IN_DATA_LOCATIONS",
     "CHOOSE_THEM_IN_DATA_LOCATIONS",
@@ -230,7 +237,9 @@ __all__ = [
     "GPU_LOCK_FILE_NAME",
     "IN_EFFECT",
     "GPU_LOCK_GUIDE",
+    "GPU_LOCK_NOT_CHECKED",
     "GPU_LOCK_NOT_CONFIGURED",
+    "GPU_LOCK_NOT_USABLE",
     "GPU_LOCK_NOTICE",
     "IMPORT_FOLDER",
     "INTAKE_DIR_NOTICE",
@@ -288,6 +297,7 @@ __all__ = [
     "deployment_mode",
     "deployment_registry_refusal",
     "environment_value",
+    "gpu_lock_lead",
     "gpu_lock_location",
     "inherited_socket_bind",
     "intake_directory",
@@ -322,6 +332,25 @@ class KeptApart(DirectoryRefused):
         super().__init__(message)
         self.key = key
         self.other = other
+
+
+class ApartNotKnown(DirectoryRefused):
+    """**A folder the kept-apart rule compares with is not known** (BACKLOG 120,
+    fix round 1, F1, 2026-12-19): the saved settings file that would hold it
+    cannot be read (a read the system refused, a directory in its place, content
+    that cannot be parsed, a refused ``SHEPHERD_SETTINGS_FILE``), so whether a
+    command's folder, a write or a value to save is apart from it cannot be
+    told. Refused, never compared as nothing saved, which only an absent file
+    is: until then the check skipped the folders saved in that file and let the
+    write go ahead (`command_folders_apart`, `write_apart`, `save_apart`, Settings'
+    Check). `other` is that data location; `refused_by_system` the read's class
+    when the system refused it (`src.config.system_refusals`), else None."""
+
+    def __init__(self, message: str, *, other: str,
+                 refused_by_system: str | None = None) -> None:
+        super().__init__(message)
+        self.other = other
+        self.refused_by_system = refused_by_system
 
 
 class DirectoryUncheckable(DirectoryRefused):
@@ -425,6 +454,11 @@ class Setting(NamedTuple):
     `problem` is that reader's neutral words (`TRANSFER_DIR_NOT_THERE`), never
     a refusal's (review P2R-1, 2026-12-01). False for every other reader and
     every other refusal, told apart by this flag, never by the words.
+    `refused_by_system` (BACKLOG 120, 2026-12-19): the saved settings file
+    that would hold the value could not be read because the system refused
+    the read, by its class (`src.config.system_refusals`), which a caller
+    reads instead of the words (the GPU lock's check, `gpu_lock.lock_state`);
+    None otherwise.
     """
 
     variable: str
@@ -434,6 +468,7 @@ class Setting(NamedTuple):
     unset: bool = False
     source: Optional[str] = None
     missing: bool = False
+    refused_by_system: str | None = None
 
     @property
     def available(self) -> bool:
@@ -571,11 +606,13 @@ FIELD_NAMES = {field.key: field.name for field in _FIELDS.values()}
 class _Resolved(NamedTuple):
     """What `_resolve` found: the raw value (an environment string, or the
     saved file's string or tuple) and its source; or, with `raw` None, the
-    saved file's problem when it cannot be read, else nothing set."""
+    saved file's problem when it cannot be read (with the class of a read the
+    system refused, `refused_by_system`), else nothing set."""
 
     raw: Any
     source: Optional[str]
     problem: Optional[str] = None
+    refused_by_system: str | None = None
 
 
 def _resolve(environ: Optional[Mapping[str, str]], variable: str) -> _Resolved:
@@ -588,20 +625,35 @@ def _resolve(environ: Optional[Mapping[str, str]], variable: str) -> _Resolved:
 
     A saved file that cannot be read is a problem for this setting, naming the
     file and why, unless the environment sets it; it is never read as empty.
-    Nothing here writes a value into any environment."""
+    Its next step is where it is corrected: its content in Settings, a file
+    named at start where the service is started, and a read the system
+    refused by the administrator, by its class (`SavedFile.next_step`: the
+    open-file limit, the file's permissions, the service log; BACKLOG 120,
+    whose class the answer carries). Nothing here writes a value into any
+    environment."""
     raw = _raw(environ, variable)
     if raw is not None:
         return _Resolved(raw, SOURCE_ENVIRONMENT)
     field = _FIELDS[variable]
     saved = deployment_settings.read_saved(environ)
     if saved.problem is not None:
-        remedy = (f"Fix it in {DATA_LOCATIONS}." if saved.path is not None else
-                  "Correct it where the service is started.")
-        return _Resolved(None, None, f"{saved.problem}: {field.name} is not known. {remedy}")
+        return _Resolved(None, None, _not_known_words(saved, field.name), saved.refused_by_system)
     value = saved.applied.get(field.key)
     if value is None:
         return _Resolved(None, None)
     return _Resolved(value, SOURCE_SAVED)
+
+
+def _not_known_words(saved: deployment_settings.SavedFile, name: str,
+                     what: str = "is not known") -> str:
+    """A saved settings file's problem for the folder `name` it would hold
+    (`_resolve`, `apart_values`): the file's problem, the folder not known, and
+    where it is corrected: its content in Settings, a file named at start where
+    the service is started, a read the system refused by its class's step for
+    the administrator (`SavedFile.next_step`)."""
+    remedy = saved.next_step or (f"Fix it in {DATA_LOCATIONS}." if saved.path is not None
+                                 else "Correct it where the service is started.")
+    return f"{saved.problem}: {name} {what}. {remedy}"
 
 
 def environment_value(key: str, environ: Optional[Mapping[str, str]] = None) -> Any:
@@ -727,7 +779,7 @@ def _directory_setting(
     problem)."""
     found = _resolve(environ, variable)
     if found.problem is not None:
-        return Setting(variable, None, found.problem)
+        return Setting(variable, None, found.problem, refused_by_system=found.refused_by_system)
     if found.raw is None:
         return Setting(variable, None, unset, unset=True)
     try:
@@ -916,6 +968,31 @@ GPU_LOCK_NOTICE = Notice(
     ref=(ENV_WORKSPACES_ROOT, GPU_LOCK_GUIDE),
     cause=WORKSPACES_ROOT_NOTICE.key,
 )
+#: **The lead a GPU lock's problem is said with**, one set of words for the GPU
+#: chip and the read-only deployment view (`gpu_lock_lead`; BACKLOG 120, fix round
+#: 1, F4, 2026-12-19): a lock whose check the system refused (its own check, for
+#: too many open files or another cause, or the read of the saved settings file
+#: that names it, for any class: `gpu_lock.lock_state`'s ``refused_by_system``)
+#: cannot be checked; any other problem means it cannot be used. Until then the
+#: read-only view said "cannot be checked … until the settings file can be read"
+#: and the chip "cannot be used … until it is fixed" for the same refused read;
+#: until fix round 2 (G5) a permission refusal of that file led "cannot be used"
+#: above its problem's "cannot be checked either", where CUDA said "cannot be
+#: checked".
+GPU_LOCK_NOT_CHECKED = ("The GPU lock cannot be checked: managed jobs are refused until the "
+                        "server can check it.")
+GPU_LOCK_NOT_USABLE = "The GPU lock cannot be used: managed jobs are refused until it is fixed."
+
+
+def gpu_lock_lead(refused_by_system: str | None) -> str:
+    """The lead of a GPU lock's problem (`GPU_LOCK_NOT_CHECKED`,
+    `GPU_LOCK_NOT_USABLE`) by the class of the system's refusal it carries
+    (`src.config.system_refusals`), as `gpu_lock.lock_state` gives it: any class
+    (too many open files, another cause, a permission refusal of the saved
+    settings file) is a lock not checked; every other problem (None), a lock
+    not usable."""
+    return (GPU_LOCK_NOT_CHECKED if refused_by_system in (OPEN_FILES, OTHER_CAUSE, PERMISSION)
+            else GPU_LOCK_NOT_USABLE)
 
 
 def gpu_lock_location(environ: Optional[Mapping[str, str]] = None) -> Setting:
@@ -941,7 +1018,9 @@ def gpu_lock_location(environ: Optional[Mapping[str, str]] = None) -> Setting:
     `value` is None, `unset` True and `problem` says how to configure it, so
     every managed GPU job is refused rather than run without excluding the
     others. A root that is set but refused, or a saved file that cannot be
-    read, is a problem too, never replaced by a default.
+    read, is a problem too, never replaced by a default; one the system
+    refused to read says the lock cannot be checked until the file can be
+    read, with the read's class (`Setting.refused_by_system`, BACKLOG 120).
 
     **The limit one rule keeps**: each process names the lock from its own
     settings, so a process whose environment names another root takes another
@@ -956,6 +1035,11 @@ def gpu_lock_location(environ: Optional[Mapping[str, str]] = None) -> Setting:
     if root.value is None:
         if root.unset:
             return Setting(ENV_WORKSPACES_ROOT, None, GPU_LOCK_NOT_CONFIGURED, unset=True)
+        if root.refused_by_system:
+            return Setting(ENV_WORKSPACES_ROOT, None, (
+                f"{root.problem} The GPU lock under it cannot be checked either, so every "
+                "managed GPU job is refused until the file can be read."),
+                refused_by_system=root.refused_by_system)
         return Setting(ENV_WORKSPACES_ROOT, None, (
             f"{root.problem} The GPU lock under it cannot be used either, so every managed "
             "GPU job is refused until it is corrected."), source=root.source)
@@ -1157,6 +1241,19 @@ WRITE_IN_FOLDER = ("{what} {path} would be written in {folder} {root} ({root_fro
 WRITE_AT_PATH = ("{what} {path} {relation} {other} {there} ({there_from}). {why} Name a place "
                  "outside it, or correct the folders in {where} (Ref: {refs}). Nothing was "
                  "moved or removed.")
+#: **A folder, a write or a value to save that cannot be compared with a folder kept
+#: apart from it, the saved settings file that holds that folder not read** (`ApartNotKnown`;
+#: BACKLOG 120, fix round 1, F1, 2026-12-19): what is refused, then the folder's problem
+#: (`_resolve`'s words: the file's problem, the class's next step for a read the system
+#: refused, else where it is corrected).
+APART_NOT_KNOWN = "{subject} cannot be checked against {other}, so it is not {done}: {problem}"
+
+
+def _apart_not_known(subject: str, done: str, exc: ApartNotKnown) -> ApartNotKnown:
+    """`APART_NOT_KNOWN` for `subject`, which `exc`'s folder is kept apart from."""
+    return ApartNotKnown(APART_NOT_KNOWN.format(subject=subject, other=FIELD_NAMES[exc.other],
+                                                done=done, problem=exc),
+                         other=exc.other, refused_by_system=exc.refused_by_system)
 
 
 def _newer(key: str, other: str) -> str:
@@ -1298,12 +1395,22 @@ def apart_values(key: str, saved: Any = None, environ: Optional[Mapping[str, str
     `deployment_settings.SavedFile`; read now from `environ`'s file when
     None), and the one a start-up setting of `environ` gives. A value of
     `values` that is None clears that key, so its saved value still counts
-    until the save is written (the check is on the safe side)."""
+    until the save is written (the check is on the safe side).
+
+    Raises:
+        ApartNotKnown: the saved file cannot be read, so the folders saved in
+            it are not known (BACKLOG 120, fix round 1, F1: they were taken
+            for none saved, and Settings' Check said "Usable" and Create
+            suggested folder made a folder its Save would refuse)."""
     if saved is None:
         saved = deployment_settings.read_saved(environ)
     values = values or {}
     out: Dict[str, Tuple[Any, ...]] = {}
     for other in KEPT_APART.get(key, ()):
+        if saved.problem is not None:
+            raise ApartNotKnown(
+                _not_known_words(saved, FIELD_NAMES[other], "saved in it is not known"),
+                other=other, refused_by_system=saved.refused_by_system)
         found = [values.get(other), saved.saved.get(other), saved.applied.get(other),
                  environment_value(other, environ)]
         out[other] = tuple(value for value in found if value is not None)
@@ -1466,7 +1573,8 @@ def training_evidence_dirs(environ: Optional[Mapping[str, str]] = None) -> Setti
     """
     found = _resolve(environ, ENV_TRAINING_EVIDENCE_DIRS)
     if found.problem is not None:
-        return Setting(ENV_TRAINING_EVIDENCE_DIRS, None, found.problem)
+        return Setting(ENV_TRAINING_EVIDENCE_DIRS, None, found.problem,
+                       refused_by_system=found.refused_by_system)
     if found.raw is None:
         return Setting(ENV_TRAINING_EVIDENCE_DIRS, ())
     entries = found.raw.split(os.pathsep) if isinstance(found.raw, str) else found.raw
@@ -1685,18 +1793,28 @@ def command_folders_apart(folders: Mapping[str, Any], *, flags: Mapping[str, str
             then how to fix it (`APART_FIX`); or a write overlaps a folder kept
             apart from its own (`WRITE_IN_FOLDER`, `WRITE_AT_PATH`). A
             `DirectoryRefused`.
+        ApartNotKnown: a folder set that one of them must be compared with
+            would come from the saved settings file, which cannot be read
+            (`APART_NOT_KNOWN`; BACKLOG 120, fix round 1, F1): never taken for
+            nothing set, which only an absent file is. A folder not known that
+            nothing of this command is compared with refuses nothing.
     """
     own = {key: (Path(value), flags.get(key, IN_EFFECT))
            for key, value in folders.items() if value is not None}
-    read: dict[str, tuple[Path, str] | None] = {}
+    read: dict[str, tuple[Path | None, Any] | None] = {}
 
-    def sides(key: str) -> list[tuple[Path, str, bool]]:
+    def sides(key: str) -> list[tuple[Path | None, Any, bool]]:
         """`key`'s folders to compare, the command's own first: (path, where
-        it came from, whether it is the command's)."""
+        it came from, whether it is the command's); a folder set that is not
+        known (`_set_folder`'s `ApartNotKnown`) as (None, that refusal, False),
+        refused by the comparison that needs it."""
         out = [(*own[key], True)] if key in own else []
         if in_effect and (key not in own or key in flags):
             if key not in read:
-                read[key] = _set_folder(key, environ)
+                try:
+                    read[key] = _set_folder(key, environ)
+                except ApartNotKnown as exc:
+                    read[key] = (None, exc)
             if read[key] is not None:
                 out.append((*read[key], False))
         return out
@@ -1709,6 +1827,13 @@ def command_folders_apart(folders: Mapping[str, Any], *, flags: Mapping[str, str
                 for there, there_from, there_own in sides(other):
                     if not (mine_own or there_own):
                         continue
+                    if mine is None or there is None:
+                        # The command's own folder, against a folder set that is not known.
+                        name, (path, came_from), not_known = (
+                            (FIELD_NAMES[other], (there, there_from), mine_from) if mine is None
+                            else (FIELD_NAMES[key], (mine, mine_from), there_from))
+                        raise _apart_not_known(f"{name} {path} ({came_from})", "used",
+                                               not_known)
                     refusal = _apart_refusal(key, mine, {other: (there,)},
                                              {key: mine_from, other: there_from})
                     if refusal is not None:
@@ -1721,6 +1846,9 @@ def command_folders_apart(folders: Mapping[str, Any], *, flags: Mapping[str, str
     if not transfers:
         return
     (transfer, transfer_from, _own), there = transfers[0], _as_resolved(workspace[0])
+    if transfer is None:
+        raise _apart_not_known(f"the workspace {workspace[0]} ({workspace[1]})", "used",
+                               transfer_from)
     relation = None if there is None else _overlap(transfer, there)
     if relation is not None:
         fix = APART_FIX.format(where=DATA_LOCATIONS, refs=SAVED_VARIABLES[KEY_TRANSFER_DIR])
@@ -1732,7 +1860,7 @@ def command_folders_apart(folders: Mapping[str, Any], *, flags: Mapping[str, str
 
 
 def _write_refusal(key: str, target: Any, what: str,
-                   sides: Callable[[str], list[tuple[Path, str, bool]]]) -> None:
+                   sides: Callable[[str], list[tuple[Path | None, Any, bool]]]) -> None:
     """One write of `command_folders_apart`'s `writes`: `target`, written for the
     data location `key`, judged by the anchor rule against `sides` (that call's
     folders, the command's own first, then the one set).
@@ -1750,12 +1878,18 @@ def _write_refusal(key: str, target: Any, what: str,
 
     Raises:
         KeptApart: the place compared overlaps a folder `KEPT_APART` keeps `key`
-            from (`WRITE_IN_FOLDER`, `WRITE_AT_PATH`)."""
+            from (`WRITE_IN_FOLDER`, `WRITE_AT_PATH`).
+        ApartNotKnown: the folder set for `key`, or one `key` is kept apart from,
+            would come from the saved settings file, which cannot be read, so the
+            place compared cannot be told or compared (BACKLOG 120, fix round 1,
+            F1)."""
     path = written_place(target)
     if path is None:
         return
     anchor = None
     for root, root_from, _own in sides(key):
+        if root is None:
+            raise _apart_not_known(f"{what} {path}", "written", root_from)
         relation = _overlap(path, root)
         if relation is not None and not relation.startswith("contains"):
             anchor = (root, root_from)
@@ -1764,6 +1898,8 @@ def _write_refusal(key: str, target: Any, what: str,
     for place_anchor, place in [*places, (None, path)]:
         for other in KEPT_APART.get(key, ()):
             for there, there_from, _own in sides(other):
+                if there is None:
+                    raise _apart_not_known(f"{what} {path}", "written", there_from)
                 relation = _overlap(place, there)
                 if relation is None:
                     continue
@@ -1798,7 +1934,10 @@ def write_apart(key: str, target: Any, *, what: str,
 
     Raises:
         KeptApart: the place overlaps a folder `KEPT_APART` keeps `key` from. A
-            `DirectoryRefused`, so a `ValueError`; nothing was written."""
+            `DirectoryRefused`, so a `ValueError`; nothing was written.
+        ApartNotKnown: a folder it is compared with would come from the saved
+            settings file, which cannot be read (BACKLOG 120, fix round 1, F1);
+            a `DirectoryRefused` too, and nothing was written."""
     command_folders_apart({}, flags={}, environ=environ, writes=((key, target, what),))
 
 
@@ -1814,10 +1953,18 @@ def save_apart(key: str, value: Any, environ: Mapping[str, str] | None = None) -
     settings only; writes nothing.
 
     Raises:
-        DirectoryRefused: the Save's refusal, in its words."""
+        DirectoryRefused: the Save's refusal, in its words.
+        ApartNotKnown: the saved settings file cannot be read, so the folders
+            saved in it are not known (`apart_values`; BACKLOG 120, fix round 1,
+            F1), which the Save after it refuses too."""
     resolved = written_place(value)
-    refusal = (None if resolved is None
-               else _apart_refusal(key, resolved, apart_values(key, environ=environ)))
+    if resolved is None:
+        return
+    try:
+        beside = apart_values(key, environ=environ)
+    except ApartNotKnown as exc:
+        raise _apart_not_known(f"{FIELD_NAMES[key]} {resolved}", "made", exc) from None
+    refusal = _apart_refusal(key, resolved, beside)
     if refusal is not None:
         raise DirectoryRefused(refusal)
 
@@ -1828,13 +1975,25 @@ def _set_folder(key: str, environ: Mapping[str, str] | None) -> tuple[Path, str]
     that reader refuses it only for overlapping an older folder in effect
     (`_apart_in_effect`), the value set (`_resolve`) as the key's own rule
     resolves it (`_CHECKS`), "set, not in effect"; else None (nothing set,
-    or a value its own rule refuses, which names no folder)."""
+    or a value its own rule refuses, which names no folder).
+
+    The value set is read first (`_resolve`), so the reader after it reads the
+    same file, from its cache.
+
+    Raises:
+        ApartNotKnown: the value would come from the saved settings file, which
+            cannot be read (`_resolve`'s problem: the class's next step for a
+            read the system refused): the folder set is not known, never
+            nothing set (BACKLOG 120, fix round 1, F1: until then None, so a
+            write Settings keeps apart from that folder went ahead)."""
+    found = _resolve(environ, SAVED_VARIABLES[key])
+    if found.problem is not None:
+        raise ApartNotKnown(found.problem, other=key, refused_by_system=found.refused_by_system)
+    if found.raw is None:
+        return None
     setting = _READERS[key](environ)
     if setting.value is not None:
         return Path(setting.value), IN_EFFECT
-    found = _resolve(environ, SAVED_VARIABLES[key])
-    if found.raw is None:
-        return None
     try:
         return _CHECKS[key](found.raw), SET_NOT_IN_EFFECT
     except DirectoryRefused:

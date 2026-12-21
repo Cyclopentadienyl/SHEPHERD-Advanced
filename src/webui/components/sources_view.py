@@ -114,10 +114,10 @@ import gradio as gr
 from src.api.services import data_locations as locations
 from src.api.services import server_lists, source_acquisition
 from src.api.services.training_manager import training_manager
-from src.config import server_settings
+from src.config import deployment_settings, server_settings
 from src.config.kg_sources import MAX_URLS_PER_ROLE, SOURCE_ROLES, check_source_url
-from src.kg.source_store import (CANONICAL_NAMES, KEPT_RECEIPT_UNUSABLE, RECEIPT_IN_THE_WAY,
-                                 SIZE_LIMITS, way_forward)
+from src.kg.source_store import (CANONICAL_NAMES, KEPT_RECEIPT_UNUSABLE, READ_REFUSED_LEAD,
+                                 RECEIPT_IN_THE_WAY, SIZE_LIMITS, way_forward)
 from src.webui.components import renderers as r
 from src.webui.components.chips import gated
 from src.webui.components.help import help_button
@@ -203,7 +203,12 @@ UPLOAD_RETIRED = source_acquisition.UPLOAD_RETIRED
 #: cause**, where the store's reason holds more than a lead (review fix R12S-R3, 2026-12-01):
 #: the reason's own first words, the fact and its consequence, formatted with the kept copy's
 #: short digest; the whole reason, each receipt's name and its own why, is under Details › Why.
-LEAD_BY_CAUSE = {KEPT_RECEIPT_UNUSABLE: RECEIPT_IN_THE_WAY}
+LEAD_BY_CAUSE = {KEPT_RECEIPT_UNUSABLE: RECEIPT_IN_THE_WAY, **READ_REFUSED_LEAD}
+#: **A role's Ready to build cell when the system refused to list or check its folder** (N3
+#: fix round 1, F2, 2026-12-20; `server_lists.Listing.unread`): the condition, short (the
+#: skill's §6), its stage, class and next step under the role's Files. One role's folder had
+#: emptied the whole list, every role's files gone, and named the source files folder.
+FOLDER_UNREAD = r.FOLDER_UNREAD
 #: §5.6.1 item 1: why the next address was not tried after a whole file failed its check.
 NOT_TRIED = ("Not tried: the first address answered with a whole file, and a file that fails "
              "its check is not followed by the next address.")
@@ -298,18 +303,29 @@ def read_sources(*, operator: bool = False,
     (`data_locations.source_settings_view`), the runner's latest sources job
     (`last_job`) and who holds the data slot, and for an operator only (`operator`: D8
     allows this request) the import folder's files of each role's kind. Every server
-    path in a shown text is replaced by its folder's name, for every request."""
+    path in a shown text is replaced by its folder's name, for every request. The saved
+    settings file is read once for the drawing (`deployment_settings.one_reading`; BACKLOG
+    120, fix round 1, F3), so the folder's notice and the addresses agree."""
+    with deployment_settings.one_reading(environ):
+        return _read_sources(operator=operator, environ=environ)
+
+
+def _read_sources(*, operator: bool, environ: Mapping[str, str] | None) -> dict[str, Any]:
+    """`read_sources` from the one reading it holds."""
     setting = server_settings.sources_directory(environ)
     notice = setting_notice(setting)
     roots = _roots(setting.value if setting.available else None)
     files: List[Dict[str, Any]] = []
     problem = None
+    unread: dict[str, str] = {}
     if setting.available:
         listing = server_lists.list_sources(environ)
         files = [asdict(item) for item in listing.items]
         for item in files:
             item["problem"] = _said(item["problem"], roots) if item.get("problem") else None
         problem = _said(listing.problem, roots) if listing.problem else None
+        # A role whose folder the system refused, by role (N3 fix round 1, F2).
+        unread = {role: _said(words, roots) for role, words, _steps in listing.unread}
     sources = {}
     for role, setting_ in locations.source_settings_view().items():
         found = setting_._asdict()
@@ -333,9 +349,9 @@ def read_sources(*, operator: bool = False,
                 item["reason"] = _said(item["reason"], roots)
     intake = ({role: _intake(role, environ) for role in SOURCE_ROLES} if operator and
               setting.available else {})
-    return {"notice": notice, "problem": problem, "files": files, "sources": sources,
-            "job": job, "slot": slot, "intake": intake, "operator": bool(operator),
-            "roots": roots, "seen": seen}
+    return {"notice": notice, "problem": problem, "files": files, "unread": unread,
+            "sources": sources, "job": job, "slot": slot, "intake": intake,
+            "operator": bool(operator), "roots": roots, "seen": seen}
 
 
 # ---------------------------------------------------------------------------
@@ -471,8 +487,11 @@ def _ready(data: Mapping[str, Any], role: str) -> List[Dict[str, Any]]:
 
 
 def default_ticks(data: Mapping[str, Any]) -> Dict[str, bool]:
-    """The Get column by default: each role with no ready file."""
-    return {role: not _ready(data, role) for role in SOURCE_ROLES}
+    """The Get column by default: each role with no ready file, never one whose folder the
+    system refused (`FOLDER_UNREAD`: whether it holds a ready file is not known; N3 fix
+    round 1, F2), which a tick still chooses."""
+    unread = data.get("unread") or {}
+    return {role: not _ready(data, role) and role not in unread for role in SOURCE_ROLES}
 
 
 def _new_time(data: Mapping[str, Any], job: Mapping[str, Any], role: str) -> Optional[str]:
@@ -548,7 +567,8 @@ def unfetched_html(urls: Sequence[str]) -> str:
 def ready_cell(data: Mapping[str, Any], role: str, choices: Mapping[str, Any]) -> str:
     """A row's **Ready to build** cell: the ready files' count ("● 1 file", "new, 07:46 UTC"
     for one the latest job kept today), the others muted ("+1 not checked", "+1 not usable"),
-    "○ None yet" with none; then, on a line of its own, what the latest job says of this
+    "○ None yet" with none, "✕ Cannot be read" for a role whose folder the system refused
+    (`FOLDER_UNREAD`); then, on a line of its own, what the latest job says of this
     role (`_job_word`) and a pick from the import folder waiting for the next Get ("○ Picked,
     not checked yet": Add only chooses it)."""
     files = role_files(data, role)
@@ -572,6 +592,8 @@ def ready_cell(data: Mapping[str, Any], role: str, choices: Mapping[str, Any]) -
         extra.append(f"+{len(broken)} not usable")
     if extra:
         first += (" " if first else "") + f'<span class="shep-muted shep-nowrap">{r.e(", ".join(extra))}</span>'
+    if (data.get("unread") or {}).get(role):
+        first = r.status_mark("error", FOLDER_UNREAD)
     word = _job_word(data, role)
     if not first and not word:
         first = r.status_mark("neutral", "None yet")
@@ -862,7 +884,8 @@ def files_table_html(data: Mapping[str, Any], role: str, choices: Mapping[str, A
     and how it was acquired, its receipt's facts behind "Details ›" under its row
     (`_details_row`); a file with no receipt
     "○ Not checked" with **Check** (operator only), which makes re-checking it this role's
-    part of the next Get, said so once chosen."""
+    part of the next Get, said so once chosen. A role whose folder the system refused says
+    why, at its stage, with the next step (`Listing.unread`; N3 fix round 1, F2)."""
     files = role_files(data, role)
     name = ROLE_NAMES[role]
     chosen = (choices.get(role) or {}).get("sha256")
@@ -891,6 +914,10 @@ def files_table_html(data: Mapping[str, Any], role: str, choices: Mapping[str, A
     # A group title is a heading, so the shell's scroll cue can see it at a region's edge (R-CUE).
     title = (f'<h3 class="shep-ds-vt shep-ds-src-gt">Files <span class="shep-muted">({len(files)})'
              "</span></h3>")
+    unread = (data.get("unread") or {}).get(role)
+    if unread:
+        # Its folder the system refused (N3 fix round 1, F2): why, at its stage, never "None yet".
+        return f'<div class="shep-ds-versions">{title}{r.marked_line("error", unread)}</div>'
     if not files:
         job = data.get("job")
         busy = _running(job) and role in [i["role"] for i in _items(job)]

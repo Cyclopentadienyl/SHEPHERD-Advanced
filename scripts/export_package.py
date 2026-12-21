@@ -351,19 +351,23 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             TransferRefused,
             export_package,
             record_refusal,
+            refusal_words,
+            unnamed_refusal,
         )
         from src.utils.file_modes import size_words
 
         print(f"Exporting {request.name} into {request.transfer_dir} (job {request.job_id}).",
               flush=True)
         try:
-            result = export_package(request, progress=progress)
+            try:
+                result = export_package(request, progress=progress)
+            except OSError as exc:
+                # One no words of the job name: by its class, its text logged, never printed
+                # (N3 fix round 5, P5-2: "Not exported: <strerror>." was the job's last words).
+                raise unnamed_refusal(exc, "export") from None
         except TransferRefused as exc:
-            print(f"Not exported: {exc.words}", file=sys.stderr, flush=True)
+            print(f"Not exported: {refusal_words(exc)}", file=sys.stderr, flush=True)
             record_refusal(progress, exc)
-            return EXIT_REFUSED
-        except OSError as exc:
-            print(f"Not exported: {exc.strerror or exc}.", file=sys.stderr, flush=True)
             return EXIT_REFUSED
     except KeyboardInterrupt:
         print("Cancelled: no package was written, and this job's files were removed.",

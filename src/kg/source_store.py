@@ -50,7 +50,27 @@ given (`expect_sha256`, the build lane). Only `publish` writes, after the file
 has been checked (`src.kg.acquire.verify_source`), and it hashes a file the
 store already keeps under that digest before it adds a receipt to it (review
 fix DS-R3, 2026-12-01). **What a receipt carries is plain data**
-(`read_receipt`, review fix DS-R1, 2026-12-01).
+(`read_receipt`, review fix DS-R1, 2026-12-01). **A read the system refuses**
+while the store is listed (a digest folder's listing, a receipt's read, the
+file's check) is the entry's problem in our words: its stage, the class and
+the next step for the administrator (`src.config.system_refusals`), never the
+system's text, which went to every viewer's Sources row and Details; the
+exception goes to the service log once, where it is caught (N3, BACKLOG 122;
+Codex's R9 review of 2026-12-20). The other entries stay usable, and the next
+listing reads it again. *Since its fix round 1 (2026-12-20):* a role's folder, or a
+digest folder's check, the system refuses is an entry of that role too
+(`list_store`; it had emptied the whole listing), and a Get whose kept copy has
+such a read refused beside it is refused by the read's class with the
+administrator's step (`READ_REFUSED`), never as a receipt to remove. *Since its
+fix round 3 (2026-12-20):* `resolve` never raises an `OSError` (a refused check
+of the digest's folder had raised the system's error out of an export's plan
+and a build's check), and its refusal of a read the system refused carries the
+read's class as its cause (`READ_REFUSED`), so its readers tell a file whose read
+was refused from one not kept. *Since its fix round 7 (2026-12-21):* an entry's
+reads refused by two classes (its two receipts' reads) say their facts, then each
+distinct next step once, its own sentence (`system_refusals.said_together`; they
+were joined by "; ", "…then try again.; Ask …"), and every distinct step is a field
+(`StoredSource.steps`, `SourceRefused.steps`) for a reader that says the steps apart.
 
 **A file from a package** (the package round, 2026-12-01;
 `docs/working/packages/SPEC.md` A.3, C.3) is acquired as any import-folder
@@ -65,6 +85,7 @@ Module: src/kg/source_store.py
 from __future__ import annotations
 
 import json
+import logging
 import os
 import re
 import stat
@@ -72,11 +93,14 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any, Dict, List, Mapping, Optional, Tuple
 
+from src.config import system_refusals
 from src.config.atomic_json import write_json_atomic
 from src.config.kg_sources import SOURCE_ROLES
 from src.utils.checkpoint_paths import NotPlainData, plain_data, shown_path, text_problem
 from src.utils.file_modes import place_new
 from src.utils.fingerprint import file_sha256
+
+logger = logging.getLogger(__name__)
 
 __all__ = [
     "CANONICAL_NAMES",
@@ -87,6 +111,8 @@ __all__ = [
     "LEVELS",
     "MB",
     "METHODS",
+    "READ_REFUSED",
+    "READ_REFUSED_LEAD",
     "RECEIPT_FORMAT",
     "RECEIPT_IN_THE_WAY",
     "REMOVE_BY_CAUSE",
@@ -173,9 +199,10 @@ _RELEASE_FIELDS = ("release", "release_basis", "release_request", "product", "re
 #: file again is refused the same way.
 KEPT_COPY_DIFFERS = "kept_copy_differs"
 #: The copy kept under the digest is those bytes, and a receipt beside it cannot
-#: be used (it cannot be read, names another file or describes other bytes):
-#: the store lists that file not usable whatever receipt is added, so none is,
-#: until that receipt is removed.
+#: be used (it is not a receipt this store wrote, names another file or describes
+#: other bytes): the store lists that file not usable whatever receipt is added,
+#: so none is, until that receipt is removed. A receipt the system refused to read
+#: is not this cause (`READ_REFUSED`; N3 fix round 1, F1, 2026-12-20).
 KEPT_RECEIPT_UNUSABLE = "kept_receipt_unusable"
 
 #: **The first words of a `KEPT_RECEIPT_UNUSABLE` refusal**: the fact and its
@@ -198,14 +225,40 @@ REMOVE_BY_CAUSE: Dict[str, str] = {
     KEPT_RECEIPT_UNUSABLE: "Remove that receipt from the source files folder",
 }
 
+#: **A read of the digest's folder the system refused while a file was kept**
+#: (its listing, a receipt's read, the file's check: `StoredSource.refused`), one
+#: cause a class (`system_refusals.CLASSES`; N3 fix round 1, F1, 2026-12-20).
+#: Nothing is in the way that a removal mends: a receipt the system refused to
+#: read may be valid, and removing it loses its provenance. It had been said as a
+#: receipt in the way (`KEPT_RECEIPT_UNUSABLE`), whose way forward, "Remove that
+#: receipt …", disagreed with the receipt's own next step. Its way forward is the
+#: class's next step for the administrator (`way_forward`).
+READ_REFUSED: dict[str, str] = {refused: f"kept_read_refused_{refused}"
+                                for refused in system_refusals.CLASSES}
+_REFUSED_BY_CAUSE = {cause: refused for refused, cause in READ_REFUSED.items()}
+#: **The first words of a `READ_REFUSED` refusal**, by its cause: the fact, its
+#: consequence and the read's class (``{copy}``: the kept copy's first 12 digest
+#: characters), short enough for a page's one-line lead, as `RECEIPT_IN_THE_WAY`
+#: is; which read was refused, naming it, follows them.
+READ_REFUSED_LEAD: dict[str, str] = {
+    cause: ("the copy kept as {copy} is not usable while its folder cannot be read "
+            f"({system_refusals.words(refused, system_refusals.READ)})")
+    for refused, cause in READ_REFUSED.items()}
+
 
 def way_forward(cause: Optional[str], then: str = "retry") -> Optional[str]:
     """**The way forward from a refusal whose `cause` names what is in the way**
     (`REMOVE_BY_CAUSE`), as one sentence: remove it, then `then` (``retry``;
     the Sources page says "add the file from the import folder" for an older
-    record's file sent from a browser, which is not retried). None for a refusal with no such cause, whose ways forward are the
-    surface's own."""
-    remove = REMOVE_BY_CAUSE.get(cause) if isinstance(cause, str) else None
+    record's file sent from a browser, which is not retried); for a read the
+    system refused (`READ_REFUSED`), its class's next step for the administrator,
+    which ends in "then try again." (N3 fix round 1, F1). None for a refusal with
+    no such cause, whose ways forward are the surface's own."""
+    if not isinstance(cause, str):
+        return None
+    if cause in _REFUSED_BY_CAUSE:
+        return system_refusals.next_step(_REFUSED_BY_CAUSE[cause])
+    remove = REMOVE_BY_CAUSE.get(cause)
     return f"{remove}, then {then}." if remove else None
 
 
@@ -213,15 +266,20 @@ class SourceRefused(Exception):
     """A source file is not kept, or not usable: why, in words an operator can
     act on, how far it got (`level_reached`: one of `LEVELS`, or None when
     nothing arrived whole) and, where a page's way forward depends on it, what
-    is in the way (`cause`: `KEPT_COPY_DIFFERS`, `KEPT_RECEIPT_UNUSABLE`, or
-    None). The reason states the fact only; the way forward is the page's."""
+    is in the way (`cause`: `KEPT_COPY_DIFFERS`, `KEPT_RECEIPT_UNUSABLE`, a
+    read the system refused by its class, `READ_REFUSED`, or None). The reason
+    states the fact only; the way forward is the page's. `resolve_entry`'s refusal
+    of reads the system refused says their steps after the facts, each once, and
+    holds them in `steps` (the entry's, `StoredSource.steps`; N3 fix round 7), so a
+    reader that says them apart never splits the words; () for any other."""
 
     def __init__(self, reason: str, *, level_reached: Optional[str] = None,
-                 cause: Optional[str] = None):
+                 cause: Optional[str] = None, steps: tuple[str, ...] = ()):
         super().__init__(reason)
         self.reason = reason
         self.level_reached = level_reached
         self.cause = cause
+        self.steps = tuple(steps)
 
 
 def package_locator(package: str, filename: str) -> str:
@@ -321,7 +379,17 @@ class StoredSource:
     before its receipt), and Check adopts it. **A problem of an entry whose
     file was read (`size_bytes` known) is its receipts' alone**, each naming
     its receipt (`_digest_entry`); any other problem leaves `size_bytes`
-    None."""
+    None. **A read the system refused** while the entry was read (its listing, a
+    receipt's read, the file's check) leaves its class in `refused`
+    (`system_refusals.CLASSES`; the first, when several were), None when none
+    was (N3 fix round 1, F1), and **each distinct next step** of those reads in
+    `steps`, in the order met, which the problem says after its facts, each once,
+    its own sentence (`system_refusals.said_together`; N3 fix round 7, P7-1 and
+    P6-4, 2026-12-21): a reader that says the steps apart takes them from here and
+    the facts by them (`system_refusals.facts_of`), never by a split of the words.
+    **A role's folder the system refused to list or check** is one entry of that
+    role with no digest (``sha256`` empty), no file and its problem (`list_store`;
+    fix round 1, F2)."""
 
     role: str
     sha256: str
@@ -329,6 +397,8 @@ class StoredSource:
     size_bytes: Optional[int]
     receipts: Tuple[Receipt, ...] = ()
     problem: Optional[str] = None
+    refused: str | None = None
+    steps: tuple[str, ...] = ()
 
     @property
     def filename(self) -> Optional[str]:
@@ -486,8 +556,22 @@ def read_receipt(path: Path) -> Receipt:
                    counts=dict(counts), acquired_at=text("acquired_at"), job_id=text("job_id"))
 
 
+def _refused(exc: OSError, verb: str, what: str) -> tuple[str, str]:
+    """A read of the store the system refused (N3): its class in our words for `verb`
+    and its next step (`system_refusals.refused_words`); `what` (the stage and its
+    place) and the exception written to the service log here, once."""
+    said, step = system_refusals.refused_words(exc, verb)
+    logger.warning("%s (%s).", what, said, exc_info=exc)
+    return said, step
+
+
 def _digest_entry(root: Path, role: str, directory: Path) -> StoredSource:
-    """One digest directory, read by stats and its receipts; never hashed."""
+    """One digest directory, read by stats and its receipts; never hashed. A read the
+    system refuses is its problem in our words (the module docstring): its stage and the
+    class, then, after the entry's problems, each distinct next step once, its own
+    sentence (`system_refusals.said_together`), the steps kept in `StoredSource.steps`
+    (N3 fix round 7, P7-1 and P6-4: they were joined by "; " after their full stops, and a
+    refused check of the file after a refused receipt said the check alone)."""
     sha256 = directory.name
     if text_problem(sha256) is not None:
         # A name the file system listed that is not text (a byte that is not
@@ -501,18 +585,25 @@ def _digest_entry(root: Path, role: str, directory: Path) -> StoredSource:
     try:
         entries = sorted(directory.iterdir(), key=lambda p: p.name)
     except OSError as exc:
+        said, step = _refused(exc, system_refusals.LIST, f"{directory} cannot be listed")
         return StoredSource(role, sha256, None, None,
-                            problem=f"{directory} cannot be listed ({exc.strerror or exc})")
+                            problem=f"{directory} cannot be listed ({said}); {step}",
+                            refused=system_refusals.cause_class(exc), steps=(step,))
     files = [p for p in entries if p.name in known]
     receipt_paths = [p for p in entries if _RECEIPT_NAME.fullmatch(p.name)]
     receipts: List[Receipt] = []
     problems: List[str] = []
+    steps: list[str] = []
+    refused: str | None = None
     for receipt_path in receipt_paths:
         try:
             receipt = read_receipt(receipt_path)
         except OSError as exc:
-            problems.append(f"the receipt {receipt_path.name} cannot be read "
-                            f"({exc.strerror or type(exc).__name__})")
+            said, step = _refused(exc, system_refusals.READ,
+                                  f"The receipt {receipt_path} cannot be read")
+            problems.append(f"the receipt {receipt_path.name} cannot be read ({said})")
+            steps += [step] if step not in steps else []
+            refused = refused or system_refusals.cause_class(exc)
             continue
         except ValueError as exc:
             problems.append(f"the receipt {receipt_path.name} cannot be read ({exc})")
@@ -533,8 +624,13 @@ def _digest_entry(root: Path, role: str, directory: Path) -> StoredSource:
     try:
         info = path.lstat()
     except OSError as exc:
+        said, step = _refused(exc, system_refusals.CHECK, f"{path} cannot be checked")
+        problems.append(f"{path.name} cannot be checked ({said})")
+        steps += [step] if step not in steps else []
         return StoredSource(role, sha256, path, None, tuple(receipts),
-                            f"{path.name} cannot be checked ({exc.strerror or exc})")
+                            system_refusals.said_together(problems + steps),
+                            refused=refused or system_refusals.cause_class(exc),
+                            steps=tuple(steps))
     if not os.path.isfile(path) or path.is_symlink():
         return StoredSource(role, sha256, path, None, tuple(receipts),
                             f"{path.name} is not a regular file")
@@ -544,7 +640,22 @@ def _digest_entry(root: Path, role: str, directory: Path) -> StoredSource:
                             f"bytes named {receipt.filename}, and the file is {info.st_size:,} "
                             f"bytes named {path.name}")
     return StoredSource(role, sha256, path, info.st_size, tuple(receipts),
-                        "; ".join(problems) if problems else None)
+                        system_refusals.said_together(problems + steps) if problems else None,
+                        refused, tuple(steps))
+
+
+#: A folder's stage in a refusal's subject, by what the system refused (`_unlisted`).
+_STAGE = {system_refusals.CHECK: "cannot be checked", system_refusals.LIST: "cannot be listed"}
+
+
+def _unlisted(role: str, sha256: str, place: Path, exc: OSError, verb: str) -> StoredSource:
+    """A folder of the store the system refused to `verb` (`system_refusals.CHECK`,
+    `LIST`) while the store was listed: an entry of `role` with no file, its problem
+    the stage, the class and the next step, with its class; logged here, once."""
+    what = f"{place} {_STAGE[verb]}"
+    said, step = _refused(exc, verb, what)
+    return StoredSource(role, sha256, None, None, problem=f"{what} ({said}); {step}",
+                        refused=system_refusals.cause_class(exc), steps=(step,))
 
 
 def list_store(root: Path) -> List[StoredSource]:
@@ -554,17 +665,41 @@ def list_store(root: Path) -> List[StoredSource]:
     nothing is hashed. Hidden entries (`INCOMING` among them) and anything
     that is not a role directory are not listed.
 
-    Raises:
-        OSError: `root` cannot be listed.
+    **A folder the system refuses to check or list is said where it is** (N3 fix
+    round 1, F2, 2026-12-20): a role's folder is one entry of that role with no
+    digest (`StoredSource`), a digest folder whose check is refused one entry of
+    that digest, each with its stage, class and next step, logged once; the other
+    roles and digests are listed as ever. One role's folder had raised out of the
+    whole listing, so every role's files went unlisted while a build could still
+    read them. Nothing here raises for a read the system refuses.
     """
     root = Path(root)
     out: List[StoredSource] = []
     for role in SOURCE_ROLES:
         directory = root / role
-        if not directory.is_dir():
+        try:
+            if not directory.is_dir():
+                continue
+        except OSError as exc:
+            out.append(_unlisted(role, "", directory, exc, system_refusals.CHECK))
             continue
-        for entry in sorted(directory.iterdir(), key=lambda p: p.name):
-            if entry.name.startswith(".") or not entry.is_dir():
+        try:
+            entries = sorted(directory.iterdir(), key=lambda p: p.name)
+        except OSError as exc:
+            out.append(_unlisted(role, "", directory, exc, system_refusals.LIST))
+            continue
+        for entry in entries:
+            if entry.name.startswith("."):
+                continue
+            try:
+                if not entry.is_dir():
+                    continue
+            except OSError as exc:
+                if text_problem(entry.name) is not None:
+                    # Never read, as `_digest_entry` says such a name.
+                    out.append(_digest_entry(root, role, entry))
+                else:
+                    out.append(_unlisted(role, entry.name, entry, exc, system_refusals.CHECK))
                 continue
             out.append(_digest_entry(root, role, entry))
     return out
@@ -588,6 +723,14 @@ def resolve_entry(root: Path, role: str, sha256: str) -> StoredSource:
     file was acquired (a package's record, `src.evaluation.package_transfer`).
     Nothing is hashed.
 
+    **Never an `OSError`** (N3 fix round 3, P3-3, 2026-12-20): a check of the
+    digest's folder the system refuses is said at its stage, by its class, with
+    the next step, as `list_store` says it (`_unlisted`), logged once; it had
+    raised the system's error out of every reader (an export's plan, a build's
+    check). **A read the system refused is told from a file not kept** (P3-1,
+    P3-2): its `SourceRefused.cause` is the read's class (`READ_REFUSED`), so a
+    reader says the refusal, never "not kept here"; any other refusal has none.
+
     Raises:
         SourceRefused: no such file, or it is not usable (why).
     """
@@ -596,11 +739,19 @@ def resolve_entry(root: Path, role: str, sha256: str) -> StoredSource:
     if not isinstance(sha256, str) or not _DIGEST.fullmatch(sha256):
         raise SourceRefused(f"{str(sha256)[:80]!r} is not a SHA-256 digest")
     directory = Path(root) / role / sha256
-    if not directory.is_dir():
+    try:
+        kept = directory.is_dir()
+    except OSError as exc:
+        entry = _unlisted(role, sha256, directory, exc, system_refusals.CHECK)
+        raise SourceRefused(str(entry.problem),
+                            cause=READ_REFUSED[system_refusals.cause_class(exc)],
+                            steps=entry.steps) from None
+    if not kept:
         raise SourceRefused(f"no {role} file with the digest {sha256[:12]} is kept in {root}")
     entry = _digest_entry(Path(root), role, directory)
     if entry.problem is not None:
-        raise SourceRefused(entry.problem)
+        raise SourceRefused(entry.problem, cause=READ_REFUSED[entry.refused]
+                            if entry.refused is not None else None, steps=entry.steps)
     if not entry.buildable:
         raise SourceRefused(f"the {role} file {sha256[:12]} has no receipt saying it was "
                             "checked as buildable; Check it first")
@@ -616,15 +767,21 @@ def _kept_problem(target: Path, receipt: Receipt) -> Optional[Tuple[str, Optiona
     """Why the entry already at `target`, the name `receipt`'s digest gives
     its file, is not the bytes `receipt` describes, as words a reason goes on
     from with its cause (`KEPT_COPY_DIFFERS` when it is another file or not a
-    file; None when it could not be looked at, which removing it may not
-    mend), or None when it is those bytes: a regular file (never followed
+    file; the read's class, `READ_REFUSED`, when the system refused to let it be
+    looked at, which removing it may not mend), or None when it is those bytes: a regular file (never followed
     through a link) of the receipt's size whose bytes hash to the receipt's
     digest. The size is compared first, so a file of another size is never
-    read."""
+    read. **A check or read of it the system refused** is said by its class, its
+    cause that class's (`READ_REFUSED`, whose way forward is the administrator's
+    step), the exception logged here once (N3 fix round 5, 2026-12-20: it had
+    said the system's text, "cannot be checked (Permission denied)", with no
+    cause)."""
     try:
         info = target.lstat()
     except OSError as exc:
-        return f"cannot be checked ({exc.strerror or type(exc).__name__})", None
+        said, _step = _refused(exc, system_refusals.CHECK, f"The kept copy {target} cannot "
+                               "be checked")
+        return f"cannot be checked ({said})", READ_REFUSED[system_refusals.cause_class(exc)]
     if not stat.S_ISREG(info.st_mode):
         return "is not a regular file", KEPT_COPY_DIFFERS
     if info.st_size != receipt.size_bytes:
@@ -632,7 +789,9 @@ def _kept_problem(target: Path, receipt: Receipt) -> Optional[Tuple[str, Optiona
     try:
         digest = file_sha256(target)
     except OSError as exc:
-        return f"cannot be read ({exc.strerror or type(exc).__name__})", None
+        said, _step = _refused(exc, system_refusals.READ, f"The kept copy {target} cannot "
+                               "be read")
+        return f"cannot be read ({said})", READ_REFUSED[system_refusals.cause_class(exc)]
     return (_KEPT_DIFFERS, KEPT_COPY_DIFFERS) if digest != receipt.sha256 else None
 
 
@@ -707,7 +866,13 @@ def publish(root: Path, role: str, staged: Path, receipt: Receipt) -> StoredSour
     `SourceRefused.cause` tells a page which of its ways forward applies
     (`way_forward`). *Since review fix R12S-R3 (2026-12-01)* a receipt in the
     way is said fact and consequence first (`RECEIPT_IN_THE_WAY`), then "no
-    receipt was added", then each receipt's own why, which names it.
+    receipt was added", then each receipt's own why, which names it. **A read
+    of the digest's folder the system refused** (its listing, a receipt's read,
+    the file's check) is no receipt in the way (N3 fix round 1, F1, 2026-12-20):
+    its cause is the read's class (`READ_REFUSED`), said fact, consequence and
+    class first (`READ_REFUSED_LEAD`), then "no receipt was added", then which
+    read, naming it; its way forward is the class's step, and the receipt, which
+    may be valid, is never to be removed.
 
     **The write rule at its place** (fix round 2, F9; `_write_rule`): the digest
     folder is compared before it is made.
@@ -716,9 +881,11 @@ def publish(root: Path, role: str, staged: Path, receipt: Receipt) -> StoredSour
         SourceRefused: the receipt is not for this role, the place the write
             rule refuses (nothing made), the file kept under
             the same digest is not those bytes (nothing is replaced; cause
-            `KEPT_COPY_DIFFERS`, or None when it could not be looked at), or a
-            receipt kept beside it cannot be used (no receipt is added; cause
-            `KEPT_RECEIPT_UNUSABLE`).
+            `KEPT_COPY_DIFFERS`, or the read's class, `READ_REFUSED`, when the
+            system refused to let it be looked at), a read
+            of the digest's folder the system refused (no receipt is added; cause
+            `READ_REFUSED` by its class), or a receipt kept beside it cannot be
+            used (no receipt is added; cause `KEPT_RECEIPT_UNUSABLE`).
         OSError: the store cannot be written.
     """
     root, staged = Path(root), Path(staged)
@@ -743,6 +910,17 @@ def publish(root: Path, role: str, staged: Path, receipt: Receipt) -> StoredSour
             raise SourceRefused(f"{kept_as} {problem}; nothing was replaced",
                                 level_reached="buildable", cause=cause) from None
     entry = _digest_entry(root, role, directory)
+    if entry.refused is not None:
+        # A read of the digest's folder the system refused (N3 fix round 1, F1): nothing
+        # is in the way that a removal mends, so the cause is the read's class, whose way
+        # forward is the administrator's step (`way_forward`), never "Remove that
+        # receipt"; the fact and its class first, then which read, naming it, without the
+        # steps (`StoredSource.steps`; N3 fix round 7: taken by the field, never a split).
+        cause = READ_REFUSED[entry.refused]
+        facts = system_refusals.facts_of(str(entry.problem), entry.steps)
+        raise SourceRefused(
+            f"{READ_REFUSED_LEAD[cause].format(copy=receipt.sha256[:12])}; no receipt was "
+            f"added; {facts}", level_reached="buildable", cause=cause)
     if entry.problem is not None and entry.size_bytes is not None:
         # The file is there and is those bytes; what makes the entry not usable
         # is beside it (`StoredSource`: a problem with the file's size known is

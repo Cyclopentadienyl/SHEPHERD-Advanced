@@ -2072,7 +2072,8 @@ def printed_scrub(root: Optional[Path]) -> Callable[[str], str]:
 #: next step stay in view, the technical part under Details).
 FAILED_NEXT = "Read its output under Details, then start again."
 #: What the reader can do when the failure has nothing under Details (no further message, output
-#: or run: a process that could not start): the step that needs none (FAILED-NEXT-1).
+#: or run): the step that needs none (FAILED-NEXT-1). A process that could not start says its own
+#: next step instead (S7-R2: `training_manager.start_failure_words`, after its lead).
 FAILED_AGAIN = "Start again."
 #: A run slower than it could be (LR-D7: said in place, at Training, in a few words; the
 #: footer's "Slower kernels" says it for the site), then what it means for this run.
@@ -2094,7 +2095,9 @@ def _render_error_block(message: str, *, headline: str = "Training failed",
     10 epochs completed): …", its first sentence whole), then what the reader can do
     (`FAILED_NEXT`); under its one "Details ›" the technical part: the rest of the job's
     message, the last error line the run printed (`last_error_line`), the run, where its log
-    is, and the output's last lines (monospace, escaped). The disclosure is kept as the reader
+    is, and the output's last lines (monospace, escaped). With none of the run's to read (a
+    process that could not start), the rest of the message is its next step, said after the
+    lead with no "Details ›" (S7-R2), else `FAILED_AGAIN`. The disclosure is kept as the reader
     left it while the notice names the same failed job (`job`, else `run`: `keep_as`); Dismiss
     after it. Every text the run printed goes through the one redaction of a printed line
     (`printed_scrub`), whoever calls, and then is escaped: the redaction reads text, never the
@@ -2105,17 +2108,23 @@ def _render_error_block(message: str, *, headline: str = "Training failed",
     lines = [scrub(line) for line in every[-BANNER_TAIL_LINES:]]
     cause = last_error_line(every)
     lead, rest = r.first_sentence(scrub(first.strip()))
-    rows = [(key, r.e(value)) for key, value in (
-        ("Message", rest), ("Last error printed", scrub(cause) if cause else ""),
+    technical = [(key, r.e(value)) for key, value in (
+        ("Last error printed", scrub(cause) if cause else ""),
         ("Run", run or ""), ("Log", _log_where(run, run_dir))) if value]
+    if technical or lines:
+        rows, then = ([("Message", r.e(rest))] if rest else []) + technical, FAILED_NEXT
+    else:
+        # Nothing of the run's to read (a process that could not start): the message's own
+        # next step follows its lead in the line, never under a "Details ›" said to hold its
+        # output (Codex's review of 768e217f, S7-R2); with none, the step that needs none.
+        rows, then = [], rest or FAILED_AGAIN
     more = (r.summary_list(rows, classes="shep-nb-kv") if rows else "") + (
         f'<pre class="shep-train-tail">{r.e(chr(10).join(lines))}</pre>' if lines else "")
     notice = {"key": "training_failed", "kind": "error", "live": r.ALERT,
               "summary": f"{headline}: {lead}" if lead else f"{headline}.",
               "action": "", "target": "", "details": (), "ref": ()}
     named = job or run
-    said = r.notice_block(notice, consequence=FAILED_NEXT if more else FAILED_AGAIN, go=False,
-                          more=more,
+    said = r.notice_block(notice, consequence=then, go=False, more=more,
                           keep=str(named) if named else "")
     return f'<div class="shep-train-said">{said}{dismiss_html()}</div>'
 

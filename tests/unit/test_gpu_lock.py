@@ -148,7 +148,7 @@ def test_no_root_is_not_configured_and_refused_with_guidance(monkeypatch):
     assert isinstance(refused.value, GpuLockMisconfigured)
     assert lock_state() == {"configured": False, "path": None, "held_by": None,
                             "holder": None, "holder_alive": None, "problem": said,
-                            "unset": True}
+                            "unset": True, "refused_by_system": None}
 
 
 def test_the_location_is_the_server_settings_one_rule(monkeypatch, tmp_path):
@@ -219,6 +219,111 @@ def test_a_lock_state_never_raises_an_os_error_from_the_location(monkeypatch):
 
     monkeypatch.setattr(gpu_lock, "lock_location", unreadable)
     assert "cannot be checked" in lock_state()["problem"]
+
+
+#: A text only the system's exception holds: no status may say it (BACKLOG 117, R2 fix round 2).
+SYSTEMS_TEXT = "S7R2_LOCK_SYNTHETIC_5e1d"
+
+
+@pytest.mark.parametrize("errno_, said, refused_by", [
+    ("EMFILE", "because the server has too many open files. Ask the administrator to check the "
+               "open-file limit, then try again.", "too_many_open_files"),
+    ("ENFILE", "because the server has too many open files. Ask the administrator to check the "
+               "open-file limit, then try again.", "too_many_open_files"),
+    ("EACCES", "cannot be checked. Ask the administrator to check the service log for the cause, "
+               "then try again.", "other"),
+], ids=["EMFILE", "ENFILE", "EACCES"])
+@pytest.mark.parametrize("step", ["its location", "the lock file"])
+def test_a_check_the_system_refuses_says_its_class_never_its_text(root, monkeypatch, caplog,
+                                                                  step, errno_, said, refused_by):
+    """BACKLOG 117, R2 fix round 2 (N1 of the probe of `3816d3be`): with no descriptor free,
+    the lock's own check is the first file a GPU start opens, and an OSError there (or from
+    a location check `lock_location` does not wrap) became the problem "the GPU lock <path>
+    cannot be checked ([Errno 24] Too many open files: '<path>')", which every start's
+    refusal, the status and the GPU chip said, with nothing in the service log. The problem
+    says the cause's class and the next step, `refused_by_system` the class for a caller,
+    and the exception's text is in the service log only."""
+    import errno
+
+    raised = OSError(getattr(errno, errno_), os.strerror(getattr(errno, errno_)),
+                     f"/srv/{SYSTEMS_TEXT}/{LOCK_FILE_NAME}")
+
+    def refused(*args, **kwargs):
+        raise raised
+
+    monkeypatch.setattr(gpu_lock, "lock_location" if step == "its location" else "_held", refused)
+    with caplog.at_level(logging.WARNING, logger=gpu_lock.__name__):
+        state = lock_state()
+    assert [text for text in (SYSTEMS_TEXT, "Errno", os.strerror(getattr(errno, errno_)))
+            if text in json.dumps(state)] == []
+    assert SYSTEMS_TEXT in caplog.text, "the system's text is in the service log"
+    what = ("the GPU lock's location" if step == "its location"
+            else f"the GPU lock {root / LOCK_FILE_NAME}")
+    assert state["problem"].startswith(f"{what} cannot be checked")
+    assert state["problem"].endswith(said)
+    assert state["configured"] is (step == "the lock file") and state["unset"] is False
+    assert state["refused_by_system"] == refused_by
+
+
+@pytest.mark.parametrize("errno_name, refused_by, words, step", [
+    ("EMFILE", "too_many_open_files", "the server has too many open files",
+     "Ask the administrator to check the open-file limit, then try again."),
+    ("ENFILE", "too_many_open_files", "the server has too many open files",
+     "Ask the administrator to check the open-file limit, then try again."),
+    ("EIO", "other", "the system could not read it",
+     "Ask the administrator to check the service log for the cause, then try again."),
+    ("EACCES", "permission", "permission to read it is denied",
+     "Ask the administrator to check the file's permissions, then try again."),
+    ("EPERM", "permission", "permission to read it is denied",
+     "Ask the administrator to check the file's permissions, then try again."),
+])
+def test_a_location_whose_saved_file_the_system_refuses_says_its_class_and_recovers(
+        tmp_path, monkeypatch, caplog, errno_name, refused_by, words, step):
+    """BACKLOG 120 (the probe of `db264a3a`, N4 and O1; Codex's review of 2026-12-19):
+    with the workspaces folder saved in Settings › Data locations, the lock's location
+    is read from the saved settings file, and a read the system refused there was the
+    lock's problem "The saved settings file <path> cannot be read (OSError: <the
+    system's text>): the workspaces folder is not known. Fix it in Settings › Data
+    locations. …" with `refused_by_system` None, nothing logged, and the same problem
+    at every later read, from the cache. The location's problem says the class and the
+    next step for the administrator; a shortage of open files or another cause is the
+    system's refusal of the lock's check (`refused_by_system`), so a GPU start says the
+    words of a start the server could not make; a permission refusal keeps its own
+    words, naming the file to correct. The system's text is in the service log only,
+    and the next read, the cause gone, finds the lock."""
+    import errno
+
+    from src.config import deployment_settings as ds
+    from tests.fixtures.refused_reads import RefusedReads, rewrite
+
+    marker = f"S120_SYNTHETIC_LOCK_{errno_name}"
+    root = tmp_path / "workspaces"
+    root.mkdir()
+    settings = Path(os.environ[ds.ENV_SETTINGS_FILE])
+    settings.parent.mkdir(parents=True, exist_ok=True)
+    settings.write_text(json.dumps({"format": ds.FORMAT, "applied": {"workspaces_root": str(root)},
+                                    "saved": {"workspaces_root": str(root)}}))
+    monkeypatch.delenv(WORKSPACES_ROOT_ENV, raising=False)
+    assert lock_location() == root.resolve() / LOCK_FILE_NAME
+    rewrite(settings)                                          # Settings' write: a cold cache
+    refused = RefusedReads(monkeypatch, settings, getattr(errno, errno_name), marker)
+    with caplog.at_level(logging.WARNING):
+        state = lock_state()
+    assert [text for text in (marker, "Errno", "OSError", os.strerror(getattr(errno, errno_name)))
+            if text in json.dumps(state)] == []
+    assert state["problem"] == (
+        f"The saved settings file {settings} cannot be read ({words}): the workspaces folder is "
+        f"not known. {step} The GPU lock under it cannot be checked either, so every managed GPU "
+        "job is refused until the file can be read.")
+    assert (state["configured"], state["unset"], state["refused_by_system"]) == (
+        False, False, refused_by)
+    assert caplog.text.count(marker) == 1, "the system's text is in the service log, once"
+    with pytest.raises(GpuLockMisconfigured):
+        take_gpu_lock("test", "measure_scorer.py")
+    refused.armed = False
+    again = lock_state()
+    assert (again["configured"], again["problem"]) == (True, None)
+    assert again["path"] == str(root.resolve() / LOCK_FILE_NAME)
 
 
 # --------------------------------------------------------------------------- in one process
@@ -371,7 +476,7 @@ def test_probe_creates_nothing(root):
     assert list(root.iterdir()) == []
     assert lock_state() == {"configured": True, "path": str(root / LOCK_FILE_NAME),
                             "held_by": None, "holder": None, "holder_alive": None,
-                            "problem": None, "unset": False}
+                            "problem": None, "unset": False, "refused_by_system": None}
 
 
 #: How the not-configured refusal begins.
