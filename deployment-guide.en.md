@@ -1064,6 +1064,16 @@ said "An unexpected error, written to the service log with this job's whole outp
 PermissionError". A job's output no longer holds that line for a refusal the build says by its class; the service
 log keeps the whole output, the exception once.
 
+*2026-12-21 (KG K01 part 2, fix round 3, BACKLOG 123; as above):* so does a build whose ontology file the system
+refuses to read at the check that identifies it, as a permission change made before the build does: "The HPO
+ontology (hp.obo) cannot be read (…)" (exit 1), where it had ended "Ontology selection stopped the build:" with the
+file's server path and the words of fix round 1 above (exit 2). A build that finds its ontologies under the roots or
+in the ontology cache never passes over a file there that the system refuses to read and whose name names that
+ontology: it stops with the same words and fetches nothing, where it had skipped the file and downloaded from the
+configured source in its place (a workspace of another release, published) or, offline, ended with the download's
+error. A job whose locale's encoding is not UTF-8 (an ASCII locale, Windows' cp950) keeps Python's text out of its
+record, status and "Not built" line too; the service log draws such a refusal's traceback after "|: ".
+
 **`scripts/setup_demo.py`** publishes the demo the same way and **refuses an
 existing demo** (exit 1, nothing written: "setup_demo: refused: … is already
 there, …"): move it away, or name another folder with `--output-dir`. It used to
@@ -4446,6 +4456,13 @@ folder does not keep; a synthetic build has none).
   2026-08-01), where both read the version the file declares ("2026-09-02"). A file named by path and not kept here
   reads its release, then "○ Built from files named by path: no receipt"; MONDO named by path reads the version it
   declares, as before.
+- *2026-12-21 (KG K01 part 2, fix round 3, BACKLOG 123; as above), correcting the last sentence before:* a file of a
+  workspace built at K01 whose build record holds no release of it (MONDO, and a gene annotations file, named by path
+  or found by the build) and that this store keeps reads as Sources reads it ("2026-11-03 (read now)", "2026-09-01
+  (asked)"), where it read the version it declares ("2026-11-03", "○ Not declared"). A disease annotations file kept
+  before K01 still reads in Sources the version it declares ("2026-09-02", its `#version:`; the Sources listing reads
+  no file), while the build form, the build record and Workspaces read the HPO release it was made with
+  ("2026-08-01").
 
 **Evaluation data.** "Data versions (N) · in the results registry": the **Workspace** select (the
 page's workspace) with its dataset fingerprint, "The versions mapped against its graph: Test

@@ -1441,6 +1441,14 @@ disease annotation file (phenotype.hpoa) cannot be read (…)」）。原本以 
 (job …)」與「Ref: PermissionError」。對建置以類別說明的拒絕，工作的輸出不再有那一行；服務日誌保有完整輸出，例外
 記錄一次。
 
+*2026-12-21（KG K01 第二部分修正第 3 輪，BACKLOG 123；同上）：* 系統在辨識本體檔的檢查時就拒絕讀取它（例如建置前
+已改變權限）的建置亦同：「The HPO ontology (hp.obo) cannot be read (…)」（結束碼 1），原本以「Ontology selection
+stopped the build:」加上檔案的伺服器路徑與上面修正第 1 輪的文字結束（結束碼 2）。在根目錄或本體快取中尋找本體的
+建置，不會略過那裡系統拒絕讀取、且檔名指出該本體的檔案：它以同樣的文字停止，什麼都不下載；原本會略過該檔案，改從
+設定的來源下載（發布另一個版本的 workspace），離線時則以下載的錯誤結束。地區設定的編碼不是 UTF-8 的工作（ASCII
+地區設定、Windows 的 cp950）也不會在紀錄、狀態與「Not built」那一行顯示 Python 的文字；服務日誌以「|: 」標示這類
+拒絕的 traceback。
+
 **`scripts/setup_demo.py`** 以同樣方式發布示範資料，並**拒絕已存在的示範資料**（結束碼 1，什麼都不寫出：
 「setup_demo: refused: … is already there, …」）：把它移走，或用 `--output-dir` 指名另一個資料夾。以前它會
 就地改寫沒有訓練紀錄的示範資料。
@@ -4200,6 +4208,12 @@ digest 在 source files folder 中找回（資料夾已不保存的檔案顯示�
   以 K01 之前的收據建置的則顯示建置解析出的版本（以 HPO 2026-08-01 製作的註解為「2026-08-01」），兩者原本都顯示
   檔案宣告的版本（「2026-09-02」）。以路徑指名而這裡未保存的檔案，先顯示它的版本，再顯示「○ Built from files named
   by path: no receipt」；以路徑指名的 MONDO 照舊顯示它宣告的版本。
+- *2026-12-21（KG K01 第二部分修正第 3 輪，BACKLOG 123；同上），更正前面最後一句：* K01 建置的 workspace 中，建置
+  紀錄未記錄其版本（MONDO，以及以路徑指名或由建置自行找到的 gene annotations 檔）而這個保存處保存的檔案，顯示方式
+  與 Sources 相同（「2026-11-03 (read now)」、「2026-09-01 (asked)」），原本顯示它宣告的版本（「2026-11-03」、
+  「○ Not declared」）。K01 之前保存的 disease annotations 檔，在 Sources 仍顯示它宣告的版本（「2026-09-02」，即它的
+  `#version:`；Sources 的清單不讀取檔案），而建置表單、建置紀錄與 Workspaces 顯示製作它所用的 HPO 版本
+  （「2026-08-01」）。
 
 **Evaluation data。** 「Data versions (N) · in the results registry」：**Workspace** 選單（頁面的 workspace）與其
 資料集指紋、「The versions mapped against its graph: Test measures a model on one of them.」，以及 registry 中對應

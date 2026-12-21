@@ -840,3 +840,65 @@ PI-4 / P2-2 (an older checkout's Retry of a release item; the owner's decision, 
 N3's other refusals said by class in a job's child (`source_store._refused`) still log their traceback with the
 ordinary mark, so their job's tail keeps "An unexpected error … Ref: …" before their words; `logger.SAID` is there
 for them (for N3's owner).
+
+### Fix round 3 of part 2 (2026-12-21)
+
+**2026-12-21. BACKLOG 123, part 2, fix round 3: the third probe of `5d72071d` (A, B, C, D)**, fixed in three
+commits (code and tests), each at its shared root, with a regression test that fails at `5d72071d` and passes at its
+commit. On `wt/k`, not merged into `main`, not reviewed externally, not accepted on the GB10, not deployed; synthetic
+data only, every test, build and probe with only loopback up. The sections above stay as written; where this round
+changes what they say, it is said here.
+
+| Finding | Root | Fix | Commit |
+|---|---|---|---|
+| B (P1): a build that finds its ontologies (the roots, the ontology cache) whose `hp.obo` the system refuses to read (a refusal that holds: `chmod 000` under an account without the DAC capabilities) skipped the file and downloaded: offline its last words said "no hpo file was found" with the fetch's `URLError` text; with a source reachable it published a workspace of another HPO release (`hp/releases/2099-01-01` in `kg.provenance`), exit 0. The same at `0dee47b4` | `enumerate_candidates` logged and skipped a candidate whose identity scan the system refused, and `select_and_load` downloads when no candidate is left; the scan's refusal was an untyped `OntologyResolutionError`, so nothing could tell it from a file that is not an ontology | `resolver.OntologyReadRefusedError` (the path, the `OSError`, the verb), raised by `_system_refused`; `select_ontology_file` refuses on a file under the roots that its name claims for the slot (`_listed(keep_refused=True)`: a file whose declaration cannot be read is its name's, as one that declares nothing is), before any candidate is taken or the caller downloads. The listing (`enumerate_candidates`) logs and skips as before | `07f661e4` |
+| A (P2): such a refusal of a file named (`--source`, `--hpo-path`, `--mondo-path`, a service build) stopped the build as "Ontology selection stopped the build:" with the file's server path ("a server path" on the page), exit 2; fix round 2's role words came only for a refusal that began after the scan | The scan's refusal reached the command as an ontology selection error | `workspace_build._selected`: the scan's refusal is `_read_refused`'s `BuildRefused`, "The HPO ontology (hp.obo) cannot be read (permission to read it is denied). Ask the administrator to check the file's permissions, then try again. Nothing was written.", exit 1, logged once (the resolver's record, marked as said); a refused check is "cannot be checked" | `07f661e4` |
+| C (P1, a regression of fix round 2): under a locale whose encoding has no "¦" (`LC_ALL=C` without Python's UTF-8 mode; Windows' cp950, cp936, cp932 and cp949), a service build whose input read the system refused showed Python's traceback ("PermissionError: [Errno 13] …") in its record, status and the build form's "Not built" line | `logger.SAID_MARK` was "¦ " (U+00A6): a job's standard error is written in its locale's encoding, which wrote it "\xa6 ", so `OutputTail` never matched it | `SAID_MARK = "\|: "`, ASCII as `TRACEBACK_MARK` ("\| ") is; neither starts the other | `e7fd4f6e` |
+| D (P2), its gene-file half: a file of a K01-built workspace named by path or found and kept here, whose record holds no release of it, read "○ Not declared" (the gene file kept with a receipt asked 2026-09-01) or "2026-11-03" (MONDO) in Workspaces where Sources read "2026-09-01 (asked)" and "2026-11-03 (read now)" | `recorded_version_html` gave such a file to today's words (the version it declares), not to Sources' renderer for the same listing item | `sources_view.release_html` on the store's listing item (`item=`); a workspace built before K01 and a file not kept here read as before | `2acbe59d` |
+
+**D's other half, not changed, with its reason:** a disease annotations file kept before K01 (`cd2b1d339252`:
+`#hpo-version:` 2026-08-01, `#version:` 2026-09-02) reads "2026-09-02" in Sources, at both levels, and "2026-08-01"
+in the build form's option and trio ("HPO 2026-08-01 (read now)"), the build record's trio and Workspaces details.
+Sources and the build form disagree there by design: the Sources listing reads no data file (D1.12, the owner's
+decision 5: phenotype.hpoa's release from a bounded head read "only where the trio is shown or built"), and its
+Version is "recorded, else read now, else `release_words(declared_version)`" (D1.7), which for phenotype.hpoa is its
+`#version:` (`release-of/1` keeps that its declared version). No Workspaces value agrees with both, and Workspaces
+keeps the release its record holds (fix round 2, P2-1). The ways out change a design decision and are the owner's:
+the listing reads that head too (D1.12), or its Version cell says such a value as a declared version rather than a
+release, "Declares 2026-09-02; release not recorded" (D1.7's words), or it stays as it is.
+
+**Where the words changed** (both guides have a dated line): the build's last words, its job and the build form's
+"Not built" line for an ontology file the system refuses at the check that identifies it, and a found one is never
+passed over (§4.5); Workspaces details' Version for MONDO and a gene annotations file named by path or found and kept
+here (§4.14). A job's service log draws a said refusal's traceback after "|: " (was "¦ ").
+
+**An older test moved on purpose** (a dated comment): the record-reading test's two pins of MONDO and the gene file
+named by path or found (now "2026-11-03 (read now)" and "2026-09-01 (asked)", as Sources reads them).
+
+**Checks.** The 5 new tests and the moved one against an archive of `5d72071d` with this round's test files: 6
+failed, each at its finding's point; at the head all pass. Real refusals before and after (EACCES as root without
+`CAP_DAC_OVERRIDE` and `CAP_DAC_READ_SEARCH`, the third probe's scripts copied): B with a loopback source, `5d72071d`
+exit 0 and a workspace of `hp/releases/2099-01-01` published after 1 request, the head exit 1, the role's words, no
+request, nothing published, offline the same; A by `--source` and by `--mondo-path` exit 1 with the role's words, a
+service build `5d72071d` exit 2 "Ontology selection stopped the build: a server path …", the head exit 1 with the
+role's words in its record, status and page; C under an ASCII locale, the head's record, status and page with no
+Python text; D on real builds, the gene file and MONDO of the path-named and found workspaces as Sources reads them,
+the rest unchanged. The related files once, in the foreground, one process at a time: test_webui_datasets 132 (the
+moved pins first failed, then passed), the ontology tests (resolver, selection, imports and role, version promise,
+provenance pins, dataset record, download policy, the probe's download phase) 403, test_job_slots with
+test_package_export, test_cross_layer_case and test_webui_datasets_packages 209, test_workspace_build_job with
+test_job_start_one_reading 39, test_build_provenance with test_workspace_build_record 92: 875 passed (and 148 again
+after a rename lint asked for). lint-imports 5 kept; ruff 0 new per file and rule against `0dee47b4` (9069 → 9066).
+
+**Not checked:** Windows itself (C simulated by an ASCII locale); a browser (no layout change; the changed Version
+words are unit-pinned and read on real builds); real releases; the GB10; the whole suite; an external review.
+
+**Recorded, not fixed:** a file under the roots whose read the system refuses and whose name claims no ontology, or
+another one, is still logged and skipped by a selection (its declaration cannot be read: an unreadable
+`ontology.obo` that declares HPO would be passed over); by code reading, `--force-download` with a refused `hpo.obo`
+in the cache refuses as "is already there and is not a hpo file (it declares '(unidentifiable)')" (pre-existing,
+the download's own check); a workspace built before K01 still
+reads a kept file's declared version in Workspaces where Sources reads its release (D1.11, "keeps today's words");
+by code reading, a job's own non-ASCII words (a "›" in a refusal) reach its record escaped under an ASCII locale
+(pre-existing); the third probe's `ce0.py` counts lines by the old mark ("\u00a6 "), so it reads "|: " lines as
+unmarked.
