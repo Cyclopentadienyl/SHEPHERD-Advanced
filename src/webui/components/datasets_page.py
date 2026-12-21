@@ -685,48 +685,78 @@ BUILT_BY_PATH = "Built from files named by path: no receipt"
 VERSION_HELP = "ds-ws-src-version"
 
 
+#: The build record's HPO trio part of each role it holds (`workspace_build.hpo_trio`).
+_TRIO_PART = {"hpo": "ontology", "phenotype_hpoa": "phenotype_hpoa",
+              "genes_to_phenotype": "genes_to_phenotype"}
+
+
+def _recorded_release(section: Mapping[str, Any], role: str,
+                      facts: Mapping[str, Any]) -> tuple[str | None, str | None]:
+    """The release a file had at build and how it is known, from its build record (K01 part 2,
+    fix round 2, P2-1): the HPO trio's part for HPO, phenotype.hpoa and the gene file (the
+    release the build parsed, or the one its receipts recorded as asked: `hpo_trio`), whatever
+    named the file and whatever its receipts hold; else its receipts' (`facts`). (None, None)
+    for none: MONDO named by path or found, whose record holds the version it declared only
+    (the dataset record's, which today's words say)."""
+    trio = section.get("hpo_trio")
+    part = trio.get(_TRIO_PART.get(role, "")) if isinstance(trio, Mapping) else None
+    if isinstance(part, Mapping) and isinstance(part.get("release"), str) and part["release"]:
+        return part["release"], str(part.get("basis") or "")
+    if facts.get("release"):
+        return str(facts["release"]), str(facts.get("basis") or "")
+    return None, None
+
+
 def recorded_version_html(row: Mapping[str, Any], role: Any, digest: Any, *,
                           kept: bool = False) -> str | None:
     """**The release a file had at build, as its build record says it** (D1.11), from the
     workspace's build record (`WorkspaceItem.build`'s ``sources``,
     `artifacts.BUILD_SOURCES_RULE`; read as written, never looked up in this store by its
-    receipts' names), in Sources' words for the same facts (`sources_view.file_release`): the
-    release its receipts record, with how it is known ("2026-08-01 (asked)", "2026-11-03 (read
+    receipts' names), in Sources' words for the same facts (`sources_view.file_release`,
+    `SHORT_BASIS`): the release, with how it is known ("2026-08-01 (asked)", "2026-11-03 (read
     now)"), "▲ Receipts disagree", else the version its newest receipt declared ("○ Not
     declared" for none). ", recorded where it was built" after it for a workspace a package
     brought (this server got its files again, with none of those facts), ", recorded at build"
     for a file this store no longer keeps (`kept`). "Built from files named by path: no
     receipt" for an annotation file not kept here that the build named by path (or found by
-    itself). None where the record says nothing of this file (a workspace built before K01, a
-    section not read, another digest, a file named by path and kept here): today's words then,
-    the version the store's receipts say it declares. *K01 part 2, fix round 1 (F1, PI-3,
-    2026-12-21): it was read only for an annotation file not kept here, and said the version
-    it declared, so a kept file read its declared version under Sources' ⓘ, which says the
-    release, and the release a Get asked for reached no page of a server that imported the
-    workspace.*"""
+    itself), after its release where the record says one. None where the record says nothing of
+    this file (a workspace built before K01, a section not read, another digest, a file named by
+    path with no release recorded and kept here): today's words then, the version the store's
+    receipts say it declares. *K01 part 2, fix round 1 (F1, PI-3, 2026-12-21): it was read only
+    for an annotation file not kept here, and said the version it declared, so a kept file read
+    its declared version under Sources' ⓘ, which says the release, and the release a Get asked
+    for reached no page of a server that imported the workspace.* *K01 part 2, fix round 2
+    (P2-1, 2026-12-21): it read the receipts' facts only, so a file named by path and kept
+    here, and one built from receipts written before K01, read the version they declared
+    ("Disease annotations 2026-09-02") while the record's HPO trio held the release the build
+    parsed (2026-09-01, 2026-08-01); every K01-built file now reads the record's release
+    (`_recorded_release`), whatever named it and whatever its receipts hold.*"""
     section = (row.get("build") or {}).get("sources")
     roles = section.get("roles") if isinstance(section, Mapping) else None
     entry = roles.get(role) if isinstance(roles, Mapping) else None
     if not isinstance(entry, Mapping) or entry.get("sha256") != digest:
         return None
-    if entry.get("named_by") != "store":
-        return (r.status_mark("neutral", BUILT_BY_PATH)
-                if not kept and role in r.ANNOTATION_ROLES else None)
-    receipts = [x for x in entry.get("receipts") or () if isinstance(x, Mapping)]
-    if not receipts:
-        return None
+    store_named = entry.get("named_by") == "store"
+    receipts = ([x for x in entry.get("receipts") or () if isinstance(x, Mapping)]
+                if store_named else [])
     imported = isinstance(row.get("imported"), Mapping) and bool(row["imported"].get("imported_at"))
     where = RECORDED_THERE if imported else None if kept else RECORDED_AT_BUILD
     tail = f", {where}" if where else ""
-    facts = sv.file_release(str(role), {"receipts": receipts})
+    facts = (sv.file_release(str(role), {"receipts": receipts}) if receipts
+             else {"basis": None, "release": None, "declared": None})
     if facts["basis"] == "disagree":
         return r.status_mark("warn", f"{sv.RECEIPTS_DISAGREE}{tail}")
-    if facts["release"]:
-        basis = sv.SHORT_BASIS.get(str(facts["basis"]), "")
-        if not basis:
-            return r.bound_html(f"{facts['release']}{tail}")
-        return (r.bound_html(facts["release"])
-                + f' <span class="shep-muted">{r.e(basis)}</span>{r.e(tail)}')
+    by_path = (r.status_mark("neutral", BUILT_BY_PATH)
+               if not store_named and not kept and role in r.ANNOTATION_ROLES else "")
+    release, basis = _recorded_release(section, str(role), facts)
+    if release:
+        short = sv.SHORT_BASIS.get(str(basis), "")
+        said = (r.bound_html(f"{release}{tail}") if not short
+                else r.bound_html(release) + f' <span class="shep-muted">{r.e(short)}</span>'
+                + r.e(tail))
+        return f"{said} {by_path}" if by_path else said
+    if not receipts:
+        return by_path or None
     declared = facts["declared"]
     if isinstance(declared, str) and declared:
         shown = r.release_words(declared) or declared
