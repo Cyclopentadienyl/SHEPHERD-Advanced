@@ -55,8 +55,14 @@ TRACEBACK_MARK = "| "
 #: job says itself, by its class** (``extra={SAID: True}``; K01 part 2, fix round 2, P1-1,
 #: 2026-12-21): no line a job script prints of its own starts so either, and the runner's tail
 #: keeps these lines out, saying nothing for them (`training_manager.OutputTail`); the service log
-#: keeps them whole.
-SAID_MARK = "¦ "
+#: keeps them whole. **ASCII, as `TRACEBACK_MARK` is** (K01 part 2, fix round 3, the third probe's C;
+#: BACKLOG 123, 2026-12-21): a job's standard error is written in its locale's encoding, so a mark
+#: that encoding lacks reaches the runner as other text and the tail keeps the traceback. Until then it
+#: was "¦ " (U+00A6), which an ASCII locale (``LC_ALL=C`` without Python's UTF-8 mode) and Windows'
+#: cp950, cp936, cp932 and cp949 write as "\xa6 ": the job's record, status and the build form's "Not
+#: built" line showed Python's traceback. A line drawn after `TRACEBACK_MARK` never starts with it,
+#: nor it with that mark.
+SAID_MARK = "|: "
 #: The record attribute that marks such a record (``logger.warning(..., exc_info=exc,
 #: extra={SAID: True})``).
 SAID = "said_by_class"

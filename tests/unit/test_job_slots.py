@@ -683,6 +683,58 @@ def test_a_traceback_logged_with_a_refusal_said_by_its_class_is_the_service_logs
     assert unsaid_lines[1].startswith(job_logger.TRACEBACK_MARK)
 
 
+
+#: A job script's child that logs a refusal it says by its class, then says it (the build's last words).
+_SAID_CHILD = """
+import logging, sys
+from src.utils.logger import SAID, job_logging
+job_logging("%(asctime)s - %(name)s - %(levelname)s - %(message)s")
+log = logging.getLogger("src.kg.workspace_build")
+try:
+    raise PermissionError(13, "SYSTEM_TEXT", "/srv/store/genes_to_phenotype/abc/genes_to_phenotype.txt")
+except PermissionError as error:
+    log.warning("The gene annotation file (genes_to_phenotype.txt) cannot be read (permission to read "
+                "it is denied): /srv/store/genes_to_phenotype/abc/genes_to_phenotype.txt",
+                exc_info=error, extra={SAID: True})
+print(sys.stderr.encoding)
+sys.stderr.write(sys.argv[1] + "\\n")
+"""
+
+
+def test_a_refusal_said_by_its_class_is_kept_out_of_the_tail_whatever_the_locales_encoding():
+    """**K01 part 2, fix round 3 (the third probe's C; BACKLOG 123, 2026-12-21)**: the mark a said
+    refusal's traceback is drawn after (`logger.SAID_MARK`) is ASCII, as `TRACEBACK_MARK` is, so it
+    reaches the runner as written whatever encoding the job's locale gives its standard error: a
+    child whose locale is ASCII (``LC_ALL=C`` with Python's UTF-8 mode and locale coercion off; Windows'
+    cp950, cp936, cp932 and cp949, which a guide's target environment has, lack U+00A6 too) still has
+    its traceback kept out of the tail, so the job's record, status and the build form's "Not built"
+    line read the class words, never Python's text. At 5d72071d the mark was "¦ ", which such a
+    stderr writes as "\\xa6 ", so the tail kept the traceback ("PermissionError: [Errno 13] …")
+    before the job's words, where ba21901c had said "An unexpected error … Ref: PermissionError"."""
+    from src.utils import logger as job_logger
+
+    words = ("The gene annotation file (genes_to_phenotype.txt) cannot be read (permission to read it "
+             "is denied). Ask the administrator to check the file's permissions, then try again. "
+             "Nothing was written.")
+    env = {key: value for key, value in os.environ.items()
+           if key not in ("PYTHONIOENCODING", "LANGUAGE") and not key.startswith("LC_")}
+    env.update(LC_ALL="C", LANG="C", PYTHONUTF8="0", PYTHONCOERCECLOCALE="0")
+    done = subprocess.run([sys.executable, "-c", _SAID_CHILD, words], cwd=str(REPO), env=env,
+                          capture_output=True, text=True, errors="replace", timeout=120)
+    assert done.returncode == 0, done.stderr[-2000:]
+    assert done.stdout.strip().lower() in ("ascii", "ansi_x3.4-1968", "us-ascii"), done.stdout
+    lines = done.stderr.splitlines()
+    assert any("SYSTEM_TEXT" in line for line in lines), "the service log keeps the cause"
+    job = "build-20261221-000000-abcdef"
+    tail = tm.OutputTail(job)
+    kept = [k for line in ["Loading ontologies...", *lines] for k in tail.feed(line)] + tail.close()
+    assert kept == ["Loading ontologies...", lines[0], words], kept
+    assert not any(part in " ".join(kept) for part in ("SYSTEM_TEXT", "Errno", "Traceback",
+                                                       "PermissionError", "unexpected"))
+    for mark in (job_logger.SAID_MARK, job_logger.TRACEBACK_MARK):
+        for codec in ("ascii", "cp950", "cp936", "cp932", "cp949", "cp1252"):
+            assert mark.encode(codec).decode(codec) == mark, (mark, codec)
+
 def test_every_job_script_sets_its_logging_up_as_a_job_script():
     """Each script the runner starts (`JOB_TYPES`) sets its logging up with
     `logger.job_logging`, so a traceback it logs is drawn after its mark and its tail
