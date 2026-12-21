@@ -636,7 +636,11 @@ def _digest_entry(root: Path, role: str, directory: Path) -> StoredSource:
                             f"{path.name} is not a regular file")
     for receipt in receipts:
         if receipt.size_bytes != info.st_size or receipt.filename != path.name:
-            problems.append(f"the receipt {receipt.file_name()} describes {receipt.size_bytes:,} "
+            # Named by the file read (`Receipt.name`, as a build names it since K01 fix round
+            # 3), never by the name its fields would give a new one (`file_name()`, until
+            # 2026-12-21: a receipt whose file name its fields do not give back was named as
+            # another).
+            problems.append(f"the receipt {receipt.name} describes {receipt.size_bytes:,} "
                             f"bytes named {receipt.filename}, and the file is {info.st_size:,} "
                             f"bytes named {path.name}")
     return StoredSource(role, sha256, path, info.st_size, tuple(receipts),

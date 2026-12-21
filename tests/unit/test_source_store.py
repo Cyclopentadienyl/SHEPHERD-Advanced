@@ -339,6 +339,26 @@ class TestListAndResolve:
         with pytest.raises(SourceRefused, match="describes"):
             source_store.resolve(root, "phenotype_hpoa", kept.sha256)
 
+    def test_a_receipt_describing_other_bytes_is_named_by_the_file_read(self, root):
+        """2026-12-21 (after the N3 merge, `0dee47b4`; K01 fix round 3's recorded line): the
+        problem of a receipt that describes other bytes named it by `Receipt.file_name()`,
+        the name its fields would give a new receipt, so a receipt kept under another name (a
+        copy, a hand edit, its job id or time changed) was named as a file that is not there.
+        It names the file read (`Receipt.name`), as the build record names it since K01 fix
+        round 3."""
+        kept = self._kept(root)
+        [written] = kept.path.parent.glob("receipt-*.json")
+        held = json.loads(written.read_text(encoding="utf-8"))
+        held["size_bytes"] = 7
+        read = written.with_name("receipt-20261129T071505Z-sources-9.json")
+        read.write_text(json.dumps(held), encoding="utf-8")
+        written.unlink()
+        [entry] = source_store.list_store(root)
+        assert entry.problem == (
+            f"the receipt {read.name} describes 7 bytes named phenotype.hpoa, and the file is "
+            f"{kept.size_bytes:,} bytes named phenotype.hpoa"), entry.problem
+        assert written.name not in entry.problem and not entry.buildable
+
     @pytest.mark.parametrize("content,words", [
         (b"{not json", "cannot be read"),
         (json.dumps({"format": "other/1"}).encode(), "cannot be read"),
