@@ -208,6 +208,15 @@ NONE_YET = "None yet. Get it, or add one below."
 NONE_YET_RUNNING = "None yet: the download is under way."
 #: The next steps after a file was not kept (§5.6.1 item 4).
 NEXT_AFTER_FAILURE = "Retry, change the source, or add the file from the import folder."
+#: **A failed release item's ways forward** where its reason names none (K01 part 2, fix round 2,
+#: P3-3): its Retry asks the address its Get recorded, never the source in effect (D1.6), so a
+#: changed source does not move it; another address is another Get a release….
+NEXT_AFTER_RELEASE_FAILURE = ("Retry asks the same address again. Get a release… with another "
+                              "address, or add the file from the import folder.")
+#: After a Retry that gets a release item again (K01 part 2, fix round 2, F9): where from, the
+#: answer's ``release_addresses`` (`source_acquisition.retry`), by its host as the Get line says it.
+RETRIED_FROM = ("{name} is fetched again from the address its Get recorded, on {host}, whatever "
+                "its source is now.")
 #: **The way forward for an item an older job record holds as a file sent from a browser**
 #: (`source_acquisition.UPLOAD_RETIRED`): the owner's rule of 2026-12-01 retired that path, so
 #: such an item is never retried and never left unsaid. Until 2026-12-02: "Send the file again
@@ -1335,8 +1344,12 @@ def failure_html(data: Mapping[str, Any], role: str) -> str:
     # reason, a release item's among them (nothing listening, a destination refused, a store
     # that refused the write), takes the generic ways forward, as a url item's does (K01 part 2,
     # fix round 1, F4, 2026-12-21: a release item had none).
+    # A release item's Retry asks its recorded address again, so its generic ways forward name
+    # what changes its next fetch (K01 part 2, fix round 2, P3-3).
     own = bool(item.get("steps"))
-    generic = UPLOAD_RETIRED if sent else "" if own else NEXT_AFTER_FAILURE
+    generic = (UPLOAD_RETIRED if sent else "" if own
+               else NEXT_AFTER_RELEASE_FAILURE if choice.get("choice") == "release"
+               else NEXT_AFTER_FAILURE)
     then = way_forward(cause, "add the file from the import folder" if sent else "retry") or generic
     return r.job_state_html("failed", lead, then=then, rows=rows,
                             keep=f"{job.get('job_id')}:{role}")
@@ -1873,10 +1886,17 @@ def _on_get(drawn: Mapping[str, Any], data: Mapping[str, Any], request: gr.Reque
         return [None, {"kind": "error",
                        "words": _said(result.get("error") or "Nothing was started.", roots)}]
     again = result.get("not_retried") or {}
-    said = ({"kind": "neutral", "words": "Not retried: " + ", ".join(
+    words = ["Not retried: " + ", ".join(
         f"{ROLE_NAMES.get(role, role)} was a browser upload, which no longer exists, so add "
         "the file from the import folder"
-        for role in sorted(again)) + "."} if again else None)
+        for role in sorted(again)) + "."] if again else []
+    # A release item is got again from the address its Get recorded (K01 part 2, fix round 2,
+    # F9: nothing said so, while the source in effect may have changed since).
+    addresses = result.get("release_addresses") or {}
+    words += [RETRIED_FROM.format(name=ROLE_NAMES.get(role, role),
+                                  host=urlsplit(str(url)).hostname or str(url))
+              for role in SOURCE_ROLES for url in [addresses.get(role)] if url]
+    said = {"kind": "neutral", "words": " ".join(words)} if words else None
     return [spent, said]
 
 

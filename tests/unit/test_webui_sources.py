@@ -2683,7 +2683,12 @@ def test_a_failed_release_item_whose_reason_has_no_step_says_the_generic_ways_fo
             _no_job(monkeypatch, job)
             data = sv.read_sources(operator=True)
             lead = _text(sv.failure_html(data, "mondo")).split(r.DETAILS_WORD)[0].strip()
-            assert lead == f"✕ Not kept. {reason} {sv.NEXT_AFTER_FAILURE}", (choice, lead)
+            # K01 part 2, fix round 2 (P3-3, 2026-12-21): a release item's generic ways forward
+            # name what changes its next fetch; its Retry asks the recorded address again.
+            if choice == "release":
+                assert "change the source" not in lead and "Get a release…" in lead, lead
+            ways = sv.NEXT_AFTER_RELEASE_FAILURE if choice == "release" else sv.NEXT_AFTER_FAILURE
+            assert lead == f"✕ Not kept. {reason} {ways}", (choice, lead)
 
 
 def test_get_a_release_judges_its_one_address_by_the_downloads_destination_rule(
@@ -2819,3 +2824,31 @@ def test_more_releases_counts_a_ready_file_whose_receipts_disagree(releases):
     html = sv.roles_table_html({**data, "files": files}, None, {}, {}, ticks_on=True)
     assert sv.file_release("genes_to_phenotype", torn)["basis"] == "disagree"
     assert _version(html, "genes_to_phenotype") == "2026-09-01 (asked) +1 more"
+
+
+def test_a_retry_of_a_release_item_says_it_fetches_from_the_address_its_get_recorded(
+        store, monkeypatch):
+    """**F9**: a Retry gets a release item again from the address its record holds, never the
+    source in effect (D1.6); the service's answer names it (``release_addresses``), and the line
+    beside Get now says so, by its host as the Get line does: "MONDO is fetched again from the
+    address its Get recorded, on mirror.example, whatever its source is now." At ba21901c the
+    page dropped the answer's addresses and said nothing (the UI probe's F9)."""
+    from tests.fixtures.operator_access import operator_request
+
+    recorded = "https://mirror.example/mondo/releases/2026-11-03/mondo.obo"
+    monkeypatch.setattr(source_acquisition, "retry", lambda job_id: {
+        "success": True, "job_id": OTHER_JOB, "status": "running", "error": None,
+        "release_addresses": {"mondo": recorded}})
+    job = _job("failed", items=(("mondo", "release"),),
+               progress={"items": {"mondo": {"level": "none", "reason": "x"}}})
+    job["inputs"]["items"][0].update(release="2026-11-03", urls=[recorded], address="configured",
+                                     retry_of=None)
+    _no_job(monkeypatch, job)
+    data = sv.read_sources(operator=True)
+    drawn = sv.plan(data, {}, {}, OPERATOR)
+    assert drawn["act"] == "retry"
+    spent, said = sv._on_get(drawn, data, operator_request(monkeypatch))
+    assert spent == [] and said == {"kind": "neutral", "words": (
+        "MONDO is fetched again from the address its Get recorded, on mirror.example, whatever "
+        "its source is now.")}
+    assert _said(sv.foot_note_html(drawn, data, said)).startswith("○ MONDO is fetched again")
