@@ -902,3 +902,150 @@ reads a kept file's declared version in Workspaces where Sources reads its relea
 by code reading, a job's own non-ASCII words (a "›" in a refusal) reach its record escaped under an ASCII locale
 (pre-existing); the third probe's `ce0.py` counts lines by the old mark ("\u00a6 "), so it reads "|: " lines as
 unmarked.
+
+### Fix round 4 of part 2 (2026-12-21)
+
+**2026-12-21. BACKLOG 123, part 2, fix round 4: the fourth probe of `182beac2` (E, F, G, H, I, D, D2, J)**, fixed in
+three commits (code and tests), each at its shared root, with regression tests that fail at `182beac2` and pass at
+their commit. On `wt/k`, not merged into `main`, not reviewed externally, not accepted on the GB10, not deployed;
+synthetic data only, every test, build and probe with only loopback up. The sections above stay as written; where
+this round changes what they say, it is said here.
+
+Three rounds of probes each found one more file-system call on the build's inputs that a refusal of the system
+slipped past (fix round 2's P1-1 parse, fix round 3's identity scan, now E, F, G and H). This round fixes the
+boundary once, from a table of **every** call the build makes on its four inputs (hp.obo, mondo.obo,
+phenotype.hpoa, the gene file), from the command's arguments to the publish, by every way a file comes in: the
+store (`--source`, `--sources-dir`), the path flags and `--external-dir`, a file found under the configured roots or
+the ontology cache, the build's own download into the cache and `--force-download`, and the service's start and its
+child. The table, each call's site at `182beac2`, how a refusal was handled there and how now, and the test that
+pins it, is in the round's report; its summary:
+
+| Finding | Root | Fix | Commit |
+|---|---|---|---|
+| E (P1): a found build whose ontology folder the system refuses to list (0300: listed by no one; 0000) passed over the `hp.obo` in it: 0300 downloaded and published another release (`hp/releases/2099-01-01`), exit 0; 0000 ended with Python's `PermissionError` and a traceback. The same at `0dee47b4` | `resolver._listed` logged a refused root with the system's text and went on, so the selection found nothing and the build downloaded; the download's check of its target (`loader._download_ontology`, `target.exists()`) raised the system's error | A root's check and listing are typed (`OntologyReadRefusedError`, `where` FOLDER) and, in the selection's listing (`keep_refused`), stop it: "The folder cache, searched for the HPO ontology, cannot be listed (permission to list it is denied). …", exit 1, nothing fetched | `529921a6` |
+| F (P1): a path-flag build whose named file sits in a folder the account may not search ended with Python's `PermissionError` and a traceback, for each of the four roles | `select_ontology_file`'s `path.exists()` for a named ontology and `check_request`'s `Path(given.path).is_file()` for an annotation file raised the system's error, before any typed check | The named ontology's check is typed (`resolver.checked_exists`) and said by its role; `check_request` says a refused annotation check by its class as that role's problem ("The gene annotation file (genes_to_phenotype.txt) cannot be checked (permission to check it is denied). …"), the build's refusal reason `READ_REFUSED`'s, and so does the service's form check | `529921a6` |
+| G (P1): a found build skipped a refused `hp_2026-09-01.obo` (its name does not name the slot) and downloaded and published another release, exit 0 | The name rule of fix round 3: a refused file stopped the selection only when its file name claimed the slot | **No name rule**: in the selection's listing every refused file with an ontology suffix that is not hidden stops it, named by its role when its name claims the slot, else by its file name: "The file hp_2026-09-01.obo, in a folder searched for the HPO ontology, cannot be read (…)" | `529921a6` |
+| H (P1): a found `hp.obo` that is a symlink loop ended with "RuntimeError: Symlink loop from '<path>'" | `entry.resolve()` was guarded by `except OSError`; Python 3.12's `Path.resolve` raises `RuntimeError` for a loop | `resolver._checked` takes that `RuntimeError` as the system's refusal (an `ELOOP`, N3's class "other"): "The HPO ontology (hp.obo) cannot be checked (the system could not check it). …" | `529921a6` |
+| Fix round 3's recorded `--force-download` case: a cached `hpo.obo` the system refuses to read refused as "is already there and is not a hpo file (it declares '(unidentifiable)')" with its server path, exit 2; a cache that cannot be listed made a cached `hpo.obo` "not a hpo file (it declares 'hp')" after MONDO had been fetched | The download's own listing was the lenient one and its target's identity check caught every error | The download checks the cache with the selection's listing (`keep_refused`) and its targets with the typed checks, before anything is fetched | `529921a6` |
+| I (P2): a store refusal that began after the service's start check put "An unexpected error, written to the service log … Ref: PermissionError" twice in the job's record, status and tail beside the store's own words | `source_store._refused` logged the exception unmarked, so the runner's tail called it unexpected | Marked as said (`system_refusals.SAID`, which `logger` re-exports since `src.config` cannot import `src.utils`); so is `server_settings._refused` (the `--sources-dir` check in a build job's child) | `c7d46b93` |
+| D (P2): Sources' Version read a declared version the release rule does not read as a release (phenotype.hpoa's `#version:` from a receipt written before K01) as a release, "2026-09-02", under an ⓘ that says the release | `release_html` fell back to the declared version as a bare value | Said as a declared version: "Declares 2026-09-02" (`sources_view.declared_html`; below) | `49daa365` |
+| D2 (P2): Workspaces gave a gene file named by path or found the store's receipt ("2026-09-01 (asked)") as if its build record held that release (its trio says none) | Fix round 3 (`2acbe59d`) read such a file as Sources reads the kept file | "○ Not recorded at build · kept here as 2026-09-01 (asked)" (below) | `49daa365` |
+| J (P2): the docs said "never passes over" without the name rule's limit | Fix round 3's docs commit | Corrected by new dated lines in BACKLOG 123 and both guides (this round's docs commit) | — |
+
+**The one rule, and where Python's own reading stays.** A call that raises the system's refusal (an `OSError` with an
+errno; Python 3.12's `RuntimeError` for a symlink loop from `Path.resolve`) is the build's refusal by N3's class at
+its step: "cannot be read" (a read), "cannot be checked" (a stat, `exists`, `is_file`, `is_dir`, `resolve`), "cannot
+be listed" (a folder); the file named by its role when the role is known (a file named for its slot, chosen, found
+with a name that names the slot, a download target), else by its file name ("The file …, in a folder searched for
+the …"), a folder by its name ("The folder …, searched for the …"); never a path; logged once, marked as said; exit 1;
+nothing published, nothing fetched, the staging removed. Reused, not added: `resolver._system_refused` and
+`OntologyReadRefusedError` (now with `where` and the stage words `STAGES`), `workspace_build._selected` (now around
+the whole selection, load and download step), `_read_refused` and `_read_input`; N3's classes. **Python's predicates
+keep reading ENOENT, ENOTDIR, EBADF and ELOOP as not there** (`exists`, `is_file`, `is_dir` return False; no errno
+table is added), so a named file that is itself a symlink loop still reads "does not exist" / "was not found" (the
+words of a missing file, as before: recorded below).
+
+**Which listing each caller uses.** `select_ontology_file` (the build's selection, and the library's `load_hpo`,
+`load_mondo`) and `OntologyLoader._download_ontology` (the fallback download and `--force-download`) list strictly
+(`enumerate_candidates(..., keep_refused=True)`): the first refusal stops them. `enumerate_candidates`' default stays
+lenient (logged once, skipped), for a listing a person chooses from; no caller in `src/` or `scripts/` uses it
+after this round, and the resolver's tests pin it.
+
+**The rows by way in** (the report's table has each site): the store (`--source`: the digest folder's check, its
+listing, each receipt's read, the file's `lstat`) already said N3's words, now marked as said (I); `--sources-dir`'s
+check is the data locations' rule (`server_settings.check_operator_directory`), N3's words for a refused check,
+marked as said; a named or stored file: its check (F), the identity scan's check and reads (fix round 3), the
+loader's check (now typed: "cannot be checked" where it said "cannot be read"), its open, its descriptor's
+duplicate and pronto's and the import scan's reads (fix round 2); an annotation file: `check_request`'s check (F)
+and the parse's one read (fix round 2); a found file: the root's check and listing (E), each entry's `resolve` (H)
+and identity scan (G); the download: its listing of the cache and its targets' `exists`, `resolve` and identity
+scan (E, the recorded case). **The download's writes are not reads, checks or listings** and stay outside this rule
+(recorded below): the cache's `mkdir`, the staging file's creation (and `create_staging_file`'s `stat` of the
+target, reached only after the target's own check passed), the transfer's `.part` writes and renames, and the
+verified file's replace.
+
+**The Version words: the author's decision within the design** (D1.7, D1.11, D1.12), for Codex's review. *Sources*
+(D1.7: "recorded, else read now, else `release_words(declared_version)`"): a value the release rule does not read as
+a release is said as a declared version, never as a release. Its full row words, "Declares 2026-09-02; not read as a
+release", are the file's details' (and the cell's title); the role's and the files' Version cells keep a value on
+one line (as "2026-09-01 (read now) +1 more"), so the cell says the shortest form, "Declares 2026-09-02", and the ⓘ's
+lead says that kind ('The release a file belongs to, or "Declares …" for a version not read as one.'). D1.12 is kept:
+the listing still reads no file, so a disease annotations file kept before K01 has no release in Sources, and the
+build form, the build record's trio and Workspaces read its head's 2026-08-01. What reads releases only does not
+change: "+N more" (a declared value is no release), the marks keyed on (role, product, release), Match the HPO release
+and the build form's options (its release read now from the head; under a select, the chosen file's facts say a
+declaration "not read as a release" as before). A store whose receipts record no release and declare bare dates
+(not releases by the rule) now reads "Declares 2026-09-01" where it read "2026-09-01". *Workspaces* (D1.11: "what was
+recorded at build"): the cell reads the build record alone. A file it holds no release of that this store keeps says
+that first, then the store's value as this server's receipt now, "○ Not recorded at build · kept here as 2026-09-01
+(asked)" (one " · ", front-loaded; "kept here, not declared" when the store knows none either), never the store's
+value alone; this revises fix round 3's `2acbe59d`. An ontology named by path or found reads the release its dataset
+record's declaration (recorded at build) gives by the release rule, as the build's HPO trio reads HPO's: MONDO
+"2026-11-03" (fix round 3 had "2026-11-03 (read now)" from the store's receipt), ", recorded at build" once it is not
+kept and ", recorded where it was built" for a package's workspace, as HPO's; a declaration the rule cannot read is
+"Declares …" there too. A workspace built before K01 keeps today's words. The Workspaces ⓘ says each kind (within
+the text budget).
+
+**This corrects fix round 3's docs** (new dated lines; the earlier ones stay as written): BACKLOG 123's "a build that
+finds its ontologies never passes such a file over" held only for a file whose name names the slot, and the guides'
+"never passes over a file there that the system refuses to read and whose name names that ontology: it stops with
+the same words" did not hold for a folder that cannot be listed or a symlink loop (Python's text). Since this round
+neither is passed over.
+
+**The intermittent browser test** (`test_webui_datasets_packages`, "every package state", "export-running read_only:
+a row is marked beside job", 2 of 3 runs at `182beac2` by the fourth probe): diagnosed, recorded, not changed. A scratch
+harness walked that state alone, every server write of the workspaces table logged: 1 finding in 54 walks (operator
+this time), at both window sizes of one walk (a lasting state, measured seconds apart after a resize and the walk's
+own idle and settle, the pointer at rest), and the cause is `aria-current` on the selected row (its look is the
+plain one). The last write the server made in that walk was the panel opening's unmarked table (after the run bar's,
+the page refresh's and a tick hand-off redraw's marked ones, all in the Datasets selection group), so the page ended
+showing an earlier answer than the last one written: a page-side ordering of the table's four writers, not the
+walk's wait. Recorded for the WebUI owner with the logs (the round's report).
+
+**Where the words changed** (both guides have dated lines): §4.5, the build's last words for a folder searched that
+cannot be listed or checked, any refused file found there, a symlink loop, a named file in a folder that cannot be
+searched, and `--force-download`; §4.14, Sources' Version for a declared version not read as a release and Workspaces'
+Version for a file its record holds no release of.
+
+**Older tests moved on purpose** (dated comments): fix round 3's MONDO selection beside a refused `hp.obo` (it stops
+now, the file named by its file name); the record-reading test's MONDO and gene pins; the details test's gene and
+not-kept MONDO; the role-folder test's MONDO; the store without release facts (`test_webui_sources`); fix round 3's
+D test (rewritten for D2); the `--sources-dir` job test (its traceback now marked as said).
+
+**Checks.** Before and after: the boundary's 16 new unit tests (one per row of the table that had none) at an archive
+of `182beac2` with this round's test files: 16 failed (DID NOT RAISE, Python's `PermissionError`, `RuntimeError: Symlink
+loop`, "is already there and is not a hpo file"), all pass; I's 22 (the store's resolve record, the late store
+refusal through the service, the `--sources-dir` job) failed, all pass; D's and D2's 15 failed, all pass. Real
+refusals (EACCES as root without `CAP_DAC_OVERRIDE` and `CAP_DAC_READ_SEARCH`, the fourth probe's scripts copied, a
+loopback source serving `hp/releases/2099-01-01`): by the command, E 0300 (`182beac2` exit 0, 1 request, 2099
+published) and 0000 (Python's text), H (`RuntimeError`), G (exit 0, 2099 published), `--force-download` with a refused
+cached `hpo.obo` (MONDO fetched, then "(unidentifiable)", exit 2) and with a cache that cannot be listed (MONDO
+fetched, then "it declares 'hp'"), F for the four roles (Python's text): at the head each exit 1 with the words
+above, no request, nothing published, no staging, no unmarked Python text, and the readable control publishes; by
+the service, I (the digest folder made 0600 right after the start): `182beac2` two "An unexpected error" lines, the
+head none and no Python text in record, status, tail or page. D and D2 on real builds (the fourth probe's world):
+Sources' `cd2b1d339252` "Declares 2026-09-02", the path-named and found workspaces' gene file "○ Not recorded at build ·
+kept here as 2026-09-01 (asked)" and MONDO "2026-11-03", the `--source` workspaces and the build form unchanged. The
+related files once, in the foreground, one process at a time: the ontology tests with test_job_slots,
+test_source_store and test_server_settings 815; test_workspace_build_job, test_job_start_one_reading and
+test_cross_layer_case 62; test_package_export 117; test_webui_datasets, test_webui_sources and test_webui_help 272
+(a first run 271 and 11 that this round's D2 moved, then those 16 again after the move) with
+test_webui_datasets_place 10; the docs tests 406 (test_docs_index, test_entry_documents, test_workspace_publish,
+test_data_locations_explicit, test_operator_access, and the guide and BACKLOG pins of test_server_settings and
+test_webui_datasets). lint-imports 5 kept; ruff 0 new per file and rule
+against `0dee47b4` (9069 → 9065).
+
+**Not checked:** Windows itself; a browser walk of the changed words (no layout change: the one-line cells' words
+are no longer than before, and the Workspaces cell wraps); real releases; the GB10; the whole suite; an external
+review; a real `EMFILE` or `EIO`.
+
+**Recorded, not fixed:** the download's writes into the cache (its folder, the staging file, the transfer's `.part`,
+the replace) raise the system's error or the transfer's "fetching … failed (PermissionError: …)" for a cache the
+account may read but not write (a write, outside this round's read/check/list rule; `download.py` is shared with the
+Datasets Get); a named file that is a symlink loop reads "does not exist" / "was not found" (Python's predicates read
+`ELOOP` as not there; the fourth probe's recorded words); `--sources-dir` (and every data location) naming a symlink
+loop says "cannot be resolved (RuntimeError: Symlink loop from …)" (`server_settings.check_operator_directory`, the
+data locations' K8-6 rule that a loop cannot be a directory; the settings' words, shared with Settings); by code reading, a
+refused read of the staging's own dataset record during the build's verify ends the build with Python's traceback (a
+read of the staging, not an input: `DatasetRecordRefused`, which no entry catches); the intermittent browser finding above (page-side); still the owner's: P3-1, XL-1,
+PI-4 / P2-2 and `src/kg/acquire.py`'s three reasons.

@@ -1074,6 +1074,23 @@ configured source in its place (a workspace of another release, published) or, o
 error. A job whose locale's encoding is not UTF-8 (an ASCII locale, Windows' cp950) keeps Python's text out of its
 record, status and "Not built" line too; the service log draws such a refusal's traceback after "|: ".
 
+*2026-12-21 (KG K01 part 2, fix round 4, BACKLOG 123; as above), correcting the paragraph before:* "never passes over"
+held there only for a file whose name names the ontology. Now a build never passes over anything the system refuses
+on its way to an input file, and stops with the refusal's class and step, exit 1, nothing fetched or published: a
+folder it searches (a configured root, the ontology cache) that cannot be listed or checked ("The folder cache,
+searched for the HPO ontology, cannot be listed (permission to list it is denied). …"; it had been passed over, and
+another release downloaded and published, or the command ended with Python's text); any file there with an ontology
+suffix that is not hidden and that the system refuses to check or read, whatever its name ("The file
+hp_2026-09-01.obo, in a folder searched for the HPO ontology, cannot be read (…)"); a file there that is a symlink
+loop ("The HPO ontology (hp.obo) cannot be checked (the system could not check it). …"); a file named by a path flag
+or `--external-dir` in a folder the account may not search ("The gene annotation file (genes_to_phenotype.txt)
+cannot be checked (permission to check it is denied). …"; Python's text before); and `--force-download` or the
+fallback download, whose check of the cache is the same, before anything is fetched. A named file that is itself a
+symlink loop still reads as not there ("does not exist", "was not found"). A download into a cache the account can
+read but not write still ends with the system's text (a write, not covered here). A build job's record and status no
+longer add "An unexpected error … Ref: PermissionError" beside a refusal of the source files folder or of a stored
+file that began after the build started.
+
 **`scripts/setup_demo.py`** publishes the demo the same way and **refuses an
 existing demo** (exit 1, nothing written: "setup_demo: refused: … is already
 there, …"): move it away, or name another folder with `--output-dir`. It used to
@@ -4463,6 +4480,16 @@ folder does not keep; a synthetic build has none).
   before K01 still reads in Sources the version it declares ("2026-09-02", its `#version:`; the Sources listing reads
   no file), while the build form, the build record and Workspaces read the HPO release it was made with
   ("2026-08-01").
+- *2026-12-21 (KG K01 part 2, fix round 4, BACKLOG 123; as above), correcting the item before:* Workspaces' Version
+  reads the build record alone. A file of a workspace built at K01 whose record holds no release of it and that this
+  store keeps says that first, then this server's receipt now: "○ Not recorded at build · kept here as 2026-09-01
+  (asked)" (a gene annotations file named by path or found; "kept here, not declared" when the store knows no release
+  either), never the store's value alone. MONDO named by path or found reads the release its dataset record's
+  declared version gives ("2026-11-03"; ", recorded at build" when this store no longer keeps it). In Sources, a
+  version a file declares that the release rule does not read as a release reads "Declares 2026-09-02" (the disease
+  annotations file kept before K01; its details say "…; not read as a release"), never as a release; the build form
+  still offers that file by the HPO release it was made with ("2026-08-01"). A workspace built before K01 reads as
+  before.
 
 **Evaluation data.** "Data versions (N) · in the results registry": the **Workspace** select (the
 page's workspace) with its dataset fingerprint, "The versions mapped against its graph: Test

@@ -1449,6 +1449,19 @@ stopped the build:」加上檔案的伺服器路徑與上面修正第 1 輪的�
 地區設定、Windows 的 cp950）也不會在紀錄、狀態與「Not built」那一行顯示 Python 的文字；服務日誌以「|: 」標示這類
 拒絕的 traceback。
 
+*2026-12-21（KG K01 第二部分修正第 4 輪，BACKLOG 123；同上），更正前一段：* 前一段的「不會略過」只對檔名指出該本體的檔案
+成立。現在建置不會略過通往輸入檔途中系統拒絕的任何東西，而是以拒絕的類別與下一步停止，結束碼 1，什麼都不下載、
+不發布：它搜尋的資料夾（設定的根目錄、本體快取）無法列出或檢查時（「The folder cache, searched for the HPO ontology,
+cannot be listed (permission to list it is denied). …」；原本會略過它，下載並發布另一個版本，或以 Python 的文字
+結束）；那裡任何副檔名為本體、不是隱藏檔、而系統拒絕檢查或讀取的檔案，不論檔名為何（「The file hp_2026-09-01.obo,
+in a folder searched for the HPO ontology, cannot be read (…)」）；那裡的檔案是循環的符號連結時（「The HPO ontology
+(hp.obo) cannot be checked (the system could not check it). …」）；以路徑旗標或 `--external-dir` 指名、而所在資料夾
+此帳號無法搜尋的檔案（「The gene annotation file (genes_to_phenotype.txt) cannot be checked (permission to check it
+is denied). …」；原本是 Python 的文字）；以及 `--force-download` 或備援下載，它對快取的檢查相同，在下載任何東西之前。
+本身就是循環符號連結的指名檔案，仍顯示為不存在（「does not exist」、「was not found」）。下載到此帳號可讀但不可寫
+的快取，仍以系統的文字結束（這是寫入，不在此列）。建置開始後才發生的 source files folder 或已保存檔案的拒絕，建置
+工作的紀錄與狀態不再多出「An unexpected error … Ref: PermissionError」。
+
 **`scripts/setup_demo.py`** 以同樣方式發布示範資料，並**拒絕已存在的示範資料**（結束碼 1，什麼都不寫出：
 「setup_demo: refused: … is already there, …」）：把它移走，或用 `--output-dir` 指名另一個資料夾。以前它會
 就地改寫沒有訓練紀錄的示範資料。
@@ -4214,6 +4227,14 @@ digest 在 source files folder 中找回（資料夾已不保存的檔案顯示�
   「○ Not declared」）。K01 之前保存的 disease annotations 檔，在 Sources 仍顯示它宣告的版本（「2026-09-02」，即它的
   `#version:`；Sources 的清單不讀取檔案），而建置表單、建置紀錄與 Workspaces 顯示製作它所用的 HPO 版本
   （「2026-08-01」）。
+- *2026-12-21（KG K01 第二部分修正第 4 輪，BACKLOG 123；同上），更正前一項：* Workspaces 的 Version 只讀取建置紀錄。
+  K01 建置的 workspace 中，紀錄未記錄其版本而這個保存處保存的檔案，先說明這一點，再顯示本伺服器目前的收據：「○ Not
+  recorded at build · kept here as 2026-09-01 (asked)」（以路徑指名或由建置自行找到的 gene annotations 檔；保存處也
+  不知道版本時為「kept here, not declared」），不再只顯示保存處的值。以路徑指名或自行找到的 MONDO，顯示其資料集紀錄
+  所記錄的宣告版本所對應的版本（「2026-11-03」；這個保存處不再保存時加上「, recorded at build」）。在 Sources 中，
+  檔案宣告、但版本規則不視為版本的值顯示為「Declares 2026-09-02」（K01 之前保存的 disease annotations 檔；其細節
+  顯示「…; not read as a release」），不再當成版本顯示；建置表單仍以製作它所用的 HPO 版本（「2026-08-01」）列出該
+  檔案。K01 之前建置的 workspace 顯示方式不變。
 
 **Evaluation data。** 「Data versions (N) · in the results registry」：**Workspace** 選單（頁面的 workspace）與其
 資料集指紋、「The versions mapped against its graph: Test measures a model on one of them.」，以及 registry 中對應
