@@ -4110,7 +4110,10 @@ def test_build_from_these_sources_opens_new_workspace_with_the_four_digests(rele
 
 def test_an_annotation_file_no_longer_kept_reads_its_version_as_its_build_recorded_it(releases):
     """**D1.11**: an annotation file the store no longer keeps reads the version its build
-    record's receipts said: "2026-09-02, recorded at build", "…, recorded where it was built"
+    record's receipts said (K01 part 2, fix round 1, F1 and PI-3, 2026-12-21: the release they
+    record, "2026-09-01", where the version it declares stood, and so for a kept file:
+    `test_workspaces_sources_version_is_the_release_its_build_recorded_under_its_own_help`):
+    "2026-09-02, recorded at build", "…, recorded where it was built"
     for a workspace a package brought (those receipts are the origin's, never joined to this
     store); a role the build named by path reads "Built from files named by path: no receipt";
     a workspace built before K01 (no ``sources`` section) keeps today's "○ Unknown", and so
@@ -4141,18 +4144,24 @@ def test_an_annotation_file_no_longer_kept_reads_its_version_as_its_build_record
         made["facts"]["sources"][2]["digest"] = kwargs.get("hpoa", gone)
         return made
 
-    assert cell(row(section=section())) == (f"Disease annotations 2026-09-02, recorded at build "
+    # K01 part 2, fix round 1 (F1, PI-3, 2026-12-21): the release the record says (2026-09-01),
+    # where the version the file declares (2026-09-02) stood; a kept file reads the record too.
+    assert cell(row(section=section())) == (f"Disease annotations 2026-09-01, recorded at build "
                                             f"{gone[:12]} ○ {r.NOT_KEPT_HERE}")
     brought = {"imported_at": "2026-12-21T08:00:00Z", "package": "pkg"}
     assert cell(row(section=section(), imported=brought)).startswith(
-        "Disease annotations 2026-09-02, recorded where it was built")
+        "Disease annotations 2026-09-01, recorded where it was built")
     assert cell(row(section=section(named_by="path"))).startswith(
         "Disease annotations ○ Built from files named by path: no receipt")
     assert cell(row(section=None)).startswith("Disease annotations ○ Unknown")
     assert cell(row(section=section(sha="f" * 64))).startswith("Disease annotations ○ Unknown")
     kept = row(section=section(sha=d["hpoa"]), hpoa=d["hpoa"])
-    assert cell(kept) == f"Disease annotations 2026-09-02 {d['hpoa'][:12]} From the import folder"
-    odd = dsp.sources_group_html({**data}, row(section=section(declared=ODD_MARKUP)))
+    assert cell(kept) == f"Disease annotations 2026-09-01 {d['hpoa'][:12]} From the import folder"
+    before_k01 = f"Disease annotations 2026-09-02 {d['hpoa'][:12]} From the import folder"
+    assert cell(row(section=None, hpoa=d["hpoa"])) == before_k01, "built before K01"
+    odd_section = section(declared=ODD_MARKUP)
+    odd_section["roles"]["phenotype_hpoa"]["receipts"][0].update(release=None, release_basis="none")
+    odd = dsp.sources_group_html({**data}, row(section=odd_section))
     assert "<img" not in odd and "&lt;img src=x onerror=alert" in odd
     assert "recorded at build" in _text(odd)
     listed = {"declared_releases": ({"role": "mondo", "declared_version": "releases/2026-11-03"},
@@ -4261,3 +4270,141 @@ def test_through_the_served_page_k01s_three_controls_act_for_an_operator_alone(r
                 _, fn, states = changed["_on_build_from"]
                 assert browser.state(fn.outputs[0]) == bf.FORM
             browser.close()
+
+
+def _k01_section(d, *, genes_release="2026-08-01"):
+    """A K01 build record's ``sources`` section as a ``--source`` build of the release store's
+    files writes it: MONDO's receipt from before K01, HPO's and the disease annotations'
+    releases declared, and the gene file's asked (`genes_release`)."""
+    def receipt(**facts):
+        return {"name": "receipt-20261221T074000Z-sources-x.json", "method": "download",
+                "acquired_at": "2026-12-21T07:40:00Z", **facts}
+
+    k01 = {"release_request": None, "release_rule": "release-of/1"}
+    return {"rule": "build-sources/1", "roles": {
+        "mondo": {"sha256": d["mondo"], "filename": "mondo.obo", "named_by": "store",
+                  "receipts": [receipt(declared_version="releases/2026-11-03")]},
+        "hpo": {"sha256": d["hp"], "filename": "hp.obo", "named_by": "store",
+                "receipts": [receipt(declared_version="hp/releases/2026-09-01",
+                                     release="2026-09-01", release_basis="declared",
+                                     product="hp.obo", **k01)]},
+        "phenotype_hpoa": {"sha256": d["hpoa"], "filename": "phenotype.hpoa", "named_by": "store",
+                           "receipts": [receipt(declared_version="2026-09-02", release="2026-09-01",
+                                                release_basis="declared", product="phenotype.hpoa",
+                                                **k01)]},
+        "genes_to_phenotype": {"sha256": d["genes"], "filename": "genes_to_phenotype.txt",
+                               "named_by": "store",
+                               "receipts": [receipt(declared_version=None, release=genes_release,
+                                                    release_basis="requested",
+                                                    product="genes_to_phenotype.txt",
+                                                    **{**k01, "release_request": genes_release})]}}}
+
+
+def test_workspaces_sources_version_is_the_release_its_build_recorded_under_its_own_help(releases):
+    """**K01 part 2, fix round 1 (F1, PI-3; BACKLOG 123, 2026-12-21)**: a workspace's Sources (4)
+    Version is the release each file had when the workspace was built, as its build record says
+    (D1.11's facts; the design's §2.4: release facts travel inside ``workspace_build.json``, and
+    an importing server shows them as recorded where the workspace was built), kept here or
+    not, with how it is known ("(asked)", "(read now)") as Sources says it; ", recorded where it
+    was built" for a workspace a package brought, whose files this server got again with none of
+    those facts; ", recorded at build" for a file this server no longer keeps. A workspace built
+    before K01 (no section) reads as before, the version each file declares. Its ⓘ is the
+    column's own and says this; Sources' ⓘ is unchanged. At 50987eb9 a kept file read its
+    declared version (disease annotations 2026-09-02, gene annotations ○ Not declared) under
+    Sources' ⓘ ("The release a file belongs to, else …"), and the asked release reached no page
+    of an importing server."""
+    from src.webui.components import help as h
+    from src.webui.components import sources_view as sv
+
+    d = releases
+    data = {**dsp.read_datasets()}
+
+    def cells(row):
+        html = dsp.sources_group_html({**data, "rows": [row]}, row)
+        rows = [_words(y) for y in re.findall(r"<tr>(.*?)</tr>", html)[1:]]
+        names = ("MONDO", "HPO", "Disease annotations", "Gene annotations")
+        return html, {name: next(x for x in rows if x.startswith(name + " ")) for name in names}
+
+    html, at_origin = cells(_ws_row(d, section=_k01_section(d)))
+    assert at_origin["MONDO"] == f"MONDO 2026-11-03 (read now) {d['mondo'][:12]} Downloaded"
+    assert at_origin["HPO"] == f"HPO 2026-09-01 {d['hp'][:12]} Downloaded"
+    assert at_origin["Disease annotations"].startswith(f"Disease annotations 2026-09-01 {d['hpoa'][:12]}")
+    assert at_origin["Gene annotations"] == f"Gene annotations 2026-08-01 (asked) {d['genes'][:12]} Downloaded"
+    # The column's own ⓘ, which says what the cells are; Sources' is unchanged.
+    head = re.search(r"<thead>.*?</thead>", html, re.S).group(0)
+    assert 'data-help="ds-src-version"' not in head and f'data-help="{dsp.VERSION_HELP}"' in head
+    title, text = dsp.PAGE_HELP[dsp.VERSION_HELP]
+    lead = text.split("\n")[0]
+    assert title == "Version" and "release each file had at build" in lead and "declares" in lead
+    assert "recorded at build, or where it was built" in text and "(asked)" in text
+    assert sv.TOPIC_HELP["ds-src-version"][1].startswith("The release a file belongs to")
+    assert h.budget_problems(text, h.TEXT_BUDGET) == ()
+    # A workspace a package brought: the facts as recorded where it was built.
+    brought = {"imported_at": "2026-12-21T08:00:00Z", "package": "pkg"}
+    _html, imported = cells(_ws_row(d, section=_k01_section(d), imported=brought))
+    assert imported["Gene annotations"].startswith(
+        f"Gene annotations 2026-08-01 (asked), recorded where it was built {d['genes'][:12]}")
+    assert imported["Disease annotations"].startswith(
+        "Disease annotations 2026-09-01, recorded where it was built")
+    # Built before K01: the version each file declares, as before.
+    _html, before = cells(_ws_row(d, section=None))
+    assert before["Disease annotations"].startswith(f"Disease annotations 2026-09-02 {d['hpoa'][:12]}")
+    assert before["Gene annotations"].startswith(f"Gene annotations ○ {r.NOT_DECLARED}")
+    # Every value escaped.
+    odd = _k01_section(d)
+    odd["roles"]["genes_to_phenotype"]["receipts"][0]["declared_version"] = ODD_MARKUP
+    odd["roles"]["phenotype_hpoa"]["receipts"][0]["release_basis"] = ODD_MARKUP
+    html = dsp.sources_group_html(data, _ws_row(d, section=odd))
+    assert "<img" not in html
+
+
+def test_match_and_the_options_say_a_refused_release_read_and_pick_nothing_silently(
+        release_store, monkeypatch, tmp_path):
+    """**K01 part 2, fix round 1 (PI-5; BACKLOG 123, 2026-12-21)**: where the release of a ready
+    file is read now (D1.12) and the system refuses the read, its release is not known: its
+    option says "Not known" (never the version it declares, a date its release is not), and
+    Match the HPO release picks no file of that role, since that file may be of the release
+    asked, and says why by N3's class and step (no silent pick, D1.9). The other role is
+    matched as before. Restored, Match says how many. At 50987eb9 Match picked the other file
+    and said nothing of the refused one, and its option read its declared version
+    (2026-09-02)."""
+    from src.data_sources import hpo_annotations
+    from src.webui.components import sources_view as sv
+
+    store = tmp_path / "sources"
+    shutil.copytree(release_store["store"], store)
+    monkeypatch.setenv("SHEPHERD_SOURCES_DIR", str(store))
+    (tmp_path / "ws").mkdir()
+    monkeypatch.setenv("SHEPHERD_WORKSPACES_ROOT", str(tmp_path / "ws"))
+    monkeypatch.setattr(dsp, "read_status", lambda: (None, "x"))
+    _no_build(monkeypatch)
+    d = release_store["d"]
+    hpoa = (SOURCE_FIXTURE / "phenotype.hpoa").read_bytes() + b"#a second copy, other bytes\n"
+    b = _keep(store, "phenotype_hpoa", hpoa, version="2026-09-02", at="2026-11-29T07:45:30Z",
+              job="sources-20261129-074530-f7f7f7", locator="https://x.test/phenotype.hpoa", k01=False)
+    data = bf.fresh_files({})
+    options = {v: k for k, v in bf.pick_choices(data, "phenotype_hpoa")}
+    assert options[b] == f"2026-09-01 · {b[:12]}"
+    values, filled, words = bf.match_values(_values(hpo=d["hp"]), data)
+    assert values["phenotype_hpoa"] is None and filled == ["genes_to_phenotype"]
+    assert words == "2 Disease annotations files of HPO 2026-09-01 are ready: choose one."
+    # The read of B's head refused by the system.
+    real = hpo_annotations.head_lines_of
+
+    def refused(path):
+        if Path(path).parent.name == b:
+            raise PermissionError(13, "SYSMARKER", str(path))
+        return real(path)
+    monkeypatch.setattr(hpo_annotations, "head_lines_of", refused)
+    data = bf.fresh_files({})
+    options = {v: k for k, v in bf.pick_choices(data, "phenotype_hpoa")}
+    assert options[b] == f"{sv.NOT_KNOWN} · {b[:12]}", options
+    assert options[d["hpoa"]] == f"2026-09-01 · {d['hpoa'][:12]}"
+    values, filled, words = bf.match_values(_values(hpo=d["hp"]), data)
+    assert values["phenotype_hpoa"] is None, "no silent pick of the other file"
+    assert filled == ["genes_to_phenotype"] and values["genes_to_phenotype"] == d["genes"]
+    assert words == (f"No Disease annotations file is picked: the release of {b[:12]} is not known "
+                     "(permission to read it is denied). Ask the administrator to check the file's "
+                     "permissions, then try again.")
+    for said in (words, str(bf.pick_choices(data, "phenotype_hpoa"))):
+        assert "SYSMARKER" not in said and "Errno" not in said and "2026-09-02" not in said

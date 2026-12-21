@@ -807,3 +807,82 @@ class TestFindingsFromTheHolisticReview:
                 tracemalloc.stop()
 
         assert peaks[1] < peaks[0] * 2 + 64 * 1024, f"peak grew with the file: {peaks}"
+
+
+class TestAReadTheSystemRefusesIsSaidByItsClass:
+    """**K01 part 2, fix round 1 (PI-1; BACKLOG 123, 2026-12-21)**: a read of an ontology file
+    the system refuses (a stored ``hp.obo`` or ``mondo.obo`` a ``--source`` build reads, the
+    service's build of New workspace… and Build from these sources…) is said by N3's class
+    (`src.config.system_refusals`) with its next step for the administrator, never the
+    exception's text, which named the path and the system's message ("(PermissionError: [Errno
+    13] <strerror>: '<path>')"): the build's last words, its job record and the build form's
+    ended line showed it at both access levels. The file and the exception go to the log once,
+    where it is caught. At 50987eb9 each case below failed."""
+
+    MARK = "SYSMARKER"
+
+    def _refuse(self, monkeypatch, path, errno_, *, at="open", skip=0):
+        """Refuse the system's `at` of `path` (its open after `skip` opens that worked, or its
+        stat) with `errno_`, as the system does, its message the marker a shown text must
+        never hold."""
+        import builtins
+        import os as _os
+
+        target, mark = str(path), self.MARK
+        if at == "stat":
+            real_stat = Path.stat
+
+            def stat(self, *args, **kwargs):
+                if str(self) == target:
+                    raise OSError(errno_, mark, target)
+                return real_stat(self, *args, **kwargs)
+            monkeypatch.setattr(Path, "stat", stat)
+            return
+        real_open = builtins.open
+        opened = []
+
+        def refused(file, *args, **kwargs):
+            if isinstance(file, (str, _os.PathLike)) and _os.fspath(file) == target:
+                opened.append(file)
+                if len(opened) > skip:
+                    raise OSError(errno_, mark, target)
+            return real_open(file, *args, **kwargs)
+        monkeypatch.setattr(builtins, "open", refused)
+
+    @pytest.mark.parametrize("errno_name,words,step", [
+        ("EACCES", "permission to read it is denied", "the file's permissions"),
+        ("EPERM", "permission to read it is denied", "the file's permissions"),
+        ("EIO", "the system could not read it", "the service log for the cause"),
+        ("EMFILE", "the server has too many open files", "the open-file limit"),
+    ])
+    @pytest.mark.parametrize("form", ["obo", "owl"])
+    @pytest.mark.parametrize("skip", [0, 1], ids=["its-first-bytes", "its-whole-read"])
+    def test_a_refused_read_says_its_class_and_step(self, tmp_path, monkeypatch, caplog,
+                                                     errno_name, words, step, form, skip):
+        import errno as errno_module
+        import logging
+
+        path = (obo(tmp_path / "hp.obo", ontology="hp") if form == "obo"
+                else owl(tmp_path / "hp.owl"))
+        self._refuse(monkeypatch, path, getattr(errno_module, errno_name), skip=skip)
+        with caplog.at_level(logging.WARNING), pytest.raises(OntologyResolutionError) as caught:
+            scan_identity(path)
+        said = str(caught.value)
+        assert said == (f"{path} cannot be read ({words}). Ask the administrator to check {step}, "
+                        "then try again.")
+        for system in (self.MARK, "Errno", "PermissionError", "OSError"):
+            assert system not in said, said
+        assert any(record.exc_info is not None and self.MARK in str(record.exc_info[1])
+                   for record in caplog.records), "the exception is in the log"
+
+    def test_a_refused_check_of_the_file_says_its_class_and_step(self, tmp_path, monkeypatch):
+        import errno as errno_module
+
+        path = obo(tmp_path / "mondo.obo")
+        self._refuse(monkeypatch, path, errno_module.EACCES, at="stat")
+        with pytest.raises(OntologyResolutionError) as caught:
+            scan_identity(path)
+        said = str(caught.value)
+        assert said == (f"{path} cannot be checked (permission to check it is denied). Ask the "
+                        "administrator to check the file's permissions, then try again.")
+        assert self.MARK not in said and "Errno" not in said

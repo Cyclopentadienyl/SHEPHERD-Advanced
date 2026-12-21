@@ -652,6 +652,48 @@ class TestAReleaseGet:
         assert http.requests[0] == self.PATH and "/obo/hp.obo" not in http.requests, "no latest, no fallback"
         assert source_store.list_store(root) == [] and not (root / ".incoming" / JOB).exists()
 
+    @pytest.mark.parametrize("case", ["404", "other-release", "nothing-listening", "refused-host"])
+    def test_the_progress_item_holds_the_step_its_reason_ends_with_and_only_then(
+            self, http, root, tmp_path, monkeypatch, case):
+        """**K01 part 2, fix round 1 (F4; BACKLOG 123, 2026-12-21)**: a release item's reason ends
+        with its own next step only where its one address answered (an HTTP status, another
+        release, a declaration not read as a release); the progress item then holds that step
+        (``steps``), so Sources adds no step of its own and adds its generic one everywhere else
+        (an address that did not answer, a destination refused). At 50987eb9 no progress item
+        held one, and Sources added none for any release item."""
+        import socket
+
+        from src.utils.job_progress import read_progress
+
+        monkeypatch.delenv(OWNER_ENV, raising=False)
+        step = "Give the address of release 2026-09-01."
+        url = f"{http.base}{self.PATH}"
+        policy = POLICY
+        if case == "404":
+            http.routes[self.PATH] = ("status", 404)
+        elif case == "other-release":
+            http.routes[self.PATH] = ("file", (FIXTURE / "hp.obo").read_bytes().replace(
+                b"2026-09-01", b"2026-06-01"))
+        else:
+            step = None
+            if case == "nothing-listening":
+                with socket.socket() as closed:
+                    closed.bind(("127.0.0.1", 0))
+                    url = f"http://127.0.0.1:{closed.getsockname()[1]}{self.PATH}"
+            else:
+                policy = DestinationPolicy(allowed_hosts=(), proxies={})
+        path = tmp_path / "sources-x.progress.json"
+        asked = AcquireItem("hpo", "download", urls=(url,), release="2026-09-01")
+        [result] = acquire(root, [asked], job_id="sources-x", policy=policy,
+                           progress=JobProgress(path))
+        item = read_progress(path)["items"]["hpo"]
+        assert not result.kept and item["reason"] == result.reason
+        if step is None:
+            assert "steps" not in item, item
+            assert not item["reason"].endswith("Give the address of release 2026-09-01."), item
+        else:
+            assert item["reason"].endswith(step) and item["steps"] == [step], item
+
     def test_another_declared_release_is_refused_at_format_ok(self, http, root):
         http.routes["/obo/hp/releases/2026-06-01/hp.obo"] = ("file", (FIXTURE / "hp.obo").read_bytes())
         done = self._get(http, root, path="/obo/hp/releases/2026-06-01/hp.obo", release="2026-06-01")

@@ -984,3 +984,58 @@ def test_the_release_a_receipt_records_is_one_fact_on_each_surface_that_shows_it
         [item] = [i for i in answer["workspaces"] if i["name"] == "fixture"]
         assert item["build"]["sources"] == section
     assert str(world["tmp"]) not in json.dumps(answers[1])
+
+
+def test_the_recorded_hpo_trio_reads_an_asked_release_as_the_build_form_does(world):
+    """**K01 part 2, fix round 1 (PI-2; BACKLOG 123, 2026-12-21)**: a file that declares no
+    release (the gene file always) is known by the release a release Get asked for, which its
+    receipt records (``requested``); the build that names it by ``--source`` reads that receipt,
+    so the HPO trio it records says that release with that basis, as the build form's trio,
+    Sources and the record's own receipt do: one value, one basis and one verdict for the same
+    four files. The record reads back whole (its section is no problem), and the workspaces list
+    carries it. At 50987eb9 the record's trio said the gene file's release was not known
+    (``none``) and the verdict ``same``, while the form said "▲ The gene annotations were made
+    with HPO 2026-08-01 (asked); the ontology is 2026-09-01"."""
+    import hashlib
+
+    from src.api.services import server_lists
+    from src.kg import source_store
+    from src.webui.components import build_form as bf
+
+    digest = world["digests"]["genes_to_phenotype"]
+    data = (FIXTURE / FILES["genes_to_phenotype"]).read_bytes()
+    assert hashlib.sha256(data).hexdigest() == digest
+    staged = world["sources"] / ".stage-genes"
+    staged.write_bytes(data)
+    source_store.publish(world["sources"], "genes_to_phenotype", staged, source_store.Receipt(
+        role="genes_to_phenotype", sha256=digest, size_bytes=len(data),
+        filename="genes_to_phenotype.txt", declared_version=None, verification="buildable",
+        method="download", locator="https://purl.obolibrary.org/obo/hp/releases/2026-08-01/"
+                                   "genes_to_phenotype.txt",
+        resolved=(), counts={"rows": 21, "rows_with_hp_id": 21},
+        acquired_at="2026-12-21T07:42:00Z", job_id="sources-20261221-074200-b8b8b8",
+        release="2026-08-01", release_basis="requested", release_request="2026-08-01",
+        product="genes_to_phenotype.txt", release_rule="release-of/1"))
+    form = bf.fresh_files({})
+    trio = _plain(bf.trio_html(dict(world["digests"]), form))
+    assert ("The gene annotations were made with HPO 2026-08-01 (asked); the ontology is "
+            "2026-09-01") in trio, trio
+    done = _cli("--workspace", "fixture", "--sources-dir", world["sources"],
+                *_by_source(world["digests"]), *BUDGET)
+    assert done.returncode == 0, done.stderr[-3000:]
+    [item] = [i for i in server_lists.list_workspaces().items if i.name == "fixture"]
+    build = item.build
+    assert build["state"] == "recorded" and build["sources"] is not None, build
+    recorded = build["sources"]["hpo_trio"]
+    assert recorded["genes_to_phenotype"] == {"release": "2026-08-01", "basis": "requested"}
+    assert recorded["ontology"] == {"release": "2026-09-01", "basis": "declared"}
+    assert recorded["verdict"] == "differs"
+    receipts = build["sources"]["roles"]["genes_to_phenotype"]["receipts"]
+    assert {(x["release"], x["release_basis"]) for x in receipts} == {
+        (None, "none"), ("2026-08-01", "requested")}, "the server_file receipt and the asked one"
+
+
+def _plain(markup: str) -> str:
+    import re
+
+    return " ".join(re.sub(r"<[^>]+>", " ", markup).split())

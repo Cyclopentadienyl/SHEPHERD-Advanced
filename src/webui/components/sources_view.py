@@ -599,13 +599,16 @@ def _job_word(data: Mapping[str, Any], role: str) -> str:
     return ""
 
 
-def unfetched_html(urls: Sequence[str]) -> str:
+def unfetched_html(urls: Sequence[str], *, kind: str = "warn",
+                   control: str | None = None) -> str:
     """**An address the next Get will not fetch, said in one sentence** (BACKLOG 83): its
     host and why, the consequence first, the setting only in the trailing Ref
     (`ALLOWED_HOSTS_REF`); "" for none. `urls`: those the download's own destination rule
     refuses with no lookup (`data_locations.SourceSetting.unfetched`), a loopback, private or
     link-local address the server's configuration does not allow. Said on the role's row and
-    in Save's note after a save (`save_outcome_html`)."""
+    in Save's note after a save (`save_outcome_html`), a warning (Save stores it all the same);
+    and, a refusal (`kind` ``"error"``) beside the control it dims (`control`), for a release
+    Get's one address (`release_refusal`; K01 part 2, fix round 1, F2, 2026-12-21)."""
     hosts: List[str] = []
     for url in urls:
         host = urlsplit(str(url)).hostname or str(url)
@@ -620,7 +623,7 @@ def unfetched_html(urls: Sequence[str]) -> str:
              f"allow {'it' if one else 'them'}.")
     ref = (f'<span class="shep-muted">Ref: {r.token_html(ALLOWED_HOSTS_REF)} '
            "(deployment configuration)</span>")
-    return r.marked_line("warn", words, after=ref)
+    return r.marked_line(kind, words, after=ref, control=control)
 
 
 def ready_cell(data: Mapping[str, Any], role: str, choices: Mapping[str, Any]) -> str:
@@ -914,19 +917,41 @@ def _retryable(job: Optional[Mapping[str, Any]]) -> List[str]:
 def release_address_now(data: Mapping[str, Any], role: str, release: Any,
                         url: Any = None) -> str | None:
     """**The address a release Get of `role` would use now** (D1.6, P2-3), with no network
-    read: the one given (`url`), else the release address of the role's first configured
-    address as a new job takes it (`data_locations.source_settings_view`, through
-    `ontology.settings.release_address`, the service's own table); None when the configured
-    source names none, or `release` is not ``YYYY-MM-DD``."""
+    read: the one given (`url`), else the release address template of the role's first
+    configured address as a new job takes it, read from the settings as they hold it
+    (`data_locations.SourceSetting.release_template`, the service's own table), filled with
+    `release`; None when the configured source names none, or `release` is not
+    ``YYYY-MM-DD``. *K01 part 2, fix round 1 (F3, 2026-12-21): it was looked up from the URL
+    the page shows, which a refused URL's credentials are removed from, so the page found a
+    release address where the service found none.*"""
     from src.config.kg_sources import RELEASE_TEXT
-    from src.ontology.settings import release_address
 
     if not isinstance(release, str) or not RELEASE_TEXT.fullmatch(release):
         return None
     if isinstance(url, str) and url:
         return url
-    urls = [str(u) for u in ((data.get("sources") or {}).get(role) or {}).get("urls") or ()]
-    return release_address(role, urls[0], release) if urls else None
+    template = ((data.get("sources") or {}).get(role) or {}).get("release_template")
+    if not isinstance(template, str) or not template:
+        return None
+    return template.replace("{release}", release)
+
+
+def release_refusal(data: Mapping[str, Any], role: str, address: str, *,
+                    control: str | None = None) -> str:
+    """**Why a release Get would not fetch `address`, beside the control it dims**, or "": the
+    URL rule every address passes (`kg_sources.check_source_url`), then the download's own
+    destination rule with the server's allowed hosts and no lookup
+    (`data_locations.judge_source_urls`, BACKLOG 83), in Change source…'s words
+    (`unfetched_html`), a refusal. A name is judged when it is fetched, so it passes here.
+    *K01 part 2, fix round 1 (F2, 2026-12-21): only the URL rule was applied, so a loopback or
+    private address was previewed as fetched, and the Get's child refused it.*"""
+    try:
+        check_source_url(address)
+    except ValueError as exc:
+        return r.marked_line("error", _sentences(f"The address is refused: {exc}"), control=control)
+    hosts = ((data.get("sources") or {}).get(role) or {}).get("allowed_hosts") or ()
+    refused, _by_name = locations.judge_source_urls([address], tuple(hosts))
+    return unfetched_html(refused, kind="error", control=control)
 
 
 def kept_already(data: Mapping[str, Any], role: str, release: Any) -> str | None:
@@ -1039,18 +1064,30 @@ def plan(data: Mapping[str, Any], override: Mapping[str, bool], choices: Mapping
         if not items:
             out["line"] = r.marked_line("neutral", TICK_A_FILE, control=GET_ID)
         else:
-            refused = [i["role"] for i in items if i["method"] == "configured"
-                       and ((data.get("sources") or {}).get(i["role"]) or {}).get("problem")]
+            # A configured item whose source is refused; any item of the source settings when
+            # they cannot be read, which the service refuses at its plan whatever the item, a
+            # release with its address given among them (K01 part 2, fix round 1, F3).
+            refused = [i["role"] for i in items
+                       if (i["method"] == "configured"
+                           and ((data.get("sources") or {}).get(i["role"]) or {}).get("problem"))
+                       or (i["method"] == "release" and ((data.get("sources") or {}).get(
+                           i["role"]) or {}).get("readable") is False)]
             # A release item whose configured source names no release address now (P2-3).
             nowhere = [i for i in items if i["method"] == "release" and release_address_now(
                 data, i["role"], i.get("release"), i.get("url")) is None]
+            # A release item whose one address a Get would not fetch now (K01 part 2, fix
+            # round 1, F2): the server's allowed hosts changed since it was chosen.
+            unfetched = [said for i in items if i["method"] == "release" and i not in nowhere
+                         and (said := release_refusal(data, i["role"], str(release_address_now(
+                             data, i["role"], i.get("release"), i.get("url"))), control=GET_ID))]
             out.update(act="get", label=f"Get {_files_word(len(items))}", items=items,
-                       interactive=not refused and not nowhere)
+                       interactive=not refused and not nowhere and not unfetched)
             out["line"] = (r.marked_line("neutral", r.need_words(
                 f"change the source of {ROLE_NAMES[refused[0]]} first"), control=GET_ID) if refused
                 else r.marked_line("neutral", release_line(data, nowhere[0]["role"],
                                                            nowhere[0].get("release")),
                                    words_html=True, control=GET_ID) if nowhere
+                else unfetched[0] if unfetched
                 else f'<span class="shep-note">{_where_from(items, data)}</span>')
     if not allowed:
         out.update(interactive=False, ticks_on=False,
@@ -1280,12 +1317,14 @@ def failure_html(data: Mapping[str, Any], role: str) -> str:
     if level != "none" and len(urls) > 1 and choice.get("choice") in ("configured", "url"):
         rows.append(("Then", r.e(NOT_TRIED)))
     sent = choice.get("choice") == "upload"
-    # A release item's reason carries its own next step wherever its one address answered
-    # (`acquire._as_asked`, `_status_step`), and a Retry asks the recorded address again, so
-    # "change the source" is no way forward for it: no generic step is added (KG K01 commit 5;
-    # K probe 2's R4, 2026-12-21: two steps were said).
-    generic = (UPLOAD_RETIRED if sent else "" if choice.get("choice") == "release"
-               else NEXT_AFTER_FAILURE)
+    # A reason that ends with its own next step says so (its item's ``steps``: a release item
+    # whose one address answered, `acquire._as_asked`, `_status_step`), and no generic step is
+    # added to it (KG K01 commit 5; K probe 2's R4, 2026-12-21: two steps were said). Any other
+    # reason, a release item's among them (nothing listening, a destination refused, a store
+    # that refused the write), takes the generic ways forward, as a url item's does (K01 part 2,
+    # fix round 1, F4, 2026-12-21: a release item had none).
+    own = bool(item.get("steps"))
+    generic = UPLOAD_RETIRED if sent else "" if own else NEXT_AFTER_FAILURE
     then = way_forward(cause, "add the file from the import folder" if sent else "retry") or generic
     return r.job_state_html("failed", lead, then=then, rows=rows,
                             keep=f"{job.get('job_id')}:{role}")
@@ -1698,13 +1737,9 @@ def release_state(data: Mapping[str, Any], role: Any, text: Any, url: Any,
             "give the release's address: the configured source names no release address"),
             control=REL_CHOOSE_ID)
     else:
-        try:
-            if need:
-                check_source_url(given)
-        except ValueError as exc:
-            said = r.marked_line("error", _sentences(f"The address is refused: {exc}"),
-                                 control=REL_CHOOSE_ID)
-        else:
+        address = release_address_now(data, role, release, given if need else None)
+        said = release_refusal(data, role, address, control=REL_CHOOSE_ID) if address else ""
+        if not said:
             said = (f'<p class="shep-ds-what shep-ds-relnote">'
                     f'{release_line(data, role, release, given if need else None)}</p>')
             ok = True

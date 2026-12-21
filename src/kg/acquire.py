@@ -373,8 +373,10 @@ def _download(item: AcquireItem, staging: Path, policy: Any,
         step = _status_step(item.release, exc.attempts or ()) if item.release is not None else None
         if step is not None:
             # A release Get's one address answered an HTTP error: its step (K01 fix round 3,
-            # K01-P1-6, 2026-12-21: 404 and 410; fix round 4, 2026-12-21: every status).
-            said = f"{said} {step}"
+            # K01-P1-6, 2026-12-21: 404 and 410; fix round 4, 2026-12-21: every status), held
+            # apart too (`steps`), so a page knows the reason ends with it (K01 part 2, fix
+            # round 1, F4, 2026-12-21).
+            raise SourceRefused(f"{said} {step}", steps=(step,)) from None
         raise SourceRefused(said) from None
     result = delivered.result
     url = item.urls[delivered.attempts[-1].index - 1]
@@ -473,7 +475,8 @@ def _as_asked(item: AcquireItem, verified: Verified) -> tuple[str | None, str]:
                f"it is not kept as release {asked}")
         # Kept as a latest Get keeps it, its release not known (P2-4); never guessed.
         step = "To keep it with no release, get it without naming one."
-    raise SourceRefused(f"{_received(verified.size_bytes, why)} {step}", level_reached="format_ok")
+    raise SourceRefused(f"{_received(verified.size_bytes, why)} {step}", level_reached="format_ok",
+                        steps=(step,))
 
 
 def _release_step(asked: str) -> str:
@@ -603,8 +606,10 @@ def _acquire_one(root: Path, staging: Path, item: AcquireItem, *, job_id: str, p
     except SourceRefused as exc:
         level = exc.level_reached or NOT_RECEIVED
         if progress is not None:
+            # The steps its reason ends with, held apart (a release Get's own; K01 part 2, fix
+            # round 1, F4, 2026-12-21): Sources adds its generic ways forward only without them.
             progress.item(role, level, reason=exc.reason, sha256=sha256, size_bytes=size,
-                          cause=exc.cause)
+                          cause=exc.cause, steps=exc.steps or None)
         return ItemResult(role, item.method, False, level, exc.reason, sha256, size,
                           cause=exc.cause)
     except OSError as exc:

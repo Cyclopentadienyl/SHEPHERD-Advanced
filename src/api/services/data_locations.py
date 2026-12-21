@@ -173,7 +173,16 @@ class SourceSetting(NamedTuple):
     as it judges them without a lookup (`judge_source_urls`: a loopback,
     private or link-local address the allowed hosts do not admit); `by_name`:
     the URLs naming a host, which it judges when they are fetched (BACKLOG
-    83)."""
+    83). **A release Get's address** (K01 part 2, fix round 1, F2 and F3,
+    2026-12-21): `release_template`, the release address template of the first
+    URL in effect as the settings hold it (`ontology.settings.release_template`,
+    by its exact text: a refused URL, which `urls` shows without its
+    credentials, names none, as the service's plan finds), None when it names
+    none; `allowed_hosts`, the hosts the server's configuration lets a Get's
+    child fetch from (`ontology.allowed_hosts`, as `source_acquisition` gives
+    them), by which the page judges an address the way a Get will; `readable`,
+    False when the settings cannot be read at all, which refuses every Get of
+    a configured source, a release or an address given alike."""
 
     role: str
     urls: Tuple[str, ...]
@@ -183,6 +192,9 @@ class SourceSetting(NamedTuple):
     problem: Optional[str]
     unfetched: Tuple[str, ...] = ()
     by_name: Tuple[str, ...] = ()
+    release_template: str | None = None
+    allowed_hosts: tuple[str, ...] = ()
+    readable: bool = True
 
 
 def judge_source_urls(urls: Sequence[str], allowed_hosts: Sequence[str]
@@ -234,7 +246,11 @@ def source_settings_view() -> Dict[str, SourceSetting]:
 
 def _source_settings_view() -> dict[str, SourceSetting]:
     """`source_settings_view` from the one reading it holds."""
-    from src.ontology.settings import OntologySettingsError, load_ontology_settings
+    from src.ontology.settings import (
+        OntologySettingsError,
+        load_ontology_settings,
+        release_template,
+    )
     from src.utils.pyg_native_check import strip_credentials
 
     saved_file = deployment_settings.read_saved()
@@ -246,11 +262,14 @@ def _source_settings_view() -> dict[str, SourceSetting]:
         settings = load_ontology_settings()
     except OntologySettingsError as exc:
         return {role: SourceSetting(role, (), None, saved.get(role),
-                                    saved.get(role) != applied.get(role), str(exc))
+                                    saved.get(role) != applied.get(role), str(exc), readable=False)
                 for role in kg_sources.SOURCE_ROLES}
     out: Dict[str, SourceSetting] = {}
     for role in kg_sources.SOURCE_ROLES:
         urls = tuple(settings.urls_for(role))
+        # The service's own reading of a release Get's address (`source_acquisition._release_item`):
+        # the table on the first URL as the settings hold it, credentials and all.
+        template = release_template(role, urls[0]) if urls else None
         problem = None
         for url in urls:
             try:
@@ -268,5 +287,5 @@ def _source_settings_view() -> dict[str, SourceSetting]:
         pending = saved.get(role) != applied.get(role)
         out[role] = SourceSetting(role, urls, settings.url_layers.get(role),
                                   saved.get(role) if pending else None, pending, problem,
-                                  unfetched, by_name)
+                                  unfetched, by_name, template, tuple(settings.allowed_hosts))
     return out

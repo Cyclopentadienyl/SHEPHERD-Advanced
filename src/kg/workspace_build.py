@@ -66,7 +66,7 @@ import time
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import (TYPE_CHECKING, Any, Callable, Dict, List, Mapping, NamedTuple, Optional,
-                    Tuple, TypeVar)
+                    Sequence, Tuple, TypeVar)
 
 from src.config.kg_sources import ANNOTATION_ROLES, ONTOLOGY_ROLES, SOURCE_ROLES
 from src.core.types import DataSource, NodeType
@@ -940,7 +940,9 @@ def _build_into(request: WorkspaceBuildRequest, staging: Path, *,
     # bound files and the fingerprint stay those of the same files built before.
     build_sources = sources_section(request, {
         entry["role"]: (entry["digest"], Path(str(entry["filename"])).name) for entry in sources},
-        trio=hpo_trio(ontologies["hpo"].declared_version, parser.last_reads.get("phenotype_hpoa")))
+        trio=hpo_trio(ontologies["hpo"].declared_version, parser.last_reads.get("phenotype_hpoa"),
+                      receipts={role: given.receipts for role, given in request.sources.items()
+                                if given is not None and named_by(role, given) == "store"}))
 
     kg = builder.build()
     statistics = kg.get_statistics()
@@ -1005,7 +1007,8 @@ def named_by(role: str, given: SourceInput | None) -> str:
     return "path" if given is not None and given.path is not None else "found"
 
 
-def hpo_trio(hpo_declared_version: str | None, hpoa_read: Any) -> dict[str, Any]:
+def hpo_trio(hpo_declared_version: str | None, hpoa_read: Any,
+             receipts: Mapping[str, Sequence[Mapping[str, Any]]] | None = None) -> dict[str, Any]:
     """**The HPO trio as this build parsed it** (the build record's ``hpo_trio``; KG
     K01, BACKLOG 123, 2026-12-20; the K01-K03 design, D1.9): the release of the HPO
     ontology, of phenotype.hpoa (its ``#hpo-version:``) and of the gene file (it
@@ -1017,15 +1020,33 @@ def hpo_trio(hpo_declared_version: str | None, hpoa_read: Any) -> dict[str, Any]
     ``same`` (the ontology and phenotype.hpoa name one release, and the gene file none
     or the same), ``differs`` (two known releases disagree) or ``not_known`` (the
     ontology's or phenotype.hpoa's is not known). Recorded and said, never refused:
-    a mixed trio stays buildable (D1.9)."""
+    a mixed trio stays buildable (D1.9).
+
+    **A part whose bytes declare nothing** (the gene file always) is known by the release
+    a release Get asked for (K01 part 2, fix round 1, PI-2; BACKLOG 123, 2026-12-21):
+    where the receipts this build read for that file (`receipts`, by role: a file named by
+    ``--source``) record one release with basis ``requested``, that release with that
+    basis, as Sources, the build form's trio and the record's own receipts say it; two
+    asked releases that differ, or none, leave it not known. At 50987eb9 the gene file read
+    ``none`` here whatever its receipt said, so the record's verdict could be ``same`` where
+    the form said the gene annotations were made with another release."""
     from src.config.kg_sources import RELEASE_RULE, release_of
     from src.kg.artifacts import hpo_trio_verdict
 
+    def asked(role: str, known: tuple[str | None, str]) -> tuple[str | None, str]:
+        if known[1] != "none":
+            return known
+        releases = {str(receipt.get("release")) for receipt in (receipts or {}).get(role) or ()
+                    if isinstance(receipt, Mapping) and receipt.get("release_basis") == "requested"
+                    and isinstance(receipt.get("release"), str) and receipt.get("release")}
+        return (releases.pop(), "requested") if len(releases) == 1 else known
+
     parts = {
-        "ontology": release_of("hpo", hpo_declared_version),
-        "phenotype_hpoa": release_of("phenotype_hpoa", getattr(hpoa_read, "version_as_written", None),
-                                     hpo_version=getattr(hpoa_read, "hpo_version", None)),
-        "genes_to_phenotype": release_of("genes_to_phenotype", None),
+        "ontology": asked("hpo", release_of("hpo", hpo_declared_version)),
+        "phenotype_hpoa": asked("phenotype_hpoa", release_of(
+            "phenotype_hpoa", getattr(hpoa_read, "version_as_written", None),
+            hpo_version=getattr(hpoa_read, "hpo_version", None))),
+        "genes_to_phenotype": asked("genes_to_phenotype", release_of("genes_to_phenotype", None)),
     }
     return {"release_rule": RELEASE_RULE,
             **{part: {"release": release, "basis": basis} for part, (release, basis) in parts.items()},

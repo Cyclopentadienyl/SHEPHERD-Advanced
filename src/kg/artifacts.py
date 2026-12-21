@@ -730,10 +730,15 @@ BUILD_RECEIPT_FACTS: tuple[str, ...] = ("name", "method", "acquired_at", "declar
 #: two known releases that disagree (``differs``), or one of the two not known.
 HPO_TRIO_VERDICTS: tuple[str, ...] = ("same", "differs", "not_known")
 #: The trio's three parts, and how each part's release can be known: the bases
-#: `kg_sources.release_of` gives (a build reads the trio from the bytes it parsed, so
-#: never ``requested``). K01 fix round 1, 2026-12-20.
+#: `kg_sources.release_of` gives on the bytes the build parsed (K01 fix round 1,
+#: 2026-12-20), and ``requested`` for a part whose bytes declare nothing and whose receipts
+#: the build read record one asked release (`workspace_build.hpo_trio`; K01 part 2, fix
+#: round 1, PI-2, 2026-12-21: it was never ``requested``, so the record and the build form
+#: gave the gene file two verdicts).
 _TRIO_PARTS: tuple[str, ...] = ("ontology", "phenotype_hpoa", "genes_to_phenotype")
-_TRIO_BASES: tuple[str, ...] = ("declared", "unreadable", "none")
+_TRIO_BASES: tuple[str, ...] = ("declared", "requested", "unreadable", "none")
+#: The bases that name a release (the others name none).
+_TRIO_KNOWN: tuple[str, ...] = ("declared", "requested")
 
 
 def hpo_trio_verdict(ontology: str | None, phenotype_hpoa: str | None,
@@ -805,7 +810,8 @@ def _receipt_facts_problem(where: str, receipt: dict[str, Any]) -> str | None:
 def _trio_problem(trio: Any) -> str | None:
     """Why a section's ``hpo_trio`` is not what this version reads, naming the field
     and never its value: an object of `kg_sources.RELEASE_RULE`, each of its three
-    parts a release (``YYYY-MM-DD``, ``declared``) or none (``unreadable``, ``none``),
+    parts a release (``YYYY-MM-DD``, ``declared`` or ``requested``) or none (``unreadable``,
+    ``none``),
     and the verdict of those releases (`hpo_trio_verdict`). A trio of another rule is
     "written by another version: not read" (I2). *K01 fix round 1 (K01-P1-1,
     2026-12-20): only the verdict's word was read.*"""
@@ -820,9 +826,9 @@ def _trio_problem(trio: Any) -> str | None:
         value = trio.get(part)
         release = value.get("release") if isinstance(value, dict) else None
         basis = value.get("basis") if isinstance(value, dict) else None
-        if not (basis in _TRIO_BASES and (
-                (basis == "declared" and isinstance(release, str) and RELEASE_TEXT.fullmatch(release))
-                or (basis != "declared" and release is None))):
+        known = isinstance(release, str) and RELEASE_TEXT.fullmatch(release) is not None
+        named = basis in _TRIO_KNOWN
+        if not (basis in _TRIO_BASES and ((named and known) or (not named and release is None))):
             return f"its hpo_trio.{part} is not a release and how it is known"
         releases.append(release)
     if trio["verdict"] != hpo_trio_verdict(*releases):

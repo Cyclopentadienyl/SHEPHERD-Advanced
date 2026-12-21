@@ -172,6 +172,9 @@ MATCH_ACT = "match"
 TRIO_ID = "shep-ds-build-trio"
 MATCH_NONE = "No {name} file of HPO {release} is ready."
 MATCH_MANY = "{n} {name} files of HPO {release} are ready: choose one."
+#: A role with a ready file whose release read now the system refused (K01 part 2, fix round 1,
+#: PI-5): no pick, and why (`_match_unread`).
+MATCH_UNREAD = "No {name} file is picked: {what}."
 #: **Build from these sources…** (D1.10; operator only), in a workspace's details: New
 #: workspace with the four digests its dataset record names, while each is kept and ready to
 #: build here; otherwise which are not, and why.
@@ -418,8 +421,10 @@ def unread_words(data: Mapping[str, Any], role: str) -> str | None:
 def option_words(role: str, item: Mapping[str, Any]) -> str:
     """**A ready file's words in its role's select** (KG K01 commit 6, D1.8): its release
     when known (`file_facts`: recorded, or read now), "Receipts disagree" for two recorded
-    releases, else as before, the version it declares (`renderers.release_words`) or "Not
-    declared". How the release is known is said under the select once it is chosen
+    releases, "Not known" for a release read now whose read the system refused (D1.12; K01
+    part 2, fix round 1, PI-5: it read the version the file declares, another date), else as
+    before, the version it declares (`renderers.release_words`) or "Not declared". How the
+    release is known is said under the select once it is chosen
     (`chosen_facts_html`), never in the option, whose 12-hex must stay in view (the mockup:
     "2026-11-03 (read now) · 15e5afbbe9…" was cut in the select at the owner's window)."""
     facts = file_facts(role, item)
@@ -427,6 +432,10 @@ def option_words(role: str, item: Mapping[str, Any]) -> str:
         return sv.RECEIPTS_DISAGREE
     if facts["release"]:
         return str(facts["release"])
+    if facts["basis"] == "refused":
+        # Its release read now, and the system refused the read: not known (D1.12), never the
+        # version it declares, a date its release is not (K01 part 2, fix round 1, PI-5).
+        return sv.NOT_KNOWN
     return r.release_words(item.get("declared_version")) or r.NOT_DECLARED
 
 
@@ -546,8 +555,14 @@ def match_values(values: Mapping[str, Any], data: Mapping[str, Any]
     filled, said = [], []
     for role, _words in TRIO_PARTS:
         name = r.SOURCE_ROLE_NAMES[role]
-        same = [f for f in ready_files(data, role) if file_facts(role, f)["release"] == release]
-        if len(same) == 1:
+        facts = [(f, file_facts(role, f)) for f in ready_files(data, role)]
+        same = [f for f, known in facts if known["release"] == release]
+        # A file whose release read the system refused may be of this release: no pick, and
+        # why, by its class and step (K01 part 2, fix round 1, PI-5: the other was picked).
+        unread = [(f, known) for f, known in facts if known["basis"] == "refused"]
+        if unread:
+            said.append(_match_unread(name, unread))
+        elif len(same) == 1:
             out[role] = same[0]["sha256"]
             filled.append(role)
         elif not same:
@@ -555,6 +570,35 @@ def match_values(values: Mapping[str, Any], data: Mapping[str, Any]
         else:
             said.append(MATCH_MANY.format(n=len(same), name=name, release=release))
     return out, filled, " ".join(said)
+
+
+def _match_unread(name: str,
+                  unread: Sequence[tuple[Mapping[str, Any], Mapping[str, Any]]]) -> str:
+    """**Why Match picks no file of a role**: the ready files whose release read now the system
+    refused (`file_facts`' ``refused``), each by its 12-hex with its class's words, then each
+    class's next step once (N3's classes; K01 part 2, fix round 1, PI-5): "No Disease
+    annotations file is picked: the release of f2bf58b7d587 is not known (permission to read it
+    is denied). Ask the administrator to check the file's permissions, then try again."; for a
+    file the store no longer resolves, the store's words."""
+    groups: dict[str, list[str]] = {}
+    for item, facts in unread:
+        cause = f"({facts['said']})" if facts.get("said") else ""
+        groups.setdefault(cause, []).append(r.short_hex(item.get("sha256")))
+
+    def joined(names: Sequence[str]) -> str:
+        return names[0] if len(names) == 1 else ", ".join(names[:-1]) + " and " + names[-1]
+
+    many = len(unread) > 1
+    if len(groups) == 1:
+        [(cause, hexes)] = groups.items()
+        what = (f"the release{'s' if many else ''} of {joined(hexes)} "
+                f"{'are' if many else 'is'} not known{' ' + cause if cause else ''}")
+    else:
+        each = [f"{joined(hexes)} {cause}".strip() for cause, hexes in groups.items()]
+        what = f"the releases of {joined(each)} are not known"
+    after = list(dict.fromkeys(str(x) for _item, facts in unread
+                               for x in (facts.get("step"), facts.get("words")) if x))
+    return " ".join([MATCH_UNREAD.format(name=name, what=what), *after])
 
 
 def match_html(values: Mapping[str, Any], data: Mapping[str, Any], access: Mapping[str, Any],

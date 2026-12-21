@@ -30,7 +30,8 @@ reads roots; a root that is not there is a root with nothing in it.
 
 Module: src/ontology/resolver.py
 
-Dependencies: the standard library only. No torch, no pronto, no network.
+Dependencies: the standard library, and `src.config.system_refusals` (itself standard
+library only) for a read the system refuses. No torch, no pronto, no network.
 """
 from __future__ import annotations
 
@@ -41,6 +42,8 @@ from dataclasses import dataclass
 from xml.etree import ElementTree
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
+
+from src.config import system_refusals
 
 logger = logging.getLogger(__name__)
 
@@ -364,6 +367,20 @@ def _clean_obo_value(raw: str) -> str:
     return re.sub(r"\s*\{[^{}]*\}\s*$", "", value).strip()
 
 
+def _system_refused(path: Path, exc: OSError, verb: str, stage: str) -> OntologyResolutionError:
+    """**A check or read of `path` the system refused, said by its class** (K01 part 2, fix
+    round 1, PI-1; BACKLOG 123, 2026-12-21): "<path> cannot be read (permission to read it is
+    denied). Ask the administrator to check the file's permissions, then try again.", N3's
+    classes and next steps (`system_refusals.refused_words`), never the exception's text,
+    which named the path again and the system's message ("(PermissionError: [Errno 13] …)"):
+    a ``--source`` build's last words, its job record and the build form's ended line showed
+    it, at both access levels. The file and the exception go to the log here, once, where it
+    was caught. `stage`: "cannot be read", "cannot be checked"."""
+    said, step = system_refusals.refused_words(exc, verb)
+    logger.warning("%s %s (%s).", path, stage, said, exc_info=exc)
+    return OntologyResolutionError(f"{path} {stage} ({said}). {step}")
+
+
 def scan_identity(path: Any) -> Dict[str, Any]:
     """Digest, size and declared identity, in a single read.
 
@@ -384,9 +401,7 @@ def scan_identity(path: Any) -> Dict[str, Any]:
             )
         size = path.stat().st_size
     except OSError as exc:
-        raise OntologyResolutionError(
-            f"{path} could not be examined ({type(exc).__name__}: {exc})"
-        ) from exc
+        raise _system_refused(path, exc, system_refusals.CHECK, "cannot be checked") from None
 
     digest = hashlib.sha256()
     data_version: Optional[str] = None
@@ -396,9 +411,7 @@ def scan_identity(path: Any) -> Dict[str, Any]:
     try:
         is_obo = not _sniff_is_xml(path)
     except OSError as exc:
-        raise OntologyResolutionError(
-            f"{path} could not be read ({type(exc).__name__}: {exc})"
-        ) from exc
+        raise _system_refused(path, exc, system_refusals.READ, "cannot be read") from None
     basis = "obo [Term] stanzas" if is_obo else "owl:Class declarations"
     in_header = True
     # **Fed the same bytes the digest sees, so it is still one pass.** And fed
@@ -463,9 +476,7 @@ def scan_identity(path: Any) -> Dict[str, Any]:
                 data_version = owl.data_version
                 declared = owl.declared
     except OSError as exc:
-        raise OntologyResolutionError(
-            f"{path} could not be read ({type(exc).__name__}: {exc})"
-        ) from exc
+        raise _system_refused(path, exc, system_refusals.READ, "cannot be read") from None
     except ElementTree.ParseError as exc:
         raise OntologyResolutionError(
             f"{path} is not well-formed XML ({exc}); it cannot be identified as "

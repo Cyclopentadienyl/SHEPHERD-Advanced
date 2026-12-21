@@ -98,6 +98,7 @@ __all__ = [
     "built_in_address",
     "load_ontology_settings",
     "release_address",
+    "release_template",
 ]
 
 #: The repository root. Relative paths in the configuration resolve against it.
@@ -205,8 +206,18 @@ def release_address(role: str, configured: str | None, release: str) -> str | No
     """
     if not isinstance(release, str) or not kg_sources.RELEASE_TEXT.fullmatch(release):
         raise ValueError("a release is written YYYY-MM-DD")
-    template = RELEASE_ADDRESSES.get(role, {}).get(configured or "")
+    template = release_template(role, configured)
     return template.replace("{release}", release) if template else None
+
+
+def release_template(role: str, configured: str | None) -> str | None:
+    """**The release address template of `role`'s configured URL `configured`**, by its
+    exact text (`RELEASE_ADDRESSES`), with ``{release}`` in it; None when the table names
+    none. The one lookup `release_address` fills, and that Datasets › Sources reads from
+    the settings as a new job takes them (`data_locations.SourceSetting.release_template`;
+    K01 part 2, fix round 1, F3, 2026-12-21), never from the URL the page shows, which a
+    refused URL's credentials are removed from."""
+    return RELEASE_ADDRESSES.get(role, {}).get(configured or "")
 
 
 #: Where a role's URLs came from (`OntologySettings.url_layers`; the module

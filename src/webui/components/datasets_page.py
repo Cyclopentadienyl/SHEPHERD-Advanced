@@ -179,6 +179,16 @@ USE_NOTE = ("Selects it in your Training run bar, for this browser tab only, and
 #: The In use column's markers, in plain words (its header's ⓘ; the WebUI
 #: skill's §7: the markers stay visible text, the bubble explains them).
 PAGE_HELP = {
+    # A workspace's Sources (n): the Version its build recorded (K01 part 2, fix round 1, F1).
+    "ds-ws-src-version": (
+        "Version",
+        "The release each file had at build, else the version it declares.\n"
+        "- (asked) after it: the file declares none, and a release Get asked for it\n"
+        "- (read now) after it: read from what an older receipt says, never written\n"
+        "- recorded at build, or where it was built: its build record says so\n"
+        "- an Unknown mark: no receipt says what was checked\n"
+        "The digest, not this word, says which bytes a workspace used.",
+    ),
     "datasets-in-use": (
         "In use",
         "What uses each workspace now, or a dash when nothing does.\n"
@@ -661,41 +671,68 @@ SOURCES_TITLE = "Sources"
 #: Under it, for a workspace a package brought whose source files this server does not keep
 #: (review UX-5): the one way to keep them here.
 SOURCES_NOT_KEPT_NEXT = "Import its workspace package with the source files to keep them here."
-#: **An annotation file the store no longer keeps, as its build recorded it** (KG K01 commit 6,
-#: BACKLOG 123; the K01-K03 design, D1.11; F14, P2-15): its receipts' facts in the build
-#: record's ``sources`` section, here, or where a package's workspace was built (those receipts
-#: are the origin's, never joined to this store); a role the build named by path has none (P3-7).
+#: **A file's version as its build recorded it** (KG K01 commit 6, BACKLOG 123; the K01-K03
+#: design, D1.11; F14, P2-15; K01 part 2, fix round 1, F1 and PI-3, 2026-12-21): its receipts'
+#: facts in the build record's ``sources`` section, here, or where a package's workspace was built
+#: (those receipts are the origin's, never joined to this store); a role the build named by path
+#: has none (P3-7).
 RECORDED_AT_BUILD = "recorded at build"
 RECORDED_THERE = "recorded where it was built"
 BUILT_BY_PATH = "Built from files named by path: no receipt"
+#: The ⓘ of Sources (n)'s Version, the column's own (K01 part 2, fix round 1, F1: it was Sources'
+#: text, "The release a file belongs to, else the version it declares", over cells that read
+#: the version each file declares).
+VERSION_HELP = "ds-ws-src-version"
 
 
-def recorded_version_html(row: Mapping[str, Any], role: Any, digest: Any) -> str | None:
-    """**The version a not-kept annotation file had at build** (D1.11), from the workspace's
-    build record (`WorkspaceItem.build`'s ``sources``, `artifacts.BUILD_SOURCES_RULE`; read
-    as written, never looked up in this store by its receipts' names): the version its newest
-    receipt declared, "2026-09-02, recorded at build" ("…, recorded where it was built" for a
-    workspace a package brought); "Built from files named by path: no receipt" for a role the
-    build named by path (or found by itself); None where the record says nothing of this file
-    (a workspace built before K01, a section not read, another digest): today's words then."""
+def recorded_version_html(row: Mapping[str, Any], role: Any, digest: Any, *,
+                          kept: bool = False) -> str | None:
+    """**The release a file had at build, as its build record says it** (D1.11), from the
+    workspace's build record (`WorkspaceItem.build`'s ``sources``,
+    `artifacts.BUILD_SOURCES_RULE`; read as written, never looked up in this store by its
+    receipts' names), in Sources' words for the same facts (`sources_view.file_release`): the
+    release its receipts record, with how it is known ("2026-08-01 (asked)", "2026-11-03 (read
+    now)"), "▲ Receipts disagree", else the version its newest receipt declared ("○ Not
+    declared" for none). ", recorded where it was built" after it for a workspace a package
+    brought (this server got its files again, with none of those facts), ", recorded at build"
+    for a file this store no longer keeps (`kept`). "Built from files named by path: no
+    receipt" for an annotation file not kept here that the build named by path (or found by
+    itself). None where the record says nothing of this file (a workspace built before K01, a
+    section not read, another digest, a file named by path and kept here): today's words then,
+    the version the store's receipts say it declares. *K01 part 2, fix round 1 (F1, PI-3,
+    2026-12-21): it was read only for an annotation file not kept here, and said the version
+    it declared, so a kept file read its declared version under Sources' ⓘ, which says the
+    release, and the release a Get asked for reached no page of a server that imported the
+    workspace.*"""
     section = (row.get("build") or {}).get("sources")
     roles = section.get("roles") if isinstance(section, Mapping) else None
     entry = roles.get(role) if isinstance(roles, Mapping) else None
     if not isinstance(entry, Mapping) or entry.get("sha256") != digest:
         return None
     if entry.get("named_by") != "store":
-        return r.status_mark("neutral", BUILT_BY_PATH)
+        return (r.status_mark("neutral", BUILT_BY_PATH)
+                if not kept and role in r.ANNOTATION_ROLES else None)
     receipts = [x for x in entry.get("receipts") or () if isinstance(x, Mapping)]
     if not receipts:
         return None
     imported = isinstance(row.get("imported"), Mapping) and bool(row["imported"].get("imported_at"))
-    where = RECORDED_THERE if imported else RECORDED_AT_BUILD
-    declared = receipts[-1].get("declared_version")
+    where = RECORDED_THERE if imported else None if kept else RECORDED_AT_BUILD
+    tail = f", {where}" if where else ""
+    facts = sv.file_release(str(role), {"receipts": receipts})
+    if facts["basis"] == "disagree":
+        return r.status_mark("warn", f"{sv.RECEIPTS_DISAGREE}{tail}")
+    if facts["release"]:
+        basis = sv.SHORT_BASIS.get(str(facts["basis"]), "")
+        if not basis:
+            return r.bound_html(f"{facts['release']}{tail}")
+        return (r.bound_html(facts["release"])
+                + f' <span class="shep-muted">{r.e(basis)}</span>{r.e(tail)}')
+    declared = facts["declared"]
     if isinstance(declared, str) and declared:
         shown = r.release_words(declared) or declared
         title = f' title="{r.e(declared)}"' if shown != declared else ""
-        return f"<span{title}>{r.bound_html(f'{shown}, {where}')}</span>"
-    return r.status_mark("neutral", f"{r.NOT_DECLARED}, {where}")
+        return f"<span{title}>{r.bound_html(f'{shown}{tail}')}</span>"
+    return r.status_mark("neutral", f"{r.NOT_DECLARED}{tail}")
 
 
 def sources_group_html(data: Mapping[str, Any], row: Mapping[str, Any], *,
@@ -718,9 +755,12 @@ def sources_group_html(data: Mapping[str, Any], row: Mapping[str, Any], *,
     them: whether it is kept is not known, so never "Not kept here" and no package import
     offered for it. **A kept file whose own read the system refused** (its ``unread``,
     `build_form.read_source_files`; N3 fix round 3, 2026-12-20: it read "○ Unknown") reads
-    the same, with its own words after the table. **An annotation file the store no longer
-    keeps** reads its version as its build recorded it (`recorded_version_html`; KG K01 commit
-    6, D1.11), a workspace built before K01 as before. **Build from these sources…** closes the
+    the same, with its own words after the table. **A file its build record describes** reads
+    the release it had at build, as that record says it (`recorded_version_html`; KG K01 commit
+    6, D1.11, an annotation file the store no longer keeps; K01 part 2, fix round 1, F1 and
+    PI-3, 2026-12-21: every file the record describes, kept here or not, under the column's own
+    ⓘ, `VERSION_HELP`), a workspace built before K01 as before. **Build from these sources…**
+    closes the
     group (`build_form.build_from_html`, D1.10; operator only: `allowed`, D8's answer for this
     request), its words saying which files are not ready here, so for an operator they say
     the one way to keep a package's files too, and `SOURCES_NOT_KEPT_NEXT` is not said again."""
@@ -747,12 +787,14 @@ def sources_group_html(data: Mapping[str, Any], row: Mapping[str, Any], *,
             why.append(said)
         kept = not store_read or (role, digest) in store or unread
         absent += not kept
-        recorded = None
-        if receipts:
+        # The release its build recorded, kept here or not (K01 part 2, fix round 1, F1, PI-3).
+        recorded = recorded_version_html(row, role, digest, kept=kept and bool(receipts))
+        if recorded is not None:
+            version = recorded
+        elif receipts:
             version = r.source_version_html(store[(role, digest)].get("declared_version"))
         elif role in r.ANNOTATION_ROLES:
-            recorded = recorded_version_html(row, role, digest) if not kept else None
-            version = recorded or r.source_version_html(None, known=False)
+            version = r.source_version_html(None, known=False)
         else:
             version = r.source_version_html(entry.get("declared_version"))
         body.append(r.source_row_html(role, digest, version, r.acquired_words(receipts),
@@ -766,7 +808,8 @@ def sources_group_html(data: Mapping[str, Any], row: Mapping[str, Any], *,
     title = (f'<h3 class="shep-ds-vt shep-ds-src-gt">{SOURCES_TITLE} '
              f'<span class="shep-muted">({len(body)})</span></h3>')
     head = ('<thead><tr><th scope="col">Role</th>'
-            f'<th scope="col" class="shep-nowrap">Version{help_button("ds-src-version", "Declared version")}</th>'
+            '<th scope="col" class="shep-nowrap">Version'
+            f'{help_button(VERSION_HELP, "Version")}</th>'
             '<th scope="col">Digest</th><th scope="col">Acquired</th></tr></thead>')
     return (f'<div class="shep-ds-versions">{title}<div class="shep-tbl-wrap">'
             f'<table class="shep-tbl shep-ds-srctbl" aria-label="{SOURCES_TITLE}">{head}'

@@ -2551,7 +2551,10 @@ def test_get_a_release_sets_the_roles_choice_and_its_get_line_says_where_from_no
     assert back[0] == {}
     # The configured source changed to a mirror the release table does not know: Get says so,
     # dimmed, computed from the address the Get would use now (P2-3).
-    data["sources"]["hpo"] = {**data["sources"]["hpo"], "urls": ("https://mirror.test/hp.obo",)}
+    # (K01 part 2, fix round 1, F3: the page reads the service's own release template, which a
+    # source the table does not know has none, never the URL it shows.)
+    data["sources"]["hpo"] = {**data["sources"]["hpo"], "urls": ("https://mirror.test/hp.obo",),
+                              "release_template": None}
     later = sv.plan(data, override, choices, OPERATOR)
     assert later["interactive"] is False
     assert ("Give the address of HPO release 2026-09-01: the configured source names no release "
@@ -2639,9 +2642,12 @@ def test_a_failed_release_item_says_its_own_step_once(store, monkeypatch):
     """K probe 2's R4: a release item's reason carries its own next step where its one address
     answered, so its failure adds no generic step ("Retry, change the source, …"): a Retry asks
     the recorded address again, and a changed source would not move it."""
+    # The step its reason ends with is held apart too, as `acquire` writes it since K01 part 2's
+    # fix round 1 (F4, 2026-12-21; a reason with no step of its own takes the generic ones).
     job = _job("failed", items=(("hpo", "release"),), ended="2026-11-29T07:47:00Z", progress={
         "items": {"hpo": {"level": "none", "reason": "Nothing was received: the address answered "
-                          "HTTP 404. Give the address of release 2026-09-01."}}})
+                          "HTTP 404. Give the address of release 2026-09-01.",
+                          "steps": ["Give the address of release 2026-09-01."]}}})
     job["inputs"]["items"][0].update(release="2026-09-01", urls=[f"{P_URL}/hp/releases/2026-09-01/hp.obo"],
                                      address="configured", retry_of=None)
     _no_job(monkeypatch, job)
@@ -2653,3 +2659,143 @@ def test_a_failed_release_item_says_its_own_step_once(store, monkeypatch):
     drawn = sv.plan(data, {}, {}, OPERATOR)
     assert drawn["act"] == "retry" and drawn["label"] == "Retry HPO"
     assert "Download ended: 1 of 1 file not kept." in _text(sv.job_line_html(job))
+
+
+def test_a_failed_release_item_whose_reason_has_no_step_says_the_generic_ways_forward(
+        store, monkeypatch):
+    """**K01 part 2, fix round 1 (F4; BACKLOG 123, 2026-12-21)**: a release item's reason ends
+    with its own next step only where its one address answered, and then its progress item
+    holds that step (``steps``, `acquire`); a release item that is not kept for any other cause
+    (nothing listening, a destination refused, a file that is not its role, a store that
+    refused the write) says the generic ways forward, as a url item in the same state does: a
+    refused state says its next step (the skill's §9). At 50987eb9 a release item added none,
+    whatever its reason."""
+    refused_host = ("Nothing was received: the address or a redirect is refused: only public "
+                    "addresses and hosts an administrator allowed are fetched.")
+    for reason in ("Nothing was received: the transfer failed.", refused_host):
+        for choice in ("release", "url"):
+            job = _job("failed", items=(("mondo", choice),), ended="2026-11-29T07:47:00Z",
+                       progress={"items": {"mondo": {"level": "none", "reason": reason}}})
+            if choice == "release":
+                job["inputs"]["items"][0].update(
+                    release="2026-11-03", urls=[f"{P_URL}/mondo/releases/2026-11-03/mondo.obo"],
+                    address="configured", retry_of=None)
+            _no_job(monkeypatch, job)
+            data = sv.read_sources(operator=True)
+            lead = _text(sv.failure_html(data, "mondo")).split(r.DETAILS_WORD)[0].strip()
+            assert lead == f"✕ Not kept. {reason} {sv.NEXT_AFTER_FAILURE}", (choice, lead)
+
+
+def test_get_a_release_judges_its_one_address_by_the_downloads_destination_rule(
+        store, monkeypatch, tmp_path):
+    """**K01 part 2, fix round 1 (F2; BACKLOG 123, 2026-12-21)**: Get a release…'s address is
+    judged as every other address the page takes (BACKLOG 83: the download's own destination
+    rule, `data_locations.judge_source_urls`, with no lookup and the server's allowed hosts): a
+    loopback or private address the configuration does not allow is said in Change source…'s
+    words, "Will not be fetched: 127.0.0.1 is not a public address, and the server's
+    configuration does not allow it.", with no preview of a fetch, and Choose is dimmed; Get of
+    such a release item, chosen while the host was allowed, is dimmed beside the same words. A
+    name is never looked up; an allowed host is previewed as before. At 50987eb9 the preview
+    read "MONDO release 2026-11-03 from 127.0.0.1; …" and Choose and Get were usable: the
+    Get's child then refused the address."""
+    import socket
+
+    from src.ontology import settings as settings_module
+
+    def refuse(*args, **kwargs):
+        raise AssertionError(f"a lookup was made: {args}")
+
+    monkeypatch.setattr(socket, "getaddrinfo", refuse)
+    config = tmp_path / "deployment.yaml"
+    mirror = "ontology:\n  sources:\n    mondo:\n      - https://mirror.example/mondo.obo\n"
+    config.write_text(mirror)
+    monkeypatch.setattr(settings_module, "DEFAULT_CONFIG_PATH", config)
+    data = sv.read_sources(operator=True)
+    assert sv.needs_address(data, "mondo")
+    for given, host in (("http://127.0.0.1:18931/mondo/releases/2026-11-03/mondo.obo", "127.0.0.1"),
+                        ("https://10.0.0.5/mondo/releases/2026-11-03/mondo.obo", "10.0.0.5")):
+        note, choose = sv.release_state(data, "mondo", "2026-11-03", given, OPERATOR)
+        said = _said(note)
+        assert (f"✕ Will not be fetched: {host} is not a public address, and the server's "
+                "configuration does not allow it.") in said, said
+        assert f"from {host}" not in said and "kept already" not in said
+        assert choose["interactive"] is False
+        assert f'data-for="{sv.REL_CHOOSE_ID}"' in note
+    # A name is judged when it is fetched: previewed, never looked up.
+    named = "https://mirror.example/mondo/releases/2026-11-03/mondo.obo"
+    note, choose = sv.release_state(data, "mondo", "2026-11-03", named, OPERATOR)
+    assert "MONDO release 2026-11-03 from mirror.example" in _text(note) and choose["interactive"]
+    # Chosen while 127.0.0.1 was allowed, the host no longer allowed at the next drawing: Get is
+    # dimmed beside the same words, never a preview of a fetch.
+    loop = "http://127.0.0.1:18931/mondo/releases/2026-11-03/mondo.obo"
+    config.write_text(mirror + "  allowed_hosts:\n    - 127.0.0.1\n")
+    allowed = sv.read_sources(operator=True)
+    note, choose = sv.release_state(allowed, "mondo", "2026-11-03", loop, OPERATOR)
+    assert "MONDO release 2026-11-03 from 127.0.0.1" in _text(note) and choose["interactive"]
+    choices = {"mondo": {"method": "release", "release": "2026-11-03", "url": loop}}
+    assert sv.plan(allowed, {"mondo": True}, choices, OPERATOR)["interactive"] is True
+    config.write_text(mirror)
+    later = sv.plan(sv.read_sources(operator=True), {"mondo": True}, choices, OPERATOR)
+    assert later["interactive"] is False
+    assert ("Will not be fetched: 127.0.0.1 is not a public address, and the server's "
+            "configuration does not allow it.") in _said(later["line"])
+    assert f'data-for="{sv.GET_ID}"' in later["line"] and "from 127.0.0.1" not in _text(later["line"])
+
+
+def test_get_a_release_of_a_role_whose_configured_source_is_refused_says_what_the_service_says(
+        store, monkeypatch, tmp_path):
+    """**K01 part 2, fix round 1 (F3; BACKLOG 123, 2026-12-21)**: the address a release Get would
+    use is the service's own (`source_acquisition._release_item`: the release table on the
+    configured URL as the settings hold it), never one templated from the copy the page shows,
+    which loses a refused URL's credentials. A configured HPO URL with a user name and password
+    (refused) names no release address to the service, so the page asks for the release's
+    address too, and Get without one is dimmed with the service's own words; with an address
+    given, both take it. Nothing secret is drawn. At 50987eb9 the preview read "HPO release
+    2026-09-01 from purl.obolibrary.org; kept already as …" and Get was usable, while the
+    service refused "The configured HPO source names no release address. Give the release's
+    address."."""
+    from src.ontology import settings as settings_module
+
+    config = tmp_path / "deployment.yaml"
+    config.write_text("ontology:\n  sources:\n    hpo:\n"
+                      "      - https://user:secret@purl.obolibrary.org/obo/hp.obo\n")
+    monkeypatch.setattr(settings_module, "DEFAULT_CONFIG_PATH", config)
+    data = sv.read_sources(operator=True)
+    assert data["sources"]["hpo"]["problem"], "the role's problem says its source is refused"
+    # The service, as Get would ask it.
+    with pytest.raises(source_acquisition.AcquisitionRefused) as caught:
+        source_acquisition._plan([source_acquisition.RequestItem("hpo", "release", release="2026-09-01")],
+                                 job_id="sources-1")
+    assert "names no release address. Give the release's address." in str(caught.value)
+    # The page: the same verdict, in the same words.
+    assert sv.needs_address(data, "hpo") is True
+    note, choose = sv.release_state(data, "hpo", "2026-09-01", "", OPERATOR)
+    assert "Give the release's address: the configured source names no release address." in _said(note)
+    assert choose["interactive"] is False and "purl.obolibrary.org" not in _text(note)
+    chosen = {"hpo": {"method": "release", "release": "2026-09-01"}}
+    drawn = sv.plan(data, {"hpo": True}, chosen, OPERATOR)
+    assert drawn["interactive"] is False
+    assert ("Give the address of HPO release 2026-09-01: the configured source names no release "
+            "address.") in _text(drawn["line"])
+    # An address given: the page previews it and the service plans it.
+    given = "https://mirror.example/hp/releases/2026-09-01/hp.obo"
+    note, choose = sv.release_state(data, "hpo", "2026-09-01", given, OPERATOR)
+    assert "HPO release 2026-09-01 from mirror.example." in _text(note) and choose["interactive"]
+    plan = source_acquisition._plan([source_acquisition.RequestItem(
+        "hpo", "release", url=given, release="2026-09-01")], job_id="sources-2")
+    assert plan.inputs["items"][0]["urls"] == [given]
+    everything = note + drawn["line"] + "".join(map(str, sv.draw(data, "hpo", {"hpo": True}, chosen,
+                                                                 OPERATOR, None)))
+    assert "secret" not in everything and "user:" not in everything
+    # Settings that cannot be read refuse every Get of a source, an address given or not: the
+    # service at its plan, and the page dims Get for a release item as for a configured one.
+    config.write_text("ontology: [\n")
+    unread = sv.read_sources(operator=True)
+    with pytest.raises(source_acquisition.AcquisitionRefused) as caught:
+        source_acquisition._plan([source_acquisition.RequestItem(
+            "hpo", "release", url=given, release="2026-09-01")], job_id="sources-3")
+    assert "The source settings cannot be read" in str(caught.value)
+    given_choice = {"hpo": {"method": "release", "release": "2026-09-01", "url": given}}
+    dimmed = sv.plan(unread, {"hpo": True}, given_choice, OPERATOR)
+    assert dimmed["interactive"] is False
+    assert "Change the source of HPO first." in _said(dimmed["line"])
