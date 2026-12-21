@@ -1091,6 +1091,21 @@ read but not write still ends with the system's text (a write, not covered here)
 longer add "An unexpected error … Ref: PermissionError" beside a refusal of the source files folder or of a stored
 file that began after the build started.
 
+*2026-12-21 (KG K01 part 2, fix round 5, BACKLOG 123; as above), correcting the paragraph before:* a download into a
+cache the account can read but not write no longer ends with the system's text: the build stops before anything is
+fetched, "The folder cache, searched for the MONDO ontology, cannot be written (permission to write it is denied).
+Ask the administrator to check the file's permissions, then try again. Nothing was written." ("cannot be created"
+for a cache that is not there under a folder it may not write). A folder searched that is a symlink loop (a
+configured root, the cache) stops the build too ("cannot be checked (the system could not check it)"), where it was
+passed over and another release downloaded and published. Both ontologies are chosen, and each annotation file
+opened once, before anything is downloaded, so a refusal of any of them is said with nothing fetched. A
+`--sources-dir`, or a source files folder in effect, that is a symlink loop says "cannot be resolved (the system
+could not resolve it). Ask the administrator to check the service log for the cause, then try again." where it said
+Python's text. A store folder refused is named by its file, "--source hpo: the directory for the hpo file
+620f4c4f08ec cannot be listed (…)", never by its server path (Datasets › Sources and an export's plan say it so too).
+A build job's record, status and "Last output" no longer hold the refusal's log line, which named the file's server
+path; the service log keeps it, after "|: ". The build's own progress lines still name its files.
+
 **`scripts/setup_demo.py`** publishes the demo the same way and **refuses an
 existing demo** (exit 1, nothing written: "setup_demo: refused: … is already
 there, …"): move it away, or name another folder with `--output-dir`. It used to

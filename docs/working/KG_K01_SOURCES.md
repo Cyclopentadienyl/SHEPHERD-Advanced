@@ -1049,3 +1049,92 @@ data locations' K8-6 rule that a loop cannot be a directory; the settings' words
 refused read of the staging's own dataset record during the build's verify ends the build with Python's traceback (a
 read of the staging, not an input: `DatasetRecordRefused`, which no entry catches); the intermittent browser finding above (page-side); still the owner's: P3-1, XL-1,
 PI-4 / P2-2 and `src/kg/acquire.py`'s three reasons.
+
+### Fix round 5 of part 2 (2026-12-21)
+
+**2026-12-21. BACKLOG 123, part 2, fix round 5: the fifth probe of `55cb6e32` (F1 to F6)**, fixed in one commit (code
+and tests, `fa117fc0`), each at its shared root inside fix round 4's rule (no new rule, no new table), with regression
+tests that fail at `55cb6e32` and pass at the commit. On `wt/k`, not merged into `main`, not reviewed externally, not
+accepted on the GB10, not deployed; synthetic data only, every test, build and probe with only loopback up. The sections
+above stay as written; where this round changes what they say, it is said here.
+
+| Finding | Root | Fix |
+|---|---|---|
+| F1 (P1): rows 1 and 2 with a symlink loop: `--sources-dir` naming one, or the source files folder in effect being one, said "cannot be resolved (RuntimeError: Symlink loop from '<path>')" in the command's last words, the job's record, status and tail, the build form's "Not built" line and the start's refusal | `server_settings.check_operator_directory` turned the `RuntimeError` of `Path.resolve` into a `DirectoryRefused` carrying "(<type>: <text>)" | The `RuntimeError` is read as the `ELOOP` it stands for (`_link_loop`, as the resolver reads it) and a resolve error that says the folder cannot be one is said by N3's class for the resolve with its step, logged once as said: "… cannot be resolved (the system could not resolve it). Ask the administrator to check the service log for the cause, then try again." Still a `DirectoryRefused`, so the evidence folders' K8-6 rule refuses a loop as before |
+| F2 (P1): row 24, the download's writes into the cache: a cache the account may read but not write, a cache not there under a folder it may not write, and a cache that is a symlink loop ended with Python's `PermissionError` or `FileExistsError` and a traceback | `loader._download_ontology`'s `mkdir` of the cache, `download_first`'s staging file and `fetch_ontology`'s rename were unguarded; `Path.is_dir` read a looping cache as not there, so its `mkdir` was reached | Each write goes through `resolver.checked_write` (N3's `CREATE` for the folder made, `WRITE` for a file created or renamed in it; `resolver.STAGES` gains their words, "cannot be created", "cannot be written"), said by the build as a folder searched: "The folder cache, searched for the MONDO ontology, cannot be written (permission to write it is denied). …", before anything is fetched; a looping cache is F6's |
+| F3 (P2): "Nothing fetched" was false when the refusal came after an ontology download: MONDO downloaded and published into the cache, then `--hpo-path`'s check refused; both downloaded, then `phenotype.hpoa`'s read refused | `_build_into` chose, fetched and loaded MONDO before choosing HPO, and both before an annotation file was opened; phase one only checks that the annotation files are there | Both slots are chosen and identified first (`_chosen`: a named file's check and identity read, a folder's listing), then, when one is to be fetched, each annotation file is opened once (`_openable`), and only then is anything fetched or loaded (`_loaded`) |
+| F4 (P2): rows 3 and 4: a digest folder whose listing or check the system refused was said by its server path ("--source hpo: /…/sources/hpo/<sha256> cannot be listed (…)"), and the "Not built" line read "a server path cannot be listed", naming no file | `source_store._digest_entry`'s listing problem and `_unlisted` named the folder by its path | A digest's folder is named by the file it holds (`_digest_folder`): "--source hpo: the directory for the hpo file 620f4c4f08ec cannot be listed (permission to list it is denied). …"; the build, Sources and an export's plan say it alike (a role's folder keeps its words) |
+| F5 (P2): every refusal's job record, status and tail named the server path through its log record ("… WARNING - /…/hpo/<sha256>/hp.obo cannot be read (…).") | Only a said record's traceback was drawn after the said mark; its own line was not | `logger.JobLogFormatter` draws a record marked said whole after `SAID_MARK`, its line and its traceback, so the runner's tail keeps it out; the service log keeps the record whole |
+| F6 (P2): row 15: a configured root (`paths.ontology_roots`) that is a symlink loop was passed over (an INFO line), another release downloaded and published, exit 0 | `resolver._listed` checked a root with `Path.is_dir`, which reads `ELOOP` as not there | Each root's `resolve` is checked first (`_checked`): a loop is the system's refusal, class "other": "The folder cfgroot, searched for the HPO ontology, cannot be checked (the system could not check it). …" |
+
+**2026-12-21 (fix round 5): the rows fix round 4's table missed, and the rows it changes** (the table is in fix round
+4's report; the sites are at `55cb6e32`):
+
+| # | Call site | What it does | At `55cb6e32` | After fix round 5 | Pinned by |
+|---|---|---|---|---|---|
+| 1 (changed) | `server_settings.check_operator_directory` `given.resolve()` | `--sources-dir`'s resolve, a symlink loop | "(RuntimeError: Symlink loop from '<path>')", exit 2 | N3's class for the resolve and its step, exit 2 (the folder named as the command gave it, the data locations' words) | `test_server_settings::…::test_a_folder_that_is_a_symlink_loop_is_said_by_its_class_never_pythons_text`; `test_workspace_build_job::test_a_sources_dir_that_is_a_symlink_loop_is_said_by_its_class` |
+| 2 (changed) | the same, through `server_settings.sources_directory` | the folder in effect, a symlink loop | the setting's problem with Python's text | the same words in the setting's problem | the same unit test |
+| 3, 4 (changed) | `source_store.py` `_unlisted` (the digest folder's check), `_digest_entry` (its listing) | `--source`'s digest folder | its server path in the words | "the directory for the <role> file <sha12>" | `test_source_store::TestAKeptFileWhoseReadIsRefused` (10 + 1) |
+| 15a (new) | `resolver._listed` `root.resolve()` before `root.is_dir()` | a configured root or the cache, a symlink loop | read as not there: passed over (F6) or the download's `mkdir` reached (F2) | FOLDER CHECK, class "other" | `test_ontology_selection_cli::TestTheBuildsInputBoundary::test_a_configured_root_that_is_a_symlink_loop_stops_the_selection`, `…::test_a_cache_that_is_a_symlink_loop_stops_before_anything_is_fetched` |
+| 24a (new) | `loader._download_ontology` `self.cache_dir.mkdir` | the cache's folder made | Python's `PermissionError` | FOLDER, `CREATE`: "cannot be created" | `…::test_a_write_into_the_cache_the_system_refuses_fetches_nothing[folder-*]` |
+| 24b (new) | `download_first` `target.parent.mkdir`, `create_staging_file` (and `download_ontology`'s `.part`, created before its transfer) | the staging files in the cache | Python's `PermissionError` | FOLDER, `WRITE`: "cannot be written" | `…[staging-*]` |
+| 24c (new) | `OntologyLoader.fetch_ontology` `os.replace(staged, final)` | the verified file renamed into place | Python's error | FOLDER, `WRITE`; the staging removed | `…::test_the_verified_files_rename_into_the_cache_refused_is_said_by_its_class` |
+| 24d (unchanged) | `download.py` the transfer's writes into its `.part` and its rename | a write refused after the folder accepted the `.part` (an I/O error, a quota) | "fetching … failed (<type>: <text>)" | unchanged, recorded: `download.py` is shared with the Datasets Get, whose reasons wait on the owner; a full disk has its own words | — |
+| 27 (new) | `workspace_build._build_into` | the order of the build's steps | MONDO chosen, fetched and loaded before HPO was chosen; both before an annotation file was opened | both slots chosen first; each annotation file opened once (`_openable`) before a fetch | `…::test_a_named_file_refused_beside_a_download_is_said_before_anything_is_fetched`, `…::test_an_annotation_file_refused_beside_a_download_is_said_before_anything_is_fetched` |
+| 28 (new) | the said log records (`resolver._system_refused`, `workspace_build._refused_said`, `source_store._refused`, `server_settings._refused`) | the refusal written to the service log | its line, with the server path, kept in the job's record, status and tail | drawn after `SAID_MARK`, kept out | `test_job_slots::test_a_traceback_logged_with_a_refusal_said_by_its_class_is_the_service_logs_alone` (and the locale test); `test_workspace_build_job::test_a_store_refusal_that_begins_after_the_start_is_said_by_its_class_alone` |
+
+**2026-12-21 (fix round 5): what fix round 4's text above no longer says rightly.** "The download's writes are not
+reads, checks or listings and stay outside this rule": they are inside it now (24a to 24c), except the transfer's own
+writes once its `.part` exists (24d). "Python's predicates keep reading ENOENT, ENOTDIR, EBADF and ELOOP as not there":
+still for a file named or found, no longer for a folder searched, whose resolve is checked first (15a). "Nothing
+fetched": true now also when a download would have come before the refused file (27). "Never a path": the refusal's
+words and its log record no longer put a server path in a job's record, status or tail (rows 3, 4, 28); two things
+still do, as before this round: the build's progress lines ("mondo: using the explicitly named <path>", "Loading
+ontology from <path>"), which every job's output has, and row 1's words, the data locations' own, which name the
+folder as the command was given it (the build form shows "a server path"). Recorded in fix round 4's list and fixed
+now: the download's writes, `--sources-dir` naming a symlink loop.
+
+**Where the words changed** (both guides have dated lines in §4.5): a symlink loop as the source files folder; a
+folder searched that is a symlink loop; a cache the build cannot write or create; a digest folder of the store
+refused (also in Datasets › Sources and an export's plan: "The directory for the hpo file 620f4c4f08ec cannot be
+listed (…)", where they said the folder by its path under the store's).
+
+**Older tests moved on purpose** (dated comments): the K8-6 guard for a resolve error that says the entry cannot exist
+(N3's words now); fix round 2's two tail tests in `test_job_slots` (the said record's line is out of the tail now); the
+store's digest-folder words in `test_source_store`, `test_packages_service`, `test_webui_sources`,
+`test_webui_datasets`, `test_package_export` and `test_package_import`.
+
+**Checks.** Before and after: the 28 regression tests (selection boundary 10, settings 3, the tail 2, the store 11,
+the build job 2) at an archive of `55cb6e32` with this round's test files: 28 failed (another release published,
+Python's `RuntimeError`, `PermissionError` or `FileExistsError`, a fetch before the refusal, the path in the words or
+the tail), all pass. Real refusals (as root without `CAP_DAC_OVERRIDE` and `CAP_DAC_READ_SEARCH`, the fifth probe's
+scripts copied, a loopback source serving `hp/releases/2099-01-01`), at the head where the probe had found them at
+`55cb6e32`: `--sources-dir` loop (exit 2, N3's words), the folder in effect a loop (exit 1), the cache 0555 by the
+fallback and by `--force-download` ("cannot be written"), the cache not there under a 0555 folder ("cannot be
+created"), the cache a loop and a configured root a loop ("cannot be checked (the system could not check it)"),
+`--hpo-path` in a 0600 folder beside a MONDO download and `phenotype.hpoa` 000 beside two downloads (no request), the
+store's digest folder 0000 and 0300, a role folder 0000 and the store root 0000 and 0600 (the file named, no path):
+each exit 1 (but `--sources-dir`'s 2), no request, nothing published, no staging, no Python text, no path in a
+WARNING line; each restored store case and the controls (found, `--force-download` with two downloads, an empty cache
+with two downloads, path flags) publish. By the service: the late store refusals (digest folder 0300 and 0000, role
+folder 0000, receipt 000, digest folder 0600) have no server path in the record's words or the tail; the late source
+files folder loop and the start's refusal say N3's words. The related files once, in the foreground, one process at a
+time: the ontology tests with test_job_slots, test_source_store and test_server_settings 826; test_workspace_build_job,
+test_job_start_one_reading and test_cross_layer_case 63; test_source_store, test_webui_sources,
+test_packages_service, test_acquire_sources and test_server_lists 553 and the 25 moved pins; test_package_export and
+test_package_import 275 and the 16 moved pins; test_webui_datasets 133. lint-imports 5 kept; ruff 0 new per file and
+rule against `0dee47b4` (9069 → 9065).
+
+**Not checked:** Windows itself; Python 3.13 and later, whose `Path.resolve` raises no `RuntimeError` for a loop (the
+folder rule then reads a loop with `is_directory`, "does not exist or is not a directory", and a folder searched as not
+there); a real `EIO`, `EMFILE` or quota; the browser tests of `test_webui_datasets_packages` (its source words there
+are given, not read); real releases; the GB10; the whole suite; an external review.
+
+**Recorded, not fixed:** the transfer's own write errors once its `.part` exists (24d, shared with the Get); the
+build's progress lines name its files by path in a job's tail, and row 1's words name the folder the command was
+given; row 1 exits 2 (the fifth probe's F9); a resolve of a data location that raises `ValueError` (an embedded NUL,
+only from a saved settings file) still says "(ValueError: …)"; a dangling symlink as a configured root is read as a
+folder that is not there (a mount not mounted), as before; the fifth probe's F7 to F9 and its recorded list (the
+deployment probe's download phase, `--force-download` with `--source` naming the path flags, a named file that is a
+loop read as not there, "Stage Check the form" for a late store refusal); still the owner's: P3-1, XL-1, PI-4 / P2-2
+and `src/kg/acquire.py`'s three reasons.

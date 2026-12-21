@@ -1462,6 +1462,18 @@ is denied). …」；原本是 Python 的文字）；以及 `--force-download` �
 的快取，仍以系統的文字結束（這是寫入，不在此列）。建置開始後才發生的 source files folder 或已保存檔案的拒絕，建置
 工作的紀錄與狀態不再多出「An unexpected error … Ref: PermissionError」。
 
+*2026-12-21（KG K01 第二部分修正第 5 輪，BACKLOG 123；同上），更正前一段：* 下載到此帳號可讀但不可寫的快取，不再以
+系統的文字結束：建置在下載任何東西之前停止，「The folder cache, searched for the MONDO ontology, cannot be written
+(permission to write it is denied). Ask the administrator to check the file's permissions, then try again. Nothing
+was written.」（快取不存在、而其所在資料夾此帳號不可寫時為「cannot be created」）。它搜尋的資料夾（設定的根目錄、
+快取）是循環的符號連結時，建置也會停止（「cannot be checked (the system could not check it)」），原本會略過它，
+下載並發布另一個版本。兩個本體都先選定、每個註解檔都先開啟一次，才下載任何東西，所以其中任何一個被拒絕時，什麼都
+還沒下載。`--sources-dir` 或目前生效的 source files folder 是循環的符號連結時，顯示「cannot be resolved (the system
+could not resolve it). Ask the administrator to check the service log for the cause, then try again.」，原本是 Python
+的文字。被拒絕的保存處資料夾以它保存的檔案指稱，「--source hpo: the directory for the hpo file 620f4c4f08ec cannot be
+listed (…)」，不再顯示伺服器路徑（Datasets › Sources 與匯出的規劃也這樣說）。建置工作的紀錄、狀態與「Last output」
+不再包含拒絕的日誌行（它寫出檔案的伺服器路徑）；服務日誌在「|: 」之後保有它。建置自己的進度行仍寫出檔案的路徑。
+
 **`scripts/setup_demo.py`** 以同樣方式發布示範資料，並**拒絕已存在的示範資料**（結束碼 1，什麼都不寫出：
 「setup_demo: refused: … is already there, …」）：把它移走，或用 `--output-dir` 指名另一個資料夾。以前它會
 就地改寫沒有訓練紀錄的示範資料。
