@@ -400,10 +400,13 @@ def _n3_refused_hpo(monkeypatch, sources, sha256, stage, errno_name, marker):
     monkeypatch.setattr(Path, "stat", stated)
     words = system_refusals.words(CLASSES[errno_name], N3_STAGES[stage])
     step = system_refusals.next_step(CLASSES[errno_name])
+    # K01 part 2, fix round 5 (the fifth probe's F4, 2026-12-21): the digest folder is named by
+    # the file it holds, never by its server path.
+    folder = f"the directory for the hpo file {sha256[:12]}"
     said = {"receipt": f"the receipt {receipt.name} cannot be read ({words}); {step}",
-            "listing": f"{directory} cannot be listed ({words}); {step}",
+            "listing": f"{folder} cannot be listed ({words}); {step}",
             "check": f"{kept.name} cannot be checked ({words}); {step}",
-            "digest_check": f"{directory} cannot be checked ({words}); {step}"}[stage]
+            "digest_check": f"{folder} cannot be checked ({words}); {step}"}[stage]
     return armed, said
 
 

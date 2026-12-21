@@ -667,19 +667,24 @@ def test_a_traceback_logged_with_a_refusal_said_by_its_class_is_the_service_logs
         unsaid_lines = printed.getvalue().splitlines()
     finally:
         log.removeHandler(handler)
-    assert said_lines[0].startswith("WARNING tests.job_tail_said: The HPO ontology")
+    # K01 part 2, fix round 5 (the fifth probe's F5, 2026-12-21): the said record's own line is
+    # drawn after the mark too, so the tail keeps none of it. Its line named the file by its server
+    # path ("… WARNING - /…/hpo/<sha>/hp.obo cannot be read (…)."), which every refusal's job record,
+    # status and tail held above the job's words; the service log keeps the whole record.
+    assert said_lines[0].startswith(job_logger.SAID_MARK + "WARNING tests.job_tail_said: The HPO")
     assert len(said_lines) > 3 and all(line.startswith(job_logger.SAID_MARK)
-                                       for line in said_lines[1:]), said_lines
+                                       for line in said_lines), said_lines
     assert any("SYSTEM_TEXT" in line for line in said_lines[1:])
     words = ("The HPO ontology (hp.obo) cannot be read (permission to read it is denied). Ask the "
              "administrator to check the file's permissions, then try again. Nothing was written.")
     tail = tm.OutputTail(job)
     kept = [k for line in ["Loading ontologies...", *said_lines, words] for k in tail.feed(line)]
-    assert kept + tail.close() == ["Loading ontologies...", said_lines[0], words]
+    assert kept + tail.close() == ["Loading ontologies...", words]
     tail = tm.OutputTail(job)
     kept = [k for line in [*unsaid_lines, *said_lines, words] for k in tail.feed(line)]
     assert kept + tail.close() == [unsaid_lines[0], tm.unexpected_output_line(job, "RuntimeError"),
-                                   said_lines[0], words]
+                                   words]
+    assert "/srv/store" not in " ".join(kept)
     assert unsaid_lines[1].startswith(job_logger.TRACEBACK_MARK)
 
 
@@ -728,7 +733,9 @@ def test_a_refusal_said_by_its_class_is_kept_out_of_the_tail_whatever_the_locale
     job = "build-20261221-000000-abcdef"
     tail = tm.OutputTail(job)
     kept = [k for line in ["Loading ontologies...", *lines] for k in tail.feed(line)] + tail.close()
-    assert kept == ["Loading ontologies...", lines[0], words], kept
+    # Fix round 5 (F5, 2026-12-21): the said record's line is kept out too (it named the path).
+    assert kept == ["Loading ontologies...", words], kept
+    assert lines[0].startswith(job_logger.SAID_MARK) and "/srv/store" not in " ".join(kept)
     assert not any(part in " ".join(kept) for part in ("SYSTEM_TEXT", "Errno", "Traceback",
                                                        "PermissionError", "unexpected"))
     for mark in (job_logger.SAID_MARK, job_logger.TRACEBACK_MARK):

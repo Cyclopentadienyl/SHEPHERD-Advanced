@@ -676,7 +676,9 @@ def test_a_store_read_the_system_refuses_says_its_stage_and_class_to_both_levels
     said = {"receipt": f"The receipt {receipt.name} cannot be read ({words}). {step}",
             "listing": f"cannot be listed ({words}). {step}",
             "check": f"{kept.name} cannot be checked ({words}). {step}",
-            "entry": f"<sources>/hpo/{sha} cannot be checked ({words}). {step}",
+            # Fix round 5 (F4, 2026-12-21): a digest's folder by its file, never its path.
+            "entry": f"The directory for the hpo file {sha[:12]} cannot be checked ({words}). "
+                     f"{step}",
             "folder": f"<sources>/hpo cannot be listed ({words}). {step}",
             "folder_check": f"<sources>/hpo cannot be checked ({words}). {step}"}[stage]
     with caplog.at_level(logging.WARNING):

@@ -694,6 +694,28 @@ def test_a_sources_dir_whose_check_the_system_refuses_is_said_by_its_class(world
     assert not (world["root"] / "refused-check").exists() and _hidden(world["root"]) == []
 
 
+def test_a_sources_dir_that_is_a_symlink_loop_is_said_by_its_class(world, tmp_path):
+    """**K01 part 2, fix round 5 (the fifth probe's F1; BACKLOG 123, 2026-12-21)**: ``--sources-dir``
+    naming a symlink loop ended the command "… cannot be resolved (RuntimeError: Symlink loop from
+    '<path>'). Nothing was read or written.", the words a build job's record and the build form's "Not
+    built" line take. Now N3's class for the resolve and its step, as any refused resolve is said; the
+    service log keeps Python's words, after the said mark."""
+    from src.utils.logger import SAID_MARK
+
+    loop = tmp_path / "loopdir"
+    os.symlink(loop.name, loop)
+    done = _cli("--workspace", tmp_path / "by-hand" / "w", "--sources-dir", loop,
+                *_by_source(world["digests"]), *BUDGET)
+    assert done.returncode == 2, done.stderr[-3000:]
+    lines = done.stderr.strip().splitlines()
+    assert lines[-1] == (f"--sources-dir {loop}: the source files folder {loop} cannot be resolved (the "
+                         "system could not resolve it). Ask the administrator to check the service log "
+                         "for the cause, then try again. Nothing was read or written."), lines[-1]
+    unmarked = " ".join(line for line in lines if not line.startswith(SAID_MARK))
+    assert [text for text in ("RuntimeError", "Symlink loop", "Traceback") if text in unmarked] == []
+    assert not (tmp_path / "by-hand").exists()
+
+
 #: The build command with the opens of some files refused in its own process (`Path.open`, which
 #: `source_store.read_receipt` reads a receipt with): each path's errno, by name, and a marker as its
 #: text, from the environment (P8-2).
@@ -811,6 +833,13 @@ def test_a_store_refusal_that_begins_after_the_start_is_said_by_its_class_alone(
              + _log(world["manager"], started["job_id"]))
     assert "An unexpected error" not in shown and "Ref: PermissionError" not in shown, shown[-3000:]
     assert marker not in shown and "Errno" not in shown
+    # K01 part 2, fix round 5 (the fifth probe's F5, 2026-12-21): the store's log record named the
+    # receipt by its server path ("… WARNING - The receipt /…/receipt-….json cannot be read (…)."),
+    # unmarked, so the record, status and tail held the path above the store's own words. The said
+    # record is the service log's, its line as its traceback: drawn after `SAID_MARK`, kept out.
+    # (The record's other fields hold the files and folders the job was given, as its shape has.)
+    tail = _log(world["manager"], started["job_id"])
+    assert str(world["sources"]) not in status["error_message"] + tail, status["error_message"]
     assert not (world["root"] / "late-store-refusal").exists() and _hidden(world["root"]) == []
 
 

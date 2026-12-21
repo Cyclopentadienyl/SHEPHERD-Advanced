@@ -592,7 +592,8 @@ def _digest_entry(root: Path, role: str, directory: Path) -> StoredSource:
     except OSError as exc:
         said, step = _refused(exc, system_refusals.LIST, f"{directory} cannot be listed")
         return StoredSource(role, sha256, None, None,
-                            problem=f"{directory} cannot be listed ({said}); {step}",
+                            problem=f"{_digest_folder(role, sha256)} cannot be listed ({said}); "
+                                    f"{step}",
                             refused=system_refusals.cause_class(exc), steps=(step,))
     files = [p for p in entries if p.name in known]
     receipt_paths = [p for p in entries if _RECEIPT_NAME.fullmatch(p.name)]
@@ -657,13 +658,29 @@ def _digest_entry(root: Path, role: str, directory: Path) -> StoredSource:
 _STAGE = {system_refusals.CHECK: "cannot be checked", system_refusals.LIST: "cannot be listed"}
 
 
+def _digest_folder(role: str, name: str) -> str:
+    """**A digest's folder as a refusal names it**: by the file it holds, its role and digest
+    ("the directory for the hpo file 620f4c4f08ec"), never by its server path (K01 part 2, fix
+    round 5, the fifth probe's F4; BACKLOG 123, 2026-12-21). A build's ``--source`` refusal said
+    "<root>/hpo/<sha256> cannot be listed (…)" in its last words, its job record and status, and
+    the build form's "Not built" line read "a server path cannot be listed", naming no file; the
+    Sources page and an export's plan said the folder by its path under the store's. A folder
+    whose name is no digest is named by that name."""
+    if _DIGEST.fullmatch(name):
+        return f"the directory for the {role} file {name[:12]}"
+    return f"the directory {name}"
+
+
 def _unlisted(role: str, sha256: str, place: Path, exc: OSError, verb: str) -> StoredSource:
     """A folder of the store the system refused to `verb` (`system_refusals.CHECK`,
     `LIST`) while the store was listed: an entry of `role` with no file, its problem
-    the stage, the class and the next step, with its class; logged here, once."""
+    the stage, the class and the next step, with its class; logged here, once. A digest's
+    folder (`sha256` given) is named by its file (`_digest_folder`; fix round 5, F4), a role's
+    folder as before."""
     what = f"{place} {_STAGE[verb]}"
     said, step = _refused(exc, verb, what)
-    return StoredSource(role, sha256, None, None, problem=f"{what} ({said}); {step}",
+    named = f"{_digest_folder(role, sha256)} {_STAGE[verb]}" if sha256 else what
+    return StoredSource(role, sha256, None, None, problem=f"{named} ({said}); {step}",
                         refused=system_refusals.cause_class(exc), steps=(step,))
 
 

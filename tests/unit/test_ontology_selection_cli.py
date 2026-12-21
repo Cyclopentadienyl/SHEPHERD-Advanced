@@ -1244,7 +1244,8 @@ class TestTheBuildsInputBoundary:
         from src.config.system_refusals import next_step, words
 
         verb = {"cannot be read": "read", "cannot be checked": "check",
-                "cannot be listed": "list"}[stage]
+                "cannot be listed": "list", "cannot be written": "write",
+                "cannot be created": "create"}[stage]
         return f"The {what} {stage} ({words(refused, verb)}). {next_step(refused)} Nothing was written."
 
     def refused(self, run, tmp_path):
@@ -1455,3 +1456,204 @@ class TestTheBuildsInputBoundary:
         refusal = self.refused(self.force(select, cache), tmp_path)
         assert str(refusal) == self.said("HPO ontology (hpo.obo)", "cannot be read"), str(refusal)
         assert reachable == [] and sorted(p.name for p in cache.iterdir()) == ["hpo.obo"]
+
+    # --- K01 part 2, fix round 5 (the fifth probe's F2, F3 and F6; BACKLOG 123, 2026-12-21) -----
+    # The same rule, for the calls fix round 4's table missed or left out: a folder searched that is
+    # a symlink loop (Python's `is_dir` read it as not there, so it was passed over: F6, and the
+    # cache's loop reached the download's `mkdir`: F2), the download's writes into the cache (its
+    # folder made, a staging file created, the verified file renamed into place: F2), and the order
+    # of the build's steps, so a refusal is found before anything is fetched (F3). Each failed at
+    # 55cb6e32: another release downloaded and published, Python's traceback, or a fetch first.
+
+    @pytest.fixture
+    def reachable_both(self, tmp_path, monkeypatch, select):
+        """Configured MONDO and HPO sources that would deliver the fixtures' files: what each was
+        asked, in order."""
+        from src.ontology import download as download_module
+
+        path, settings_module = _config(
+            tmp_path,
+            "ontology:\n  sources:\n    hpo:\n      - https://mirror.test/hp.obo\n"
+            "    mondo:\n      - https://mirror.test/mondo.obo\n  allowed_hosts:\n"
+            "    - mirror.test\n",
+        )
+        monkeypatch.setattr(settings_module, "load_ontology_settings",
+                            lambda config_path=None: _genuine_settings(path))
+        calls: list = []
+
+        def fake(url, target, **kwargs):
+            calls.append(url.rsplit("/", 1)[1])
+            Path(target).write_bytes((SOURCES / url.rsplit("/", 1)[1]).read_bytes())
+            return Path(target)
+
+        monkeypatch.setattr(download_module, "download_ontology", fake)
+        return calls
+
+    def test_a_configured_root_that_is_a_symlink_loop_stops_the_selection(
+            self, tmp_path, select, monkeypatch, reachable):
+        """F6: ``paths.ontology_roots`` naming a symlink loop was passed over (`Path.is_dir` reads
+        ``ELOOP`` as not there), another release downloaded and published, exit 0; a looping file in
+        it stopped the build. A loop is the system's refusal (Python 3.12's `RuntimeError` from
+        `Path.resolve`, class "other"), whether the folder or a file in it."""
+        from src.config.system_refusals import OTHER_CAUSE
+
+        root = tmp_path / "cfgroot"
+        os.symlink(root.name, root)
+        path, settings_module = _config(
+            tmp_path,
+            f"paths:\n  ontology_roots:\n    - {root}\n"
+            "ontology:\n  sources:\n    hpo:\n      - https://mirror.test/hp.obo\n"
+            "    mondo: []\n  allowed_hosts:\n    - mirror.test\n",
+        )
+        monkeypatch.setattr(settings_module, "load_ontology_settings",
+                            lambda config_path=None: _genuine_settings(path))
+        cache = tmp_path / "cache"
+        cache.mkdir()
+        refusal = self.refused(lambda: select(ontology="hpo", cache_dir=cache,
+                                              loader=OntologyLoader(cache_dir=cache)), tmp_path)
+        assert str(refusal) == self.said("folder cfgroot, searched for the HPO ontology,",
+                                         "cannot be checked", OTHER_CAUSE), str(refusal)
+        assert reachable == [] and list(cache.iterdir()) == []
+
+    @pytest.mark.parametrize("force", [False, True], ids=["fallback", "force-download"])
+    def test_a_cache_that_is_a_symlink_loop_stops_before_anything_is_fetched(
+            self, tmp_path, select, reachable, force):
+        """F2 (cacheloop): ``--ontology-cache-dir`` naming a symlink loop was read as not there, so
+        the download's `mkdir` of it ended with "FileExistsError: [Errno 17] File exists: …"."""
+        from src.config.system_refusals import OTHER_CAUSE
+
+        cache = tmp_path / "cache"
+        os.symlink(cache.name, cache)
+        refusal = self.refused(lambda: select(ontology="hpo", cache_dir=cache, force_download=force,
+                                              loader=OntologyLoader(cache_dir=cache)), tmp_path)
+        assert str(refusal) == self.said("folder cache, searched for the HPO ontology,",
+                                         "cannot be checked", OTHER_CAUSE), str(refusal)
+        assert reachable == [] and cache.is_symlink()
+
+    @pytest.mark.parametrize("force", [False, True], ids=["fallback", "force-download"])
+    @pytest.mark.parametrize("write", ["staging", "folder"])
+    def test_a_write_into_the_cache_the_system_refuses_fetches_nothing(
+            self, tmp_path, select, monkeypatch, reachable, write, force):
+        """F2 (w555, nocache555): the download's writes into the cache were outside fix round 4's
+        rule, so a cache the account may read but not write ended with "PermissionError: [Errno 13]
+        Permission denied: '<cache>/.hpo.obo.<hex>.staged'" and a cache that is not there under a
+        folder it may not write with "PermissionError: … '<cache>'", each with a traceback. A write
+        the system refuses is the build's refusal by its class too: the folder named, before
+        anything is fetched."""
+        import errno
+
+        from src.ontology import loader as loader_module
+
+        cache = tmp_path / "cache"
+        if write == "staging":
+            cache.mkdir()
+            real = loader_module.create_staging_file
+
+            def create(target, *args, **kwargs):
+                if Path(target).parent == cache:
+                    raise PermissionError(errno.EACCES, REFUSED_TEXT, f"{cache}/.hpo.obo.x.staged")
+                return real(target, *args, **kwargs)
+
+            monkeypatch.setattr(loader_module, "create_staging_file", create)
+            what, stage = "folder cache, searched for the HPO ontology,", "cannot be written"
+        else:
+            real_mkdir = Path.mkdir
+
+            def mkdir(self, *args, **kwargs):
+                if self == cache:
+                    raise PermissionError(errno.EACCES, REFUSED_TEXT, str(self))
+                return real_mkdir(self, *args, **kwargs)
+
+            monkeypatch.setattr(Path, "mkdir", mkdir)
+            what, stage = "folder cache, searched for the HPO ontology,", "cannot be created"
+        refusal = self.refused(lambda: select(ontology="hpo", cache_dir=cache, force_download=force,
+                                              loader=OntologyLoader(cache_dir=cache)), tmp_path)
+        assert str(refusal) == self.said(what, stage), str(refusal)
+        assert reachable == []
+        assert not cache.exists() or list(cache.iterdir()) == []
+
+    def test_the_verified_files_rename_into_the_cache_refused_is_said_by_its_class(
+            self, tmp_path, select, monkeypatch, reachable):
+        """F2 (row 24's replace): the download's last write, the verified file renamed over its
+        cache name (`fetch_ontology`), raised the system's error; the staging is removed."""
+        import errno
+
+        from src.ontology import loader as loader_module
+
+        cache = tmp_path / "cache"
+        real_replace = loader_module.os.replace
+
+        def replace(src, dst, *args, **kwargs):
+            if Path(dst) == cache / "hpo.obo":
+                raise PermissionError(errno.EACCES, REFUSED_TEXT, os.fsdecode(src))
+            return real_replace(src, dst, *args, **kwargs)
+
+        monkeypatch.setattr(loader_module.os, "replace", replace)
+        refusal = self.refused(lambda: select(ontology="hpo", cache_dir=cache,
+                                              loader=OntologyLoader(cache_dir=cache)), tmp_path)
+        assert str(refusal) == self.said("folder cache, searched for the HPO ontology,",
+                                         "cannot be written"), str(refusal)
+        assert len(reachable) == 1 and list(cache.iterdir()) == []
+
+    @pytest.fixture
+    def build_files(self, tmp_path):
+        """The two annotation files and an HPO file, each in a folder of its own."""
+        files = {}
+        for role in ("hpo", "phenotype_hpoa", "genes_to_phenotype"):
+            files[role] = tmp_path / role / SOURCE_FILES[role]
+            files[role].parent.mkdir()
+            files[role].write_bytes((SOURCES / SOURCE_FILES[role]).read_bytes())
+        return files
+
+    def test_a_named_file_refused_beside_a_download_is_said_before_anything_is_fetched(
+            self, tmp_path, refuse, reachable_both, build_files):
+        """F3 (fb_named600): MONDO from an empty cache (its download) and HPO named in a folder the
+        account may not search: MONDO was downloaded and published into the cache, then HPO's check
+        was refused ("Nothing fetched" was false). Both slots are chosen before either is fetched."""
+        from src.kg.workspace_build import SourceInput, WorkspaceBuildRequest, build_workspace
+
+        cache = tmp_path / "cache"
+        refuse.stat.add(str(build_files["hpo"]))
+        request = WorkspaceBuildRequest(
+            target=tmp_path / "out" / "w", ontology_cache_dir=cache,
+            sources={role: SourceInput(path) for role, path in build_files.items()})
+        refusal = self.refused(lambda: build_workspace(request, verify=lambda directory: None),
+                               tmp_path)
+        assert str(refusal) == self.said("HPO ontology (hp.obo)", "cannot be checked"), str(refusal)
+        assert reachable_both == [] and not cache.exists()
+        assert not (tmp_path / "out").exists() or list((tmp_path / "out").iterdir()) == []
+
+    def test_an_annotation_file_refused_beside_a_download_is_said_before_anything_is_fetched(
+            self, tmp_path, monkeypatch, reachable_both, build_files):
+        """F3 (fb_anno000): both ontologies from an empty cache (downloaded and published into it),
+        then phenotype.hpoa's read refused (mode 000). Each annotation file is opened once before
+        anything is fetched, and the read refused there is said as the parse's would be."""
+        import errno
+
+        from src.kg.workspace_build import SourceInput, WorkspaceBuildRequest, build_workspace
+
+        refused = str(build_files["phenotype_hpoa"])
+        real_open, real_path_open = os.open, Path.open
+
+        def opening(path, *args, **kwargs):
+            if os.fsdecode(path) == refused:
+                raise PermissionError(errno.EACCES, REFUSED_TEXT, refused)
+            return real_open(path, *args, **kwargs)
+
+        def path_open(self, *args, **kwargs):
+            if str(self) == refused:
+                raise PermissionError(errno.EACCES, REFUSED_TEXT, refused)
+            return real_path_open(self, *args, **kwargs)
+
+        monkeypatch.setattr(os, "open", opening)
+        monkeypatch.setattr(Path, "open", path_open)
+        cache = tmp_path / "cache"
+        request = WorkspaceBuildRequest(
+            target=tmp_path / "out" / "w", ontology_cache_dir=cache,
+            sources={role: SourceInput(build_files[role])
+                     for role in ("phenotype_hpoa", "genes_to_phenotype")})
+        refusal = self.refused(lambda: build_workspace(request, verify=lambda directory: None),
+                               tmp_path)
+        assert str(refusal) == self.said("disease annotation file (phenotype.hpoa)",
+                                         "cannot be read"), str(refusal)
+        assert reachable_both == [] and not cache.exists()

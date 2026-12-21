@@ -791,10 +791,14 @@ class TestAKeptFileWhoseReadIsRefused:
         refused = CLASSES[errno_name]
         words = system_refusals.words(refused, N3_STAGES[stage])
         step = system_refusals.next_step(refused)
+        # K01 part 2, fix round 5 (the fifth probe's F4, 2026-12-21): the digest folder is named by
+        # the file it holds, its role and digest, never by its server path ("<root>/hpo/<sha256>
+        # cannot be listed (…)", a build's last words, job record and "Not built" line).
+        folder = f"the directory for the hpo file {stored.sha256[:12]}"
         said = {"receipt": f"the receipt {receipt.name} cannot be read ({words}); {step}",
-                "listing": f"{directory} cannot be listed ({words}); {step}",
+                "listing": f"{folder} cannot be listed ({words}); {step}",
                 "check": f"{stored.path.name} cannot be checked ({words}); {step}",
-                "digest_check": f"{directory} cannot be checked ({words}); {step}"}[stage]
+                "digest_check": f"{folder} cannot be checked ({words}); {step}"}[stage]
         environ = {server_settings.ENV_SOURCES_DIR: str(root)}
 
         def logged():
@@ -822,7 +826,7 @@ class TestAKeptFileWhoseReadIsRefused:
         assert (item.role, item.sha256, item.refused) == ("hpo", stored.sha256, refused)
         assert item.problem == said and not item.buildable
         shown = json.dumps(listing.as_dict("sources")) + str(caught.value) + str(build.value)
-        assert [text for text in (marker, "Errno", "OSError") if text in shown] == []
+        assert [text for text in (marker, "Errno", "OSError", str(root)) if text in shown] == []
 
         armed["on"] = False
         assert source_store.resolve_entry(root, "hpo", stored.sha256).path == stored.path
@@ -849,7 +853,8 @@ class TestAKeptFileWhoseReadIsRefused:
                     caught = exc
         refused = system_refusals.OPEN_FILES
         assert (str(caught), caught.cause) == (
-            f"{stored.path.parent} cannot be listed (the server has too many open files); "
+            f"the directory for the hpo file {stored.sha256[:12]} cannot be listed (the server has "
+            "too many open files); "
             f"{system_refusals.next_step(refused)}", source_store.READ_REFUSED[refused])
         assert "Errno" not in str(caught) and "Too many open files" in caplog.text
         assert source_store.resolve_entry(root, "hpo", stored.sha256).path == stored.path

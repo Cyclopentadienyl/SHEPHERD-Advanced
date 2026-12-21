@@ -459,10 +459,12 @@ def test_a_kept_source_whose_read_the_system_refuses_is_not_added_in_the_store_s
     refused_class = CLASSES[errno_name]
     verb = {"receipt": "read", "listing": "list", "check": "check", "digest_check": "check"}[stage]
     said = f"({system_refusals.words(refused_class, verb)}); {system_refusals.next_step(refused_class)}"
+    # K01 part 2, fix round 5 (the fifth probe's F4, 2026-12-21): the digest folder by its file.
+    folder = f"the directory for the hpo file {digest[:12]}"
     words = {"receipt": f"the receipt {receipt.name} cannot be read {said}",
-             "listing": f"{directory} cannot be listed {said}",
+             "listing": f"{folder} cannot be listed {said}",
              "check": f"{kept.name} cannot be checked {said}",
-             "digest_check": f"{directory} cannot be checked {said}"}[stage]
+             "digest_check": f"{folder} cannot be checked {said}"}[stage]
     progress = _Said()
     with caplog.at_level(logging.WARNING):
         result = _import(package, b, progress=progress)

@@ -314,6 +314,44 @@ class TestADirectoryThatCannotBeChecked:
         logged = [rec for rec in caplog.records if rec.exc_info and marker in str(rec.exc_info[1])]
         assert len(logged) == 3, "each refused check logged once, where it was caught"
 
+    def test_a_folder_that_is_a_symlink_loop_is_said_by_its_class_never_pythons_text(
+            self, tmp_path, caplog):
+        """**K01 part 2, fix round 5 (the fifth probe's F1; BACKLOG 123, 2026-12-21).** A folder
+        named that is a symlink loop: Python 3.12's `Path.resolve` raises `RuntimeError` for it, and
+        the rule said "cannot be resolved (RuntimeError: Symlink loop from '<path>')" in every
+        reader's words: a build's ``--sources-dir`` (its last words, job record and "Not built"
+        line), the source files folder in effect (the start's refusal) and every data location.
+        The loop is the system's ``ELOOP`` (as the build's own resolver reads it), said by N3's
+        class for the resolve with its step, logged once; a loop still cannot be a directory, so it
+        refuses the setting, the evidence folders' too (K8-6), as before."""
+        import logging
+
+        from src.config import system_refusals
+
+        loop = tmp_path / "loopdir"
+        os.symlink(loop.name, loop)
+        words = (f"the source files folder {loop} cannot be resolved (the system could not resolve "
+                 "it). Ask the administrator to check the service log for the cause, then try again.")
+        with caplog.at_level(logging.WARNING, logger="src.config.server_settings"):
+            with pytest.raises(ss.DirectoryRefused) as caught:
+                ss.check_operator_directory(loop, what="the source files folder",
+                                            holds="the source data", outside_repository=True)
+            setting = ss.sources_directory(_env(SOURCES_DIR=str(loop)))
+            evidence = ss.training_evidence_dirs(_env(TRAINING_EVIDENCE_DIRS=str(loop)))
+        assert str(caught.value) == words and not isinstance(caught.value, ss.DirectoryUncheckable)
+        assert setting.value is None and words in setting.problem, setting.problem
+        assert evidence.value is None and (
+            f"evidence directory 1 {loop} cannot be resolved (the system could not resolve it). "
+            "Ask the administrator to check the service log for the cause, then try again."
+            in evidence.problem), evidence.problem
+        shown = str(caught.value) + setting.problem + evidence.problem
+        assert [text for text in ("RuntimeError", "Symlink loop", "Errno", "Error:")
+                if text in shown] == []
+        logged = [rec for rec in caplog.records if rec.exc_info]
+        assert len(logged) == 3 and all(getattr(rec, system_refusals.SAID, False) for rec in logged)
+        assert all(isinstance(rec.exc_info[1].__cause__, RuntimeError) for rec in logged), \
+            "the service log keeps Python's own words for the loop"
+
     @pytest.mark.parametrize("reader, key", [
         (ss.workspaces_root, "WORKSPACES_ROOT"), (ss.cohort_registry, "REGISTRY"),
         (ss.intake_directory, "INTAKE_DIR"), (ss.transfer_directory, "TRANSFER_DIR"),
@@ -512,9 +550,12 @@ class TestTrainingEvidenceDirs:
         setting = ss.training_evidence_dirs(_env(TRAINING_EVIDENCE_DIRS=str(entry)))
 
         assert setting.value is None and not setting.available and setting.note is None
+        # K01 part 2, fix round 5 (the fifth probe's F1, 2026-12-21): said by N3's class for the
+        # resolve with its step, never "(<ErrorType>: <the system's text>)"; still a refusal.
         assert setting.problem.startswith(
             f"{REFUSED_AT_START['SHEPHERD_TRAINING_EVIDENCE_DIRS']}evidence directory 1 {entry} "
-            f"cannot be resolved ({type(error).__name__}: ")
+            "cannot be resolved (the system could not resolve it). Ask the administrator to check "
+            "the service log for the cause, then try again."), setting.problem
 
 
 class TestIsDirectory:

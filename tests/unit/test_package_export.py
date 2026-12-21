@@ -1438,8 +1438,10 @@ def test_the_export_s_own_check_of_a_kept_source_whose_read_is_refused_says_its_
     assert [text for text in (marker, "Errno", "a server path", str(world.sources),
                               *pp.EXPORT_NEXT.values()) if text in card] == [], card
     if stage in ("listing", "digest_check"):
-        assert f"Why The kept HPO file cannot be used: <sources>/hpo/{world.digests['hpo']} " \
-               "cannot be" in card, card
+        # K01 part 2, fix round 5 (the fifth probe's F4, 2026-12-21): the digest folder is named
+        # by the file it holds, never by its path ("<sources>/hpo/<sha256> cannot be …").
+        assert ("Why The kept HPO file cannot be used: the directory for the hpo file "
+                f"{world.digests['hpo'][:12]} cannot be") in card, card
     assert _export(request).path.name == request.name
 
 

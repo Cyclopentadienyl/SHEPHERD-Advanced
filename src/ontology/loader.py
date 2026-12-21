@@ -608,7 +608,11 @@ class OntologyLoader:
         a target (`checked_exists`, `checked_resolve`: a symlink loop included). Until then a
         refused listing left this ontology's own file out of the comparison (a cached ``hpo.obo``
         "is not a hpo file"), a refused check of a target raised the system's error, and a
-        refused read of one was said "it declares '(unidentifiable)'".
+        refused read of one was said "it declares '(unidentifiable)'". *Fix round 5 (the fifth
+        probe's F2, 2026-12-21): so do its writes into the cache, before anything is fetched (its
+        folder made, the staging files created: `resolver.checked_write`), and the verified
+        file's rename into place (`fetch_ontology`); a cache that is a symlink loop is refused at
+        its listing's check.*
 
         **No stale fallback.** A transfer that fails has nothing valid to fall
         back to: an acceptable file for this slot would have been selected
@@ -619,11 +623,13 @@ class OntologyLoader:
         """
         from urllib.parse import urlsplit
 
+        from src.config import system_refusals
         from src.ontology.download import DestinationPolicy
         from src.ontology.resolver import (
             OntologyReadRefusedError,
             checked_exists,
             checked_resolve,
+            checked_write,
             enumerate_candidates,
             scan_identity,
         )
@@ -672,10 +678,16 @@ class OntologyLoader:
                 )
 
         policy = DestinationPolicy(allowed_hosts=settings.allowed_hosts)
-        # The one write into the cache: its folder is made here, for it (B4).
-        self.cache_dir.mkdir(parents=True, exist_ok=True)
+        # The one write into the cache: its folder is made here, for it (B4). It and the staging
+        # file `download_first` creates in it, before anything is fetched, are writes the system
+        # may refuse: said by the class, the folder named (`checked_write`; K01 part 2, fix round
+        # 5, the fifth probe's F2). `download_first` raises no `OSError` of the transfer's.
+        checked_write(self.cache_dir, lambda: self.cache_dir.mkdir(parents=True, exist_ok=True),
+                      system_refusals.CREATE)
         try:
-            delivered = download_first(ontology_name, urls, target_for, policy=policy)
+            delivered = checked_write(
+                self.cache_dir, lambda: download_first(ontology_name, urls, target_for,
+                                                       policy=policy))
         except OntologyFetchError as exc:
             self.last_fetch_attempts = exc.attempts
             if exc.reason != "transfer_failed":
@@ -735,9 +747,12 @@ class OntologyLoader:
             # Nothing to publish: already in place (a caller that fetched
             # straight to the cache name — the tests' stand-ins do).
             return self.load(final, expect=ontology_name)
+        from src.ontology.resolver import checked_write
+
         try:
             ontology = self.load(staged, expect=ontology_name)
-            os.replace(staged, final)
+            # The download's last write into the cache, a refusal said by its class (fix round 5).
+            checked_write(final.parent, lambda: os.replace(staged, final))
         except BaseException:
             staged.unlink(missing_ok=True)
             raise

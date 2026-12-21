@@ -66,6 +66,7 @@ __all__ = [
     "canonical_ontology_name",
     "checked_exists",
     "checked_resolve",
+    "checked_write",
     "declared_imports",
     "enumerate_candidates",
     "scan_identity",
@@ -174,15 +175,19 @@ class AmbiguousOntologyError(OntologyResolutionError):
 #: root (`BESIDE`: by its file name, in a folder searched for the slot); a root (`FOLDER`).
 NAMED, BESIDE, FOLDER = "named", "beside", "folder"
 #: The step a refusal stopped at, by what the system refused (`system_refusals.READ`, `CHECK`,
-#: `LIST`): "cannot be read", "cannot be checked", "cannot be listed".
+#: `LIST`): "cannot be read", "cannot be checked", "cannot be listed". *K01 part 2, fix round 5
+#: (the fifth probe's F2; BACKLOG 123, 2026-12-21): and the download's writes into the cache, N3's
+#: `WRITE` and `CREATE` (its folder made): "cannot be written", "cannot be created".*
 STAGES: dict[str, str] = {system_refusals.READ: "cannot be read",
                           system_refusals.CHECK: "cannot be checked",
-                          system_refusals.LIST: "cannot be listed"}
+                          system_refusals.LIST: "cannot be listed",
+                          system_refusals.WRITE: "cannot be written",
+                          system_refusals.CREATE: "cannot be created"}
 
 
 class OntologyReadRefusedError(OntologyResolutionError):
     """**A check, read or listing the system refused**, of an ontology file or of a folder searched
-    for one, in the resolver's own words for a caller that knows no role ("<path> cannot be read
+    for one (or a write into the ontology cache: `checked_write`, fix round 5), in the resolver's own words for a caller that knows no role ("<path> cannot be read
     (permission to read it is denied). <step>", `_system_refused`); `path`, `error` (the `OSError`,
     logged where it was caught), `verb` (`system_refusals.READ`, `CHECK` or `LIST`) and `where`
     (`NAMED`, `BESIDE`, `FOLDER`) let a caller that knows the slot say it by that role, by the
@@ -464,6 +469,24 @@ def checked_resolve(path: Any) -> Path:
     return _checked(path, path.resolve)
 
 
+def checked_write[T](folder: Any, write: Callable[[], T],
+                     verb: str = system_refusals.WRITE) -> T:
+    """**A write into `folder`** (`write`: the download's into the ontology cache, its folder
+    made with `system_refusals.CREATE`, a staging file created or the verified file renamed into
+    place with `WRITE`), a refusal of the system (an `OSError` with an errno) `OntologyReadRefusedError`
+    naming the folder (`FOLDER`), logged once (K01 part 2, fix round 5, the fifth probe's F2; BACKLOG
+    123, 2026-12-21). Until then the writes were outside the build's rule: a cache the account may
+    read but not write ended the build with Python's "PermissionError: [Errno 13] … '<cache>/.hpo.
+    obo.<hex>.staged'" and a traceback."""
+    folder = Path(folder)
+    try:
+        return write()
+    except OSError as exc:
+        if exc.errno is None:
+            raise
+        raise _system_refused(folder, exc, verb, FOLDER) from None
+
+
 def scan_identity(path: Any) -> Dict[str, Any]:
     """Digest, size and declared identity, in a single read.
 
@@ -646,6 +669,12 @@ def _listed(roots: Iterable[Any], ontology: str | None, *, keep_refused: bool = 
     for raw_root in roots:
         root = Path(raw_root)
         try:
+            # Its resolve first: a root that is a symlink loop is the system's refusal (Python
+            # 3.12's `RuntimeError`, an ``ELOOP``), never a folder that is not there, which
+            # `is_dir` reads it as (K01 part 2, fix round 5, the fifth probe's F6 and F2: a
+            # configured root so was passed over and another release published, exit 0, and a
+            # cache so reached the download's `mkdir`).
+            _checked(root, root.resolve, FOLDER)
             if not _checked(root, root.is_dir, FOLDER):
                 continue
             try:

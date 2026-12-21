@@ -32,6 +32,8 @@ service log (``extra={SAID: True}``); its traceback is drawn after `SAID_MARK`, 
 runner's tail keeps out of the tail with no line of its own (`OutputTail`): the job says it,
 so it is not "An unexpected error", and its text reaches the service log alone. A job record,
 its status and a page then read the class words, never the runner's line for a traceback.
+*Fix round 5 (the fifth probe's F5, 2026-12-21): the record's own line is drawn after the mark
+too, since it names the refused file by its server path.*
 
 What remains reserved: ``logging.basicConfig(...)`` still appears in
 ``src/api/main.py`` and the entry-point scripts no job runs (``build_index``,
@@ -79,13 +81,19 @@ def marked(text: str, mark: str = TRACEBACK_MARK) -> str:
 
 class JobLogFormatter(logging.Formatter):
     """A ``logging`` formatter whose records' tracebacks and stacks are drawn
-    after `TRACEBACK_MARK`, line by line, a record marked `SAID`'s traceback after
-    `SAID_MARK`; the record's own line is its format's, unchanged."""
+    after `TRACEBACK_MARK`, line by line; the record's own line is its format's,
+    unchanged. **A record marked `SAID` is drawn whole after `SAID_MARK`**, its
+    line and its traceback (K01 part 2, fix round 5, the fifth probe's F5; BACKLOG
+    123, 2026-12-21): such a record is the service log's, since the job says the
+    refusal in its own words, and its line names the file or folder by its server
+    path ("… WARNING - /…/hpo/<sha256>/hp.obo cannot be read (…)."), which every
+    refused build's job record, status and tail held above those words. Until then
+    only its traceback was marked."""
 
     def format(self, record: logging.LogRecord) -> str:
-        if not (getattr(record, SAID, False) and record.exc_info):
+        if not getattr(record, SAID, False):
             return super().format(record)
-        # The record's line as its format draws it, then its traceback after `SAID_MARK`
+        # The record's line as its format draws it, then its traceback, all after `SAID_MARK`
         # (never cached on the record, so another handler draws it its own way).
         exc_info, exc_text = record.exc_info, record.exc_text
         record.exc_info, record.exc_text = None, None
@@ -93,7 +101,9 @@ class JobLogFormatter(logging.Formatter):
             line = super().format(record)
         finally:
             record.exc_info, record.exc_text = exc_info, exc_text
-        return f"{line}\n{marked(super().formatException(exc_info), SAID_MARK)}"
+        if not exc_info:
+            return marked(line, SAID_MARK)
+        return marked(f"{line}\n{super().formatException(exc_info)}", SAID_MARK)
 
     def formatException(self, ei) -> str:  # noqa: N802 - logging's own name
         return marked(super().formatException(ei))

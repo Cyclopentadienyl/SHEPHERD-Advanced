@@ -433,6 +433,19 @@ def _cannot_be_a_directory(exc: OSError) -> bool:
             or getattr(exc, "winerror", None) in _NOT_A_DIRECTORY_WINERRORS)
 
 
+def _link_loop(path: Path, exc: RuntimeError) -> OSError:
+    """**The system's ``ELOOP`` that Python 3.12's `Path.resolve` raises as `RuntimeError`**
+    ("Symlink loop from '<path>'"), as an `OSError` a refusal is classified by (N3's class
+    `OTHER_CAUSE`), its cause the `RuntimeError`, which the service log keeps (K01 part 2, fix
+    round 5, the fifth probe's F1; BACKLOG 123, 2026-12-21; `src.ontology.resolver._checked` reads
+    a loop the same way). Until then the folder rule said "cannot be resolved (RuntimeError: Symlink
+    loop from '<path>')" in every reader's words: a build's ``--sources-dir`` (its last words, its
+    job record and the build form's "Not built" line), the start's refusal and Settings."""
+    loop = OSError(errno.ELOOP, os.strerror(errno.ELOOP), str(path))
+    loop.__cause__ = exc
+    return loop
+
+
 def _refused(exc: OSError, verb: str, what: str) -> tuple[str, str]:
     """**A check of a folder an operator named, refused by the system**: its class
     in our words for `verb` and the class's next step (N3's one classification,
@@ -519,7 +532,10 @@ def check_operator_directory(
             (`_refused`). A `DirectoryRefused`.
         DirectoryMissing: nothing is at its resolved path (`_nothing_at`), in
             the words of any directory that is not there. A `DirectoryRefused`.
-        DirectoryRefused: naming the directory and which rule it fails.
+        DirectoryRefused: naming the directory and which rule it fails. A resolve
+            error that says it cannot be a directory (a link loop, Python 3.12's
+            `RuntimeError` read as its ``ELOOP``: `_link_loop`) is said by N3's
+            class for the resolve with its step, logged once (fix round 5, F1).
     """
     if not isinstance(path, (str, os.PathLike)):
         raise DirectoryRefused(f"{what} must be a path, got {path!r}")
@@ -532,11 +548,20 @@ def check_operator_directory(
     try:
         resolved = given.resolve()
     except (OSError, RuntimeError, ValueError) as exc:  # a link loop: RuntimeError before 3.13
+        if type(exc) is RuntimeError:
+            exc = _link_loop(given, exc)
         if isinstance(exc, OSError) and not _cannot_be_a_directory(exc):
             said, step = _refused(exc, system_refusals.RESOLVE,
                                   f"{what} {given} cannot be resolved")
             raise DirectoryUncheckable(f"{what} {given} cannot be resolved ({said}). {step}",
                                        path=given, reason=said) from None
+        if isinstance(exc, OSError):
+            # It cannot be a directory (a link loop, a name that is not there), so it is refused
+            # as one that is not (K8-6), said by N3's class for the resolve with its step, never
+            # "(<ErrorType>: <the system's text>)" (K01 part 2, fix round 5, the fifth probe's F1).
+            said, step = _refused(exc, system_refusals.RESOLVE,
+                                  f"{what} {given} cannot be resolved")
+            raise DirectoryRefused(f"{what} {given} cannot be resolved ({said}). {step}") from None
         raise DirectoryRefused(
             f"{what} {given} cannot be resolved ({type(exc).__name__}: {exc}).") from None
     if outside_repository:

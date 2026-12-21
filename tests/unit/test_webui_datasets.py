@@ -2518,12 +2518,15 @@ def test_a_kept_file_whose_own_read_the_system_refuses_is_said_so_never_absent(
     verb = {"receipt": "read", "listing": "list", "check": "check", "digest_check": "check"}[stage]
     step = NEXT_STEP[CLASSES[errno_name]]
     stage_words = f"({words(CLASSES[errno_name], verb)}). {step}"
+    # K01 part 2, fix round 5 (the fifth probe's F4, 2026-12-21): the digest folder is named by
+    # the file it holds, never by its path.
+    folder = f"The directory for the hpo file {d['hpo'][:12]}"
     said = {"receipt": f"The receipt {receipt.name} cannot be read {stage_words}",
-            "listing": f"<sources>/hpo/{d['hpo']} cannot be listed {stage_words}",
+            "listing": f"{folder} cannot be listed {stage_words}",
             "check": f"{kept.name} cannot be checked {stage_words}",
-            "digest_check": f"<sources>/hpo/{d['hpo']} cannot be checked {stage_words}"}[stage]
+            "digest_check": f"{folder} cannot be checked {stage_words}"}[stage]
     # After "HPO: " the store's words go on as written ("the receipt …").
-    named = "HPO: " + (said[0].lower() + said[1:] if stage == "receipt" else said)
+    named = "HPO: " + (said[0].lower() + said[1:] if stage != "check" else said)
 
     def drawn():
         caplog.clear()

@@ -84,6 +84,7 @@ import signal
 import threading
 import time
 from dataclasses import dataclass, field
+from functools import partial
 from pathlib import Path
 from typing import (TYPE_CHECKING, Any, Callable, Dict, List, Mapping, NamedTuple, Optional,
                     Sequence, Tuple, TypeVar)
@@ -554,7 +555,10 @@ def select_and_load(loader: Any, ontology: str, explicit_path: Any, cache_dir: A
     refused, any refused file in it whatever its name, a symlink loop, the named
     file's check, the loader's check, and the download's check of its cache and
     targets before anything is fetched. The download's writes are the download's
-    (`OntologyLoader.fetch_ontology`).
+    (`OntologyLoader.fetch_ontology`). *Fix round 5 (the fifth probe's F2, F3 and F6,
+    2026-12-21):* those writes too (the cache's folder made, a staging file created, the
+    verified file renamed into place: `resolver.checked_write`), and a folder searched that is
+    a symlink loop; a build chooses both slots before either is fetched (`_build_into`).
 
     Moved from the script (`_select_and_load`) with its callers: the build
     (`build_workspace`) and the deployment probe's download phase.
@@ -578,14 +582,52 @@ def select_and_load(loader: Any, ontology: str, explicit_path: Any, cache_dir: A
 
 def _chosen_and_loaded(loader: Any, ontology: str, explicit_path: Any, cache_dir: Any,
                        force_download: bool) -> Any:
-    """`select_and_load`'s step inside its boundary (`_selected`)."""
+    """`select_and_load`'s step inside its boundary (`_selected`): the file chosen (`_chosen`),
+    then loaded or fetched (`_loaded`)."""
+    candidate = _chosen(loader, ontology, explicit_path, cache_dir, force_download)
+    return _loaded(loader, ontology, candidate, cache_dir, force_download)
+
+
+def _chosen(loader: Any, ontology: str, explicit_path: Any, cache_dir: Any,
+            force_download: bool) -> Any:
+    """**The file a slot takes, chosen and identified, or None when it is to be fetched**
+    (``--force-download``, or no candidate under the roots: `_loaded` fetches it). Nothing is
+    fetched or loaded here, so a build chooses both slots before either is (`_build_into`; K01
+    part 2, fix round 5, the fifth probe's F3, BACKLOG 123, 2026-12-21: MONDO was downloaded and
+    published into the cache before HPO's named file was checked)."""
     from src.ontology.resolver import NoOntologyCandidateError, select_ontology_file
 
     if explicit_path is not None:
-        candidate = select_ontology_file(ontology, explicit_path=explicit_path)
+        return select_ontology_file(ontology, explicit_path=explicit_path)
+    if force_download:
+        return None
+    roots = _roots(loader, cache_dir)
+    try:
+        return select_ontology_file(ontology, roots=roots)
+    except NoOntologyCandidateError:
+        logger.info(
+            "no %s file under %s; falling back to the configured sources",
+            ontology, ", ".join(str(root) for root in roots) or "(no roots)",
+        )
+        return None
+
+
+def _loaded(loader: Any, ontology: str, candidate: Any, cache_dir: Any,
+            force_download: bool) -> Any:
+    """The slot's ontology: `candidate` loaded (`_read_input`), or, with none, fetched into the
+    cache (`OntologyLoader.fetch_ontology`, the download's own checks and writes)."""
+    if candidate is not None:
         return _read_input(ontology, candidate.path,
                            lambda: loader.load(candidate.path, expect=ontology))
+    roots = _roots(loader, cache_dir)
+    if force_download:
+        logger.info("--force-download: fetching %s rather than using what is present", ontology)
+    return loader.fetch_ontology(ontology, force_download=force_download, roots=roots)
 
+
+def _roots(loader: Any, cache_dir: Any) -> list[Path]:
+    """The folders a slot with no file named is chosen from: the configured roots, then the
+    cache."""
     roots = list(loader.settings.roots)
     # **The cache is a root whether it was named or defaulted**, and the first
     # version of this only added it when `--ontology-cache-dir` was passed.
@@ -599,22 +641,7 @@ def _chosen_and_loaded(loader: Any, ontology: str, explicit_path: Any, cache_dir
     cache_root = Path(cache_dir) if cache_dir is not None else getattr(loader, "cache_dir", None)
     if cache_root is not None:
         roots.append(Path(cache_root))
-
-    if force_download:
-        logger.info("--force-download: fetching %s rather than using what is present", ontology)
-        return loader.fetch_ontology(ontology, force_download=True, roots=roots)
-
-    try:
-        candidate = select_ontology_file(ontology, roots=roots)
-    except NoOntologyCandidateError:
-        logger.info(
-            "no %s file under %s; falling back to the configured sources",
-            ontology, ", ".join(str(root) for root in roots) or "(no roots)",
-        )
-        return loader.fetch_ontology(ontology, force_download=False, roots=roots)
-
-    return _read_input(ontology, candidate.path,
-                       lambda: loader.load(candidate.path, expect=ontology))
+    return roots
 
 
 def _selected[S](ontology: str, step: Callable[[], S]) -> S:
@@ -769,6 +796,14 @@ def _read_input[R](role: str, path: Any, read: Callable[[], R]) -> R:
         if exc.errno is None:
             raise
         raise _read_refused(role, path, exc) from None
+
+
+def _openable(path: Path) -> None:
+    """`path` opened for reading once, without blocking, and closed: before a fetch, the read the
+    build makes of an annotation file later is one the system lets it make (`_build_into`; K01
+    part 2, fix round 5, the fifth probe's F3). An `OSError` is the caller's (`_read_input`)."""
+    os.close(os.open(path, os.O_RDONLY | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_CLOEXEC", 0)
+                     | getattr(os, "O_BINARY", 0)))
 
 
 def _parse_annotations(parser: HPOAnnotationParser, role: str, path: Path,
@@ -1011,12 +1046,31 @@ def _build_into(request: WorkspaceBuildRequest, staging: Path, *,
     # one candidate refuses rather than picking.
     logger.info("Loading ontologies...")
     loader = OntologyLoader(cache_dir=request.ontology_cache_dir)
+    paths = {role: Path(request.sources[role].path) for role in ANNOTATION_ROLES}
+    # **Both slots chosen, and every file named checked, before anything is fetched** (K01 part
+    # 2, fix round 5, the fifth probe's F3; BACKLOG 123, 2026-12-21). A slot chosen is identified
+    # (`_chosen`: a named file's check and read, a folder's listing); a slot to be fetched is
+    # fetched only after the other slot's file and each annotation file passed, the annotation
+    # files opened once (`_openable`), so a refusal of the system on any of them is said before
+    # a download. MONDO had been downloaded and published into the cache before HPO's named file
+    # was checked, and both before an annotation file was read: "Nothing was fetched" was false.
+    chosen: dict[str, Any] = {}
+    for role in ONTOLOGY_ROLES:
+        _stage(progress, "loading", role=role)
+        given = request.sources.get(role)
+        chosen[role] = _selected(role, partial(
+            _chosen, loader, role, given.path if given is not None else None,
+            request.ontology_cache_dir, request.force_download))
+    if any(candidate is None for candidate in chosen.values()):
+        for role in ANNOTATION_ROLES:
+            _stage(progress, "parsing", role=role)
+            _read_input(role, paths[role], partial(_openable, paths[role]))
     ontologies: Dict[str, Any] = {}
     for role in ONTOLOGY_ROLES:
         _stage(progress, "loading", role=role)
         given = request.sources.get(role)
-        ontology = select_and_load(loader, role, given.path if given is not None else None,
-                                   request.ontology_cache_dir, request.force_download)
+        ontology = _selected(role, partial(_loaded, loader, role, chosen[role],
+                                           request.ontology_cache_dir, request.force_download))
         # **The digest of what was parsed**, taken by the loader from the
         # handle it parsed: hashing the path after both slots had loaded
         # recorded whatever the path named by then.
@@ -1027,7 +1081,6 @@ def _build_into(request: WorkspaceBuildRequest, staging: Path, *,
 
     # --- Parse annotation files: one read each, then the parse of those bytes ---
     parser = HPOAnnotationParser(mondo_ontology=mondo)
-    paths = {role: Path(request.sources[role].path) for role in ANNOTATION_ROLES}
     _stage(progress, "parsing", role="phenotype_hpoa")
     logger.info("Parsing phenotype-disease annotations...")
     pheno_disease = _parse_annotations(parser, "phenotype_hpoa", paths["phenotype_hpoa"],
