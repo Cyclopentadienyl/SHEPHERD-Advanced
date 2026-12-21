@@ -306,3 +306,49 @@ them), 41 stores and 65 build records (the four end-to-end ones among them), eac
   `receipt.name`.
 - The provenance refusal that cannot be serialised still carries the exception's type and text (before K01).
 - The section's refusal names the receipt by its place (`roles.hpo.receipts[0]`), not by its file name.
+
+## Fix round 4 (2026-12-21)
+
+The adversarial probe of `1889f985` (fix round 3's head) found two defects in scope (`e4bc9257`; regression tests
+that fail at `1889f985`, 11, and pass):
+
+- **F1, fixed: a file whose name holds a backslash.** The build record's `sources` section refused such a file
+  name (`artifacts._is_file_name`, since commit 2, `73bfae3b`). A Linux file name may hold a backslash, and the
+  dataset record takes the name as written. So a build of such a file exited 1, whether the file was named by its
+  path flag or found in `--ontology-cache-dir` (`named_by` `found`). It said "…its roles.hpo.filename is not a file
+  name. Nothing was written." and named no step. `768e217f` built and published both, and D1.3 keeps the path
+  flags with their exit codes unchanged. A file's name in the section, and a receipt's, is now the dataset
+  record's: the name `Path` gives (`provenance.source_entry`). A name with "/" is still a path and still refused.
+  The build goes ahead and records the name in both records. The section's shape is unchanged, and `4f634d2`,
+  `232fa6be` and `768e217f` read the two workspaces the new test publishes as verified and `recorded`.
+- **F2, fixed: every HTTP status of a release Get names its step.** Fix round 3 above, and BACKLOG 123's line for
+  it, disagreed. This document said a release item's other transfer failures, "another status" among them, kept a
+  latest Get's words. BACKLOG 123 said each refusal now ends with a step. In fact only 404 and 410 did. Each HTTP
+  status at the release's one address, directly or through a redirect, now names one step (`acquire._status_step`):
+
+  | The address answered | The refusal ends |
+  |---|---|
+  | 404 or 410: nothing there | "Give the address of release 2026-09-01." (as before) |
+  | 5xx, 408 or 429: the server's own failure, or a wait it asks for | "Get release 2026-09-01 again later." |
+  | Any other status (400, 401, 403, 451, …): the address refused the request | "Give another address of release 2026-09-01." |
+
+  This corrects fix round 3's "and so are the other transfer failures' (a time-out, a refused host, another
+  status)" for a status. A transfer failure that is not an HTTP status still keeps a latest Get's words and names
+  no step: a time-out, a refused or unresolved host, a cut transfer, a file over the size limit or a full disk. A
+  latest Get's words are unchanged; its guard in `TestEachFailureIsRefusedAtItsLevel` now checks every release
+  step.
+
+**The checks** (each run once):
+
+| Check | Result |
+|---|---|
+| The regression tests at `1889f985` | 11 failed (F1: 3, F2: 8), 15 passed; at the fix, 26 passed |
+| The related tests: fix round 1's 16 files, one process, Node on `PATH` | 902 passed, 3 xfailed (K03's row order, part 2's mark, N3's refused receipt), 0 failed |
+| The cross-layer case (inside the run above) | 19 passed, 2 xfailed; K01's column for E1 and E7b passes, today's columns unchanged |
+| lint-imports (`--config .import-linter.ini`, the archive of `e4bc9257`) | 5 kept, 0 broken |
+| ruff, counts per file and rule on full archives against `348575cb` | `e4bc9257`: 0 new (9079 → 9074) |
+| Older versions on the two workspaces the new build test publishes (`hp\copy.obo` by path flag and from the cache) | `4f634d2`, `232fa6be`, `768e217f` and the head: dataset record verified, cohorts verified, build record `recorded`, the HPO file named `hp\copy.obo` |
+
+**Recorded, not fixed (outside the task).** A file name that is not UTF-8 text is refused by the dataset record's
+own rule ("the provenance this build would record is unusable: … is not text …"). That rule predates K01, and
+`768e217f` refuses with the same words and exit code. The refusal names no step.
