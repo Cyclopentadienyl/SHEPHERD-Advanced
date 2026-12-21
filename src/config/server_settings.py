@@ -142,13 +142,14 @@ from __future__ import annotations
 
 import errno
 import ipaddress
+import logging
 import os
 import stat
 from functools import partial
 from pathlib import Path
 from typing import Any, Callable, Dict, Iterable, Mapping, NamedTuple, Optional, Tuple
 
-from src.config import deployment_settings
+from src.config import deployment_settings, system_refusals
 from src.config.deployment_settings import (
     KEY_INTAKE_DIR,
     KEY_REGISTRY,
@@ -159,6 +160,8 @@ from src.config.deployment_settings import (
     PATH_KEYS,
 )
 from src.config.system_refusals import OPEN_FILES, OTHER_CAUSE, PERMISSION
+
+logger = logging.getLogger(__name__)
 
 #: The repository this module is part of. Computed from this file, as
 #: `src/config/runtime_presets.py` does, and compared after `resolve()`.
@@ -362,7 +365,9 @@ class DirectoryUncheckable(DirectoryRefused):
     A `DirectoryRefused`, so every required directory is refused for it as
     before. `training_evidence_dirs` alone keeps such an entry, as a place R10
     could not look in. `path` is the path checked: resolved when its resolve
-    worked, else as given. `reason` is "<ErrorType>: <strerror>"."""
+    worked, else as given. `reason` is the refusal's class in our words
+    (`system_refusals.words`; "<ErrorType>: <strerror>" until 2026-12-21,
+    `_refused`)."""
 
     def __init__(self, message: str, *, path: Path, reason: str) -> None:
         super().__init__(message)
@@ -428,9 +433,18 @@ def _cannot_be_a_directory(exc: OSError) -> bool:
             or getattr(exc, "winerror", None) in _NOT_A_DIRECTORY_WINERRORS)
 
 
-def _error_reason(exc: OSError) -> str:
-    """"<ErrorType>: <strerror>", as a refusal names the error."""
-    return f"{type(exc).__name__}: {exc.strerror or exc}"
+def _refused(exc: OSError, verb: str, what: str) -> Tuple[str, str]:
+    """**A check of a folder an operator named, refused by the system**: its class
+    in our words for `verb` and the class's next step (N3's one classification,
+    `system_refusals.refused_words`), never the exception's text, which carries
+    the system's words and its path; `what` (the folder and the stage) and the
+    exception written to the service log here, once. *Until 2026-12-21 (K01-P1-3,
+    after the N3 merge) this was "<ErrorType>: <strerror>" (`_error_reason`), in
+    every reader's words: a command's ``--sources-dir``, every data location's
+    problem and the evidence folders' note.*"""
+    said, step = system_refusals.refused_words(exc, verb)
+    logger.warning("%s (%s).", what, said, exc_info=exc)
+    return said, step
 
 
 class Setting(NamedTuple):
@@ -497,7 +511,8 @@ def check_operator_directory(
     Raises:
         DirectoryUncheckable: its state cannot be learned (a parent the account
             cannot enter, an I/O error): "cannot be checked", or "cannot be
-            resolved" when its resolve failed so. A `DirectoryRefused`.
+            resolved" when its resolve failed so, then the class and its step
+            (`_refused`). A `DirectoryRefused`.
         DirectoryMissing: nothing is at its resolved path (`_nothing_at`), in
             the words of any directory that is not there. A `DirectoryRefused`.
         DirectoryRefused: naming the directory and which rule it fails.
@@ -513,10 +528,13 @@ def check_operator_directory(
     try:
         resolved = given.resolve()
     except (OSError, RuntimeError, ValueError) as exc:  # a link loop: RuntimeError before 3.13
-        message = f"{what} {given} cannot be resolved ({type(exc).__name__}: {exc})."
         if isinstance(exc, OSError) and not _cannot_be_a_directory(exc):
-            raise DirectoryUncheckable(message, path=given, reason=_error_reason(exc)) from None
-        raise DirectoryRefused(message) from None
+            said, step = _refused(exc, system_refusals.RESOLVE,
+                                  f"{what} {given} cannot be resolved")
+            raise DirectoryUncheckable(f"{what} {given} cannot be resolved ({said}). {step}",
+                                       path=given, reason=said) from None
+        raise DirectoryRefused(
+            f"{what} {given} cannot be resolved ({type(exc).__name__}: {exc}).") from None
     if outside_repository:
         repo = REPO_ROOT.resolve()
         if resolved == repo or repo in resolved.parents:
@@ -528,11 +546,9 @@ def check_operator_directory(
     try:
         directory = is_directory(resolved)
     except OSError as exc:
-        raise DirectoryUncheckable(
-            f"{what} {given} cannot be checked ({_error_reason(exc)}). The account that runs "
-            "this must be able to reach it and every directory above it.",
-            path=resolved, reason=_error_reason(exc),
-        ) from None
+        said, step = _refused(exc, system_refusals.CHECK, f"{what} {given} cannot be checked")
+        raise DirectoryUncheckable(f"{what} {given} cannot be checked ({said}). {step}",
+                                   path=resolved, reason=said) from None
     if not directory:
         refusal = DirectoryMissing if _nothing_at(resolved) else DirectoryRefused
         raise refusal(

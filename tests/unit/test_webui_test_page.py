@@ -1475,7 +1475,11 @@ def test_an_evidence_directory_that_cannot_be_checked_never_disables_start(site,
     words (readable without colour), which one cannot be checked and why, its
     path redacted and the reason escaped; the start passes both, in order, as
     `--training-evidence` in the job's command line. HEAD: Start disabled
-    ("the evidence directories setting is refused") and the start refused."""
+    ("the evidence directories setting is refused") and the start refused.
+    *2026-12-21 (K01-P1-3, after the N3 merge):* the reason is the check's class in
+    our words (`system_refusals`), never the system's text, which this test gave
+    markup to show it escaped ("(PermissionError: Permission &lt;denied&gt;)" until
+    then); that text is shown nowhere now."""
     import errno
     import os
 
@@ -1495,10 +1499,10 @@ def test_an_evidence_directory_that_cannot_be_checked_never_disables_start(site,
     row = tp.evidence_html(page, "demo")
     assert ("<div><code>locked-evidence</code>, <code>evidence</code> (the server's setting)"
             '</div><div><span class="shep-st shep-st-warn"><span class="shep-st-shape" aria-hidden="true">▲</span><span class="shep-st-sp">\u00a0</span><span class="shep-st-w">Cannot be checked: '
-            "&lt;evidence 1&gt; (PermissionError: Permission &lt;denied&gt;). R10 cannot look "
+            "&lt;evidence 1&gt; (permission to check it is denied). R10 cannot look "
             "in it: inputs found nowhere else read unverifiable, naming it.</span></span></div>"
             "</dd>") in row
-    assert str(site.root) not in row and "<denied>" not in row
+    assert str(site.root) not in row and "<denied>" not in row and "&lt;denied&gt;" not in row
     assert row.startswith(f'<dl class="shep-kv {tp.r.FIELD_ROWS}">')         # a field's label (R-16)
     manager = FakeManager()
     result = tp.start_test_run(page, models, "demo", LABEL, child, False, False, request,

@@ -201,12 +201,17 @@ def _unsearchable(monkeypatch, below: Path) -> None:
 
 def test_a_location_that_cannot_be_checked_is_refused_with_its_reason(monkeypatch, tmp_path):
     """Status, start and the CLIs refuse with the reason; nothing raises
-    `PermissionError` out of a status poll."""
+    `PermissionError` out of a status poll. *2026-12-21 (K01-P1-3, after the N3
+    merge):* the reason is the check's class and its step (`system_refusals`), never
+    the system's text ("(PermissionError: Permission denied)" until then)."""
     locked = tmp_path / "locked"
     monkeypatch.setenv(WORKSPACES_ROOT_ENV, str(locked / "sub"))
     _unsearchable(monkeypatch, locked)
-    with pytest.raises(GpuLockMisconfigured, match=r"cannot be checked \(.*Permission denied"):
+    with pytest.raises(GpuLockMisconfigured, match=r"cannot be checked \(permission to check it is "
+                       r"denied\)\. Ask the administrator to check the file's permissions, then "
+                       r"try again\.") as refused:
         lock_location()
+    assert "Permission denied" not in str(refused.value)
     state = lock_state()
     assert state["configured"] is False and "cannot be checked" in state["problem"]
     with pytest.raises(GpuLockMisconfigured, match="cannot be checked"):

@@ -611,6 +611,84 @@ def test_sources_dir_names_the_folder_source_resolves_in(world, monkeypatch, tmp
     assert not (tmp_path / "alone").exists() and not (tmp_path / "refused").exists()
 
 
+#: The build command with every stat of one folder refused in its own process (``os.stat``, which
+#: `Path.stat` calls): ``EACCES`` with a marker as its text, the folder and the marker from the
+#: environment the runner passes on (K01-P1-3).
+REFUSED_CHECK_DRIVER = textwrap.dedent('''
+    import errno, os, runpy, sys
+    sys.path.insert(0, {repo!r})
+    target, marker = os.environ["BUILD_TEST_REFUSED"], os.environ["BUILD_TEST_MARKER"]
+    real = os.stat
+    def stat(path, *args, **kwargs):
+        try:
+            hit = os.path.abspath(os.fsdecode(path)) == target
+        except (TypeError, ValueError):
+            hit = False
+        if hit:
+            raise PermissionError(errno.EACCES, marker, os.fsdecode(path))
+        return real(path, *args, **kwargs)
+    os.stat = stat
+    sys.argv = [{script!r}, *sys.argv[1:]]
+    runpy.run_path({script!r}, run_name="__main__")
+''')
+
+
+def test_a_sources_dir_whose_check_the_system_refuses_is_said_by_its_class(world, monkeypatch,
+                                                                          tmp_path):
+    """**K01-P1-3** (BACKLOG 123, 2026-12-21, after the N3 merge `0dee47b4`): ``--sources-dir`` naming a
+    folder whose check the system refuses ended the command with "… cannot be checked (PermissionError:
+    <strerror>). The account that runs this must …" (`server_settings._error_reason`, through
+    `command_folder`), the words a build job's record keeps as its last output and the Datasets page
+    leads a failed build with. Now, at every exit: the stage, the class in our words and the class's
+    step (`system_refusals`), exit 2, nothing read or written. The exception is in the log once (the
+    runner keeps a logged traceback as one line naming its type), never in the command's own words, the
+    job's status or the page. The service's own reading of the folder works here: the child's check is
+    the one refused, as when the folder is refused after the service resolved it."""
+    import src.api.services.training_manager as tm
+    from src.api.services.workspace_builds import start_build
+    from src.utils.logger import TRACEBACK_MARK
+    from src.webui.components import build_form as bf
+
+    marker = "K01P13_BUILD_SOURCES_DIR_CHECK"
+    folder = world["sources"]
+    driver = tmp_path / "refusing_check.py"
+    driver.write_text(REFUSED_CHECK_DRIVER.format(repo=str(REPO), script=str(SCRIPT)))
+    monkeypatch.setenv("BUILD_TEST_REFUSED", str(folder))
+    monkeypatch.setenv("BUILD_TEST_MARKER", marker)
+    said = (f"--sources-dir {folder}: the source files folder {folder} cannot be checked (permission "
+            "to check it is denied). Ask the administrator to check the file's permissions, then try "
+            "again. Nothing was read or written.")
+
+    done = subprocess.run([sys.executable, str(driver), "--workspace", str(tmp_path / "by-hand" / "w"),
+                           "--sources-dir", str(folder), *_by_source(world["digests"]), *BUDGET],
+                          cwd=str(REPO), capture_output=True, text=True, timeout=600)
+    assert done.returncode == 2, done.stderr[-3000:]
+    lines = done.stderr.strip().splitlines()
+    assert lines[-1] == said, lines[-1]
+    assert [line for line in lines if marker in line and not line.startswith(TRACEBACK_MARK)] == [], \
+        "the system's text only in the log's traceback"
+    assert not (tmp_path / "by-hand").exists()
+
+    row = tm.JOB_TYPES["build"]
+    monkeypatch.setitem(tm.JOB_TYPES, "build", tm.JobType(
+        row.name, row.noun, row.none_running, str(driver), row.stopped_status, resource=row.resource))
+    records = tmp_path / "job-records"
+    world["manager"].open_records(records)
+    started = start_build(_form(world, name="refused-check"))
+    assert started["success"], started
+    status = _wait(world["manager"], started["job_id"])
+    assert (status["status"], status["exit_code"]) == ("failed", 2), status
+    assert status["error_message"].splitlines()[-1] == said, status["error_message"]
+    assert bf.build_reason(status["error_message"]) == said
+    page = bf.ended_html(status)
+    assert "Not built: --sources-dir " in page and "(permission to check it is denied)" in page
+    kept = {path.name: path.read_text(encoding="utf-8") for path in records.iterdir()}
+    assert any(said in text for text in kept.values()), kept
+    shown = json.dumps(status, default=str) + page + "".join(kept.values())
+    assert marker not in shown and marker not in _log(world["manager"], started["job_id"])
+    assert not (world["root"] / "refused-check").exists() and _hidden(world["root"]) == []
+
+
 @pytest.mark.parametrize("edit", ["job-id-holds-a-slash", "a-basis-held-alone"])
 def test_a_file_the_store_lists_as_buildable_is_built_with_its_receipts_as_read(world, edit):
     """K01 fix round 3 (2026-12-21), through the service's build job and the command alike.

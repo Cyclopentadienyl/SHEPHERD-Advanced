@@ -244,15 +244,75 @@ class TestADirectoryThatCannotBeChecked:
         return locked
 
     def test_the_rule_refuses_it_and_says_why(self, locked):
+        """*2026-12-21 (K01-P1-3, after the N3 merge):* by its class and the class's step
+        (`system_refusals`), never the system's text; until then "(PermissionError:
+        Permission denied). The account that runs this must be able to reach it and every
+        directory above it."."""
         with pytest.raises(ss.DirectoryUncheckable) as refused:
             ss.check_operator_directory(locked, what="the registry", holds="x",
                                         outside_repository=True)
         assert isinstance(refused.value, ss.DirectoryRefused)
         assert str(refused.value) == (
-            f"the registry {locked} cannot be checked (PermissionError: Permission denied). "
-            "The account that runs this must be able to reach it and every directory above it.")
+            f"the registry {locked} cannot be checked (permission to check it is denied). "
+            "Ask the administrator to check the file's permissions, then try again.")
         assert (refused.value.path, refused.value.reason) == (
-            locked, "PermissionError: Permission denied")
+            locked, "permission to check it is denied")
+
+    @pytest.mark.parametrize("errno_name", ["EMFILE", "ENFILE", "EIO", "EACCES", "EPERM"])
+    @pytest.mark.parametrize("stage", ["check", "resolve"])
+    def test_a_check_the_system_refuses_is_said_by_its_class_never_its_text(
+            self, tmp_path, monkeypatch, caplog, stage, errno_name):
+        """**K01-P1-3** (BACKLOG 123, 2026-12-21, after the N3 merge `0dee47b4`): the one rule
+        for a folder an operator names said a stat or a resolve the system refused as
+        "(<ErrorType>: <strerror>)" (`_error_reason`), in every reader's words: a command's
+        ``--sources-dir`` (the build's, whose job record and page take its last words), each
+        data location's problem (Settings, Datasets, the status) and the evidence folders'
+        note. Now the stage, the class in our words and the class's step (N3's one
+        classification, `system_refusals`), with the exception in the service log once; a
+        resolve or stat that says the folder cannot be one keeps its words."""
+        import logging
+
+        from src.config import system_refusals
+        from tests.fixtures.refused_reads import CLASSES
+
+        folder = (tmp_path / "folder").resolve()
+        folder.mkdir()
+        marker = f"K01P13_{stage}_{errno_name}"
+        code = getattr(errno, errno_name)
+        real_stat, real_resolve = Path.stat, Path.resolve
+
+        def stat(self, *args, **kwargs):
+            if stage == "check" and self == folder:
+                raise OSError(code, marker, str(self))
+            return real_stat(self, *args, **kwargs)
+
+        def resolve(self, strict=False):
+            if stage == "resolve" and self == folder:
+                raise OSError(code, marker, str(self))
+            return real_resolve(self, strict)
+
+        monkeypatch.setattr(Path, "stat", stat)
+        monkeypatch.setattr(Path, "resolve", resolve)
+        refused = CLASSES[errno_name]
+        verb = {"check": system_refusals.CHECK, "resolve": system_refusals.RESOLVE}[stage]
+        said = system_refusals.words(refused, verb)
+        words = (f"the source files folder {folder} cannot be {stage}"
+                 f"{'ed' if stage == 'check' else 'd'} ({said}). "
+                 f"{system_refusals.NEXT_STEP[refused]}")
+        with caplog.at_level(logging.WARNING, logger="src.config.server_settings"):
+            with pytest.raises(ss.DirectoryUncheckable) as caught:
+                ss.check_operator_directory(folder, what="the source files folder",
+                                            holds="the source data", outside_repository=True)
+            setting = ss.sources_directory(_env(SOURCES_DIR=str(folder)))
+            note = ss.training_evidence_dirs(_env(TRAINING_EVIDENCE_DIRS=str(folder))).note
+        assert str(caught.value) == words and caught.value.reason == said
+        assert setting.value is None and words in setting.problem, setting.problem
+        assert note == (f"Cannot be checked: {folder} ({said}). R10 cannot look in it: inputs "
+                        "found nowhere else read unverifiable, naming it.")
+        shown = str(caught.value) + setting.problem + note
+        assert [text for text in (marker, "Errno", "Error:") if text in shown] == []
+        logged = [rec for rec in caplog.records if rec.exc_info and marker in str(rec.exc_info[1])]
+        assert len(logged) == 3, "each refused check logged once, where it was caught"
 
     @pytest.mark.parametrize("reader, key", [
         (ss.workspaces_root, "WORKSPACES_ROOT"), (ss.cohort_registry, "REGISTRY"),
@@ -278,7 +338,7 @@ class TestADirectoryThatCannotBeChecked:
         assert setting.available and setting.problem is None
         assert setting.value == (good, locked)
         assert setting.note == (
-            f"Cannot be checked: {locked} (PermissionError: Permission denied). R10 cannot "
+            f"Cannot be checked: {locked} (permission to check it is denied). R10 cannot "
             "look in it: inputs found nowhere else read unverifiable, naming it.")
 
     def test_a_status_view_still_reads_every_setting(self, locked):
@@ -350,8 +410,8 @@ class TestTrainingEvidenceDirs:
             "evidence directory is offered until it is corrected.")
 
     @pytest.mark.parametrize("error, says", [
-        (PermissionError(13, "Permission denied"), "PermissionError: Permission denied"),
-        (OSError(5, "Input/output error"), "OSError: Input/output error"),
+        (PermissionError(13, "Permission denied"), "permission to check it is denied"),
+        (OSError(5, "Input/output error"), "the system could not check it"),
     ], ids=["permission", "io-error"])
     def test_an_entry_whose_state_cannot_be_learned_is_kept_in_its_place(
             self, tmp_path, monkeypatch, error, says):
@@ -400,7 +460,7 @@ class TestTrainingEvidenceDirs:
 
         assert setting.available and setting.value == (real,)
         assert setting.note == (
-            f"Cannot be checked: {real} (PermissionError: Permission denied). R10 cannot "
+            f"Cannot be checked: {real} (permission to check it is denied). R10 cannot "
             "look in it: inputs found nowhere else read unverifiable, naming it.")
 
     def test_an_entry_whose_resolve_fails_is_kept_as_given(self, tmp_path, monkeypatch):
@@ -420,13 +480,14 @@ class TestTrainingEvidenceDirs:
 
         setting = ss.training_evidence_dirs(_env(TRAINING_EVIDENCE_DIRS=str(entry)))
         assert setting.available and setting.value == (entry,)
-        assert setting.note == (f"Cannot be checked: {entry} (OSError: Input/output error). "
+        assert setting.note == (f"Cannot be checked: {entry} (the system could not resolve it). "
                                 "R10 cannot look in it: inputs found nowhere else read "
                                 "unverifiable, naming it.")
         registry = ss.cohort_registry(_env(REGISTRY=str(entry)))
         assert registry.value is None and registry.problem.startswith(
             f"{REFUSED_AT_START['SHEPHERD_REGISTRY']}the registry {entry} cannot be resolved "
-            "(OSError: ")
+            "(the system could not resolve it). Ask the administrator to check the service log "
+            "for the cause, then try again.")
 
     @pytest.mark.parametrize("error", [
         FileNotFoundError(errno.ENOENT, "No such file or directory"),
