@@ -629,6 +629,60 @@ def test_a_logged_traceback_ends_at_its_mark_and_an_interpreters_at_the_jobs_own
     assert read(died) == [tm.unexpected_output_line(job, "RuntimeError")]
 
 
+def test_a_traceback_logged_with_a_refusal_said_by_its_class_is_the_service_logs_alone():
+    """**K01 part 2, fix round 2 (P1-1; BACKLOG 123, 2026-12-21)**: a job that says a refusal by
+    its class itself (a read the system refused, N3's words and step as its last words) logs the
+    exception once, its record marked as said (``extra={logger.SAID: True}``): the job scripts'
+    formatter draws that traceback after `logger.SAID_MARK`, and the tail keeps none of it and
+    says no line for it, so the job's record, its status and the page read the job's own words,
+    never "An unexpected error … Ref: PermissionError" (the build's refused read of hp.obo said
+    that line at ba21901c). A traceback logged without the mark, before or after it, is still
+    one line. Real tracebacks, formatted by Python's own code."""
+    import io
+    import logging
+
+    from src.utils import logger as job_logger
+
+    job = "build-20261221-000000-abcdef"
+    printed = io.StringIO()
+    handler = logging.StreamHandler(printed)
+    handler.setFormatter(job_logger.JobLogFormatter("%(levelname)s %(name)s: %(message)s"))
+    log = logging.getLogger("tests.job_tail_said")
+    log.addHandler(handler)
+    log.propagate = False
+    try:
+        try:
+            raise PermissionError(13, "SYSTEM_TEXT", "/srv/store/hpo/abc/hp.obo")
+        except PermissionError as error:
+            log.warning("The HPO ontology (hp.obo) cannot be read (permission to read it is "
+                        "denied): /srv/store/hpo/abc/hp.obo", exc_info=error,
+                        extra={job_logger.SAID: True})
+        said_lines = printed.getvalue().splitlines()
+        printed.seek(0)
+        printed.truncate()
+        try:
+            raise RuntimeError("a loader's words")
+        except RuntimeError:
+            log.warning("A checkpoint could not be read", exc_info=True)
+        unsaid_lines = printed.getvalue().splitlines()
+    finally:
+        log.removeHandler(handler)
+    assert said_lines[0].startswith("WARNING tests.job_tail_said: The HPO ontology")
+    assert len(said_lines) > 3 and all(line.startswith(job_logger.SAID_MARK)
+                                       for line in said_lines[1:]), said_lines
+    assert any("SYSTEM_TEXT" in line for line in said_lines[1:])
+    words = ("The HPO ontology (hp.obo) cannot be read (permission to read it is denied). Ask the "
+             "administrator to check the file's permissions, then try again. Nothing was written.")
+    tail = tm.OutputTail(job)
+    kept = [k for line in ["Loading ontologies...", *said_lines, words] for k in tail.feed(line)]
+    assert kept + tail.close() == ["Loading ontologies...", said_lines[0], words]
+    tail = tm.OutputTail(job)
+    kept = [k for line in [*unsaid_lines, *said_lines, words] for k in tail.feed(line)]
+    assert kept + tail.close() == [unsaid_lines[0], tm.unexpected_output_line(job, "RuntimeError"),
+                                   said_lines[0], words]
+    assert unsaid_lines[1].startswith(job_logger.TRACEBACK_MARK)
+
+
 def test_every_job_script_sets_its_logging_up_as_a_job_script():
     """Each script the runner starts (`JOB_TYPES`) sets its logging up with
     `logger.job_logging`, so a traceback it logs is drawn after its mark and its tail

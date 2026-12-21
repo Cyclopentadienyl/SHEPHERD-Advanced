@@ -31,7 +31,8 @@ reads roots; a root that is not there is a root with nothing in it.
 Module: src/ontology/resolver.py
 
 Dependencies: the standard library, and `src.config.system_refusals` (itself standard
-library only) for a read the system refuses. No torch, no pronto, no network.
+library only) for a read the system refuses, with `src.utils.logger.SAID` for its log record.
+No torch, no pronto, no network.
 """
 from __future__ import annotations
 
@@ -44,6 +45,7 @@ from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
 
 from src.config import system_refusals
+from src.utils.logger import SAID
 
 logger = logging.getLogger(__name__)
 
@@ -375,9 +377,11 @@ def _system_refused(path: Path, exc: OSError, verb: str, stage: str) -> Ontology
     which named the path again and the system's message ("(PermissionError: [Errno 13] …)"):
     a ``--source`` build's last words, its job record and the build form's ended line showed
     it, at both access levels. The file and the exception go to the log here, once, where it
-    was caught. `stage`: "cannot be read", "cannot be checked"."""
+    was caught. `stage`: "cannot be read", "cannot be checked". *K01 part 2, fix round 2
+    (P1-1, 2026-12-21):* the record is marked as said (`logger.SAID`), so a build job's tail
+    keeps its traceback for the service log alone and never calls it "An unexpected error"."""
     said, step = system_refusals.refused_words(exc, verb)
-    logger.warning("%s %s (%s).", path, stage, said, exc_info=exc)
+    logger.warning("%s %s (%s).", path, stage, said, exc_info=exc, extra={SAID: True})
     return OntologyResolutionError(f"{path} {stage} ({said}). {step}")
 
 

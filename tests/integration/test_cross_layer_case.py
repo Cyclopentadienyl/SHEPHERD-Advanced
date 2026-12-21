@@ -27,6 +27,10 @@ sources: its traceback pin below is unchanged.
 *2026-12-21, K01 commit 5 (the Sources page):* K01's column cell for the warning mark passes, and its strict
 mark is removed; no cell of this test is a strict expected failure now.
 
+*2026-12-21, K01 part 2, fix round 2 (P1-1, XL-4; BACKLOG 123):* the build's own refused read of phenotype.hpoa is
+now the build's refusal by N3's class (`workspace_build._read_input`): the two pins of the build by hand and as a
+service job, which observed Python's traceback and the runner's "An unexpected error" line, are moved to say it.
+
 E6's ranking, E7a and E8 need a training run or an older version's code: `tests/fixtures/cross_layer/run_case.py`
 runs them as a script on the step's local combined copy (the fixture's README).
 
@@ -67,6 +71,10 @@ BUDGET = ["--feature-dim", "64", "--generate-samples", "--num-train", "200", "--
           "--val-disease-fraction", "0.2", "--sample-seed", "42"]
 #: The text a refused open carries in these tests: the system's words a reader must never be shown.
 MARKER = "CROSS_LAYER_REFUSED_TEXT"
+#: The build's refusal of its own read of phenotype.hpoa, refused once (K01 part 2, fix round 2, P1-1, XL-4).
+READ_REFUSED_WORDS = ("The disease annotation file (phenotype.hpoa) cannot be read (permission to read it is "
+                      "denied). Ask the administrator to check the file's permissions, then try again. Nothing "
+                      "was written.")
 ENDED = ("completed", "failed", "cancelled", "interrupted")
 
 
@@ -385,14 +393,23 @@ class TestABrokenReadToday:
         `AnnotationFormatError` into one), so the command ends with Python's traceback, which carries the
         system's text and the stored file's path: a finding for N3 and BACKLOG 116, not fixed in K01. Nothing is
         published and no staging is left. Restored, the same command builds the eight bound files of the
-        unbroken build."""
+        unbroken build.
+
+        *2026-12-21, moved by K01 part 2, fix round 2 (P1-1, XL-4; BACKLOG 123):* the read is now the build's
+        refusal by its class (`workspace_build._read_input`): the command's last words name the file by its
+        role, N3's class words and the administrator's step, exit 1 as every build refusal; the system's text
+        is only in the log's traceback, marked as said (`logger.SAID_MARK`), and Python's own traceback is gone.
+        The rest of the cell is as before."""
         stored = case.store / "phenotype_hpoa" / case.digests["base"]["phenotype_hpoa"] / "phenotype.hpoa"
         done = _run(case, [str(run_case.HERE / "run_case.py"), "refuse-once", "--target", str(stored), "--",
                            *_build_command("xcase-broken", case.digests["base"])])
         assert done.returncode == 1, done.stderr[-3000:]
         lines = done.stderr.strip().splitlines()
-        assert "Traceback (most recent call last):" in lines
-        assert lines[-1] == f"PermissionError: [Errno 13] {MARKER}: '{stored}'"
+        assert "Traceback (most recent call last):" not in lines
+        assert lines[-1] == READ_REFUSED_WORDS, lines[-1]
+        from src.utils.logger import SAID_MARK
+
+        assert [line for line in lines if MARKER in line and not line.startswith(SAID_MARK)] == []
         assert "Knowledge Graph Construction Complete" not in done.stdout
         assert not (case.workspaces / "xcase-broken").exists()
         assert not [p for p in case.workspaces.iterdir() if p.name.startswith(".build-")]
@@ -410,9 +427,15 @@ class TestABrokenReadToday:
         child's exit status 1; its message's last output holds the child's traceback as the runner's one line
         (`training_manager.unexpected_output_line`: the job's id and the exception's type, never its text), so no
         system text reaches the job's page; the lines before it are the build's own log lines (they name the
-        stored files by their server paths, as every build job's output does). Nothing is published."""
+        stored files by their server paths, as every build job's output does). Nothing is published.
+
+        *2026-12-21, moved by K01 part 2, fix round 2 (P1-1, XL-4; BACKLOG 123):* the job's last output is the
+        build's refusal by its class, as by hand, and the build form's reason is those words; the runner's "An
+        unexpected error" line is gone (the traceback the build logs is marked as said and is the service log's
+        alone). The rest of the cell is as before."""
         import src.api.services.training_manager as tm
         from src.api.services import workspace_builds
+        from src.webui.components import build_form as bf
 
         stored = case.store / "phenotype_hpoa" / case.digests["base"]["phenotype_hpoa"] / "phenotype.hpoa"
         driver = tmp_path / "refusing_build.py"
@@ -450,7 +473,8 @@ class TestABrokenReadToday:
         assert (status["status"], status["exit_code"]) == ("failed", 1), status
         message = status["error_message"]
         assert message.startswith("Process exited with code 1"), message
-        assert message.splitlines()[-1] == tm.unexpected_output_line(started["job_id"], "PermissionError")
+        assert message.splitlines()[-1] == READ_REFUSED_WORDS, message
+        assert "An unexpected error" not in message and bf.build_reason(message) == READ_REFUSED_WORDS
         assert MARKER not in message
         assert status["progress"]["stage"] == "parsing" and status["progress"]["role"] == "phenotype_hpoa"
         assert not (root / "xcase-job").exists() and not [p for p in root.iterdir() if p.name.startswith(".")]

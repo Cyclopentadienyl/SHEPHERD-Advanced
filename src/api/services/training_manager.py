@@ -184,7 +184,7 @@ from src.utils.job_progress import (
 from src.utils.job_progress import job_id_kind as _job_id_kind
 from src.utils.job_progress import read_record as _read_record
 from src.utils.job_progress import record_path as _record_path
-from src.utils.logger import TRACEBACK_MARK
+from src.utils.logger import SAID_MARK, TRACEBACK_MARK
 from src.utils.training_device import DEVELOPMENT_DEVICE_REF, NO_USABLE_GPU
 
 logger = logging.getLogger(__name__)
@@ -313,6 +313,14 @@ class OutputTail:
       lines) until the program's own next line (`_OWN_LINE`: a record in a
       job script's own logging format, or its name first).
 
+    **A traceback logged with a refusal the job says itself, by its class**
+    (every line after `SAID_MARK`, `logger.SAID`; K01 part 2, fix round 2,
+    P1-1, BACKLOG 123, 2026-12-21) is not kept and gets no line: the job's own
+    words say the refusal by N3's class and step, so the tail never calls it
+    "An unexpected error" (a build whose read of an input the system refused
+    had its job record and the build form say that line, "Ref:
+    PermissionError").
+
     The whole output, the traceback's text included, is the service log's
     (`TrainingManager._drain`). A traceback is held until it ends, so the
     tail never shows part of one; one the output ends inside is said the
@@ -355,6 +363,9 @@ class OutputTail:
     def feed(self, line: str) -> list[str]:
         """The tail's lines for one line of output (none while a traceback is
         read; its one line once the program's own next line comes)."""
+        if line.startswith(SAID_MARK):
+            # The service log's alone; a traceback read before it ends here.
+            return self._said() if self.block else []
         if line.startswith(TRACEBACK_MARK):
             said = self._said() if self.block and not self.logged else []
             self.block = self.logged = True

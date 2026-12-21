@@ -50,6 +50,17 @@ problem is about), so a page or a report can say which without reading the
 words. The ontology selection's own refusals (an ambiguous root, a role
 mismatch, imports, a fetch) keep their types (`src.ontology`), as before.
 
+**A read of an input the system refuses** (K01 part 2, fix round 2, P1-1 and the
+cross-layer step's XL-4; BACKLOG 123, 2026-12-21) is a refusal at the one place
+the build reads its inputs (`_read_input`: an ontology's load, an annotation
+file's parse): the file named by its role, N3's class words and the
+administrator's step (`src.config.system_refusals`), its reason the read's class
+(`source_store.READ_REFUSED`), the exception logged once for the service log
+(`logger.SAID`). Until then the loader's open, its descriptor's duplicate and the
+annotation parser's read raised the system's `OSError`, so the command ended with
+Python's traceback carrying the system's text and the file's path, and a job's
+record and the build form said "An unexpected error … Ref: PermissionError".
+
 Module: src/kg/workspace_build.py
 """
 from __future__ import annotations
@@ -72,6 +83,7 @@ from src.config.kg_sources import ANNOTATION_ROLES, ONTOLOGY_ROLES, SOURCE_ROLES
 from src.core.types import DataSource, NodeType
 from src.data_sources.hpo_annotations import AnnotationFormatError, HPOAnnotationParser
 from src.kg.builder import KGBuilderConfig, KnowledgeGraphBuilder
+from src.kg.source_store import READ_REFUSED
 from src.kg.workspace import SampleBudget, WorkspaceRefusal, WorkspaceWrite, write_workspace
 from src.ontology.loader import OntologyLoader
 from src.utils.file_modes import publish_directory
@@ -125,6 +137,8 @@ STAGING_PREFIX = ".build-"
 REFUSAL_REASONS: Tuple[str, ...] = (
     "invalid_input", "name_taken", "missing_source", "unusable_source",
     "unidentified_source", "digest_mismatch", "no_space", "kept_apart",
+    # A read of an input the system refused, by its class (`_read_refused`; N3's codes).
+    *READ_REFUSED.values(),
 )
 
 _DIGEST = re.compile(r"[0-9a-f]{64}")
@@ -490,7 +504,10 @@ def select_and_load(loader: Any, ontology: str, explicit_path: Any, cache_dir: A
 
     The role check runs inside `load`, so a file that is not the ontology this
     slot asked for stops the build here rather than producing a workspace with
-    an entire node type missing.
+    an entire node type missing. **A read of the file named or found that the
+    system refuses** is the build's refusal by its class (`_read_input`; K01
+    part 2, fix round 2, P1-1); the download's own reads and writes are the
+    download's (`OntologyLoader.fetch_ontology`).
 
     Moved from the script (`_select_and_load`) with its callers: the build
     (`build_workspace`) and the deployment probe's download phase.
@@ -514,7 +531,8 @@ def select_and_load(loader: Any, ontology: str, explicit_path: Any, cache_dir: A
         )
     if explicit_path is not None:
         candidate = select_ontology_file(ontology, explicit_path=explicit_path)
-        return loader.load(candidate.path, expect=ontology)
+        return _read_input(ontology, candidate.path,
+                           lambda: loader.load(candidate.path, expect=ontology))
 
     roots = list(loader.settings.roots)
     # **The cache is a root whether it was named or defaulted**, and the first
@@ -543,7 +561,8 @@ def select_and_load(loader: Any, ontology: str, explicit_path: Any, cache_dir: A
         )
         return loader.fetch_ontology(ontology, force_download=False, roots=roots)
 
-    return loader.load(candidate.path, expect=ontology)
+    return _read_input(ontology, candidate.path,
+                       lambda: loader.load(candidate.path, expect=ontology))
 
 
 # ---------------------------------------------------------------------------
@@ -614,6 +633,47 @@ def _check_digest(role: str, path: Any, digest: Optional[str],
         reason="digest_mismatch")
 
 
+def _read_refused(role: str, path: Any, exc: OSError) -> BuildRefused:
+    """**A read of `role`'s input file the system refused, said by its class**: "The HPO
+    ontology (hp.obo) cannot be read (permission to read it is denied). Ask the administrator
+    to check the file's permissions, then try again. Nothing was written.", the file named by
+    its role (`_ROLE_WORDS`, an ontology's file by its name), never by its path, which the
+    workspaces list and a page need not show; N3's class words and next step
+    (`system_refusals`), never the system's text; the reason the read's class
+    (`source_store.READ_REFUSED`). The exception goes to the log here, once, marked as said
+    (`logger.SAID`), so a job's tail does not call it "An unexpected error". Nothing was
+    published: the staging is removed (`write_and_publish`)."""
+    from src.config import system_refusals
+    from src.utils.logger import SAID
+
+    refused = system_refusals.cause_class(exc)
+    said = system_refusals.words(refused, system_refusals.READ)
+    what = _ROLE_WORDS[role] + (f" ({Path(path).name})" if role in ONTOLOGY_ROLES and path else "")
+    logger.warning("The %s cannot be read (%s): %s", what, said, path, exc_info=exc,
+                   extra={SAID: True})
+    return BuildRefused(f"The {what} cannot be read ({said}). "
+                        f"{system_refusals.next_step(refused)} Nothing was written.",
+                        reason=READ_REFUSED[refused])
+
+
+def _read_input[R](role: str, path: Any, read: Callable[[], R]) -> R:
+    """**The build's one read of an input file** (K01 part 2, fix round 2, P1-1 and XL-4;
+    BACKLOG 123, 2026-12-21): `read` (an ontology's load, `select_and_load`; an annotation
+    file's parse, `_parse_annotations`) of `role`'s file at `path`, whose `OSError` from the
+    system (one with an errno: an open, a descriptor's duplicate, a read) is the build's
+    refusal by its class (`_read_refused`). Until then it left the build as the system's
+    error: a ``--source``, path-flag or service build ended with Python's traceback carrying
+    the system's text and the stored file's path, its job "An unexpected error … Ref:
+    PermissionError". The scan that identifies an ontology first says its own
+    (`resolver.scan_identity`)."""
+    try:
+        return read()
+    except OSError as exc:
+        if exc.errno is None:
+            raise
+        raise _read_refused(role, path, exc) from None
+
+
 def _parse_annotations(parser: HPOAnnotationParser, role: str, path: Path,
                        given: SourceInput, parse: Callable[[Path], T]) -> T:
     """Parse one annotation file through the same-read parser, then check
@@ -623,9 +683,9 @@ def _parse_annotations(parser: HPOAnnotationParser, role: str, path: Path,
     (it refuses a file with no annotation row, markup, or the other role's
     header): a file changed after it was chosen is said as that
     (``digest_mismatch``), not as an unusable file, which the file chosen
-    was not."""
+    was not. A read the system refuses is said by its class (`_read_input`)."""
     try:
-        parsed = parse(path)
+        parsed = _read_input(role, path, lambda: parse(path))
     except AnnotationFormatError as exc:
         read = parser.last_reads.get(role)
         if read is not None:

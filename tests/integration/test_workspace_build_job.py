@@ -16,6 +16,7 @@ Module: tests/integration/test_workspace_build_job.py
 """
 from __future__ import annotations
 
+import errno
 import json
 import os
 import shutil
@@ -1039,3 +1040,167 @@ def _plain(markup: str) -> str:
     import re
 
     return " ".join(re.sub(r"<[^>]+>", " ", markup).split())
+
+
+# ---------------------------------------------------------------------------
+# K01 part 2, fix round 2 (P1-1, XL-4): the build's own read of an input refused
+# ---------------------------------------------------------------------------
+#: How the build's refusal names each role's file (`workspace_build._read_refused`).
+READ_ROLE_WORDS = {"mondo": "MONDO ontology (mondo.obo)", "hpo": "HPO ontology (hp.obo)",
+                   "phenotype_hpoa": "disease annotation file (phenotype.hpoa)",
+                   "genes_to_phenotype": "gene annotation file (genes_to_phenotype.txt)"}
+
+
+def _read_refused_words(role: str, name: str) -> str:
+    from src.config.system_refusals import NEXT_STEP, words
+    from tests.fixtures.refused_reads import CLASSES
+
+    return (f"The {READ_ROLE_WORDS[role]} cannot be read ({words(CLASSES[name], 'read')}). "
+            f"{NEXT_STEP[CLASSES[name]]} Nothing was written.")
+
+
+@pytest.mark.parametrize("role", ROLES)
+def test_a_build_whose_read_of_an_input_the_system_refuses_says_it_by_its_class(world, monkeypatch,
+                                                                               caplog, role):
+    """**K01 part 2, fix round 2 (P1-1, XL-4; BACKLOG 123, 2026-12-21)**: the build reads its four
+    inputs at one place (`workspace_build._read_input`): an ontology where the loader opens it and
+    duplicates its descriptor for pronto, after the identity scan read it; an annotation file where the
+    parser reads it once. A read the system refuses there (a permission change, an I/O error, the
+    open-file limit) is the build's refusal: the file named by its role, N3's class words and the
+    administrator's step, "Nothing was written.", its reason the read's class
+    (`source_store.READ_REFUSED`), the exception logged once and marked as said (`logger.SAID`), no
+    staging left; never the system's text or the stored file's path. At ba21901c each raised the
+    system's `OSError` out of the build (the probe's P1-1 for hp.obo and mondo.obo, the cross-layer
+    step's XL-4 for phenotype.hpoa)."""
+    import logging
+
+    from src.config.system_refusals import cause_class
+    from src.evaluation.workspace_check import verify_workspace
+    from src.kg import source_store
+    from src.kg.workspace import SampleBudget
+    from src.kg.workspace_build import (
+        BuildRefused,
+        SourceInput,
+        WorkspaceBuildRequest,
+        build_workspace,
+    )
+    from tests.fixtures.refused_build_reads import MARKER, refuse_build_read
+
+    stored = {r: world["sources"] / r / world["digests"][r] / FILES[r] for r in ROLES}
+    caplog.set_level(logging.WARNING, logger="src.kg.workspace_build")
+    for name in ("EACCES", "EIO", "EMFILE"):
+        number = getattr(errno, name)
+        caplog.clear()
+        target = world["root"] / f"refused-{role.replace('_', '-')}-{name.lower()}"
+        request = WorkspaceBuildRequest(
+            target=target,
+            sources={r: SourceInput(stored[r], world["digests"][r], named_by="store") for r in ROLES},
+            feature_dim=64, samples=SampleBudget(num_train=200, num_val=50,
+                                                 val_disease_fraction=0.2, seed=42))
+        undo = refuse_build_read(role, number)
+        try:
+            with pytest.raises(BuildRefused) as refused:
+                build_workspace(request, verify=verify_workspace)
+        finally:
+            undo()
+        said = str(refused.value)
+        assert said == _read_refused_words(role, name), said
+        assert refused.value.reason == source_store.READ_REFUSED[cause_class(OSError(number, ""))]
+        assert MARKER not in said and str(world["sources"]) not in said and "Errno" not in said
+        assert not target.exists() and _hidden(world["root"]) == []
+        logged = [rec for rec in caplog.records if rec.exc_info and MARKER in str(rec.exc_info[1])]
+        assert len(logged) == 1, [rec.getMessage() for rec in caplog.records]
+        from src.utils.logger import SAID
+
+        assert getattr(logged[0], SAID, False) is True
+
+
+#: A build by path flags: each role's file named by its own flag (copies of the fixture's files).
+def _by_path(folder: Path) -> list:
+    folder.mkdir(parents=True, exist_ok=True)
+    flags = {"mondo": "--mondo-path", "hpo": "--hpo-path", "phenotype_hpoa": "--phenotype-hpoa-path",
+             "genes_to_phenotype": "--genes-to-phenotype-path"}
+    out = []
+    for role in ROLES:
+        shutil.copyfile(FIXTURE / FILES[role], folder / FILES[role])
+        out += [flags[role], str(folder / FILES[role])]
+    return out
+
+
+def test_the_command_and_the_build_job_say_a_refused_input_read_by_its_class(world, monkeypatch,
+                                                                             tmp_path, caplog):
+    """**K01 part 2, fix round 2 (P1-1, XL-4; BACKLOG 123, 2026-12-21)**, at every exit: a build by
+    ``--source`` whose hp.obo read the system refuses where the loader opens it, and one by path flags
+    whose mondo.obo descriptor the open-file limit refuses, end the command with the refusal's words
+    (exit 1, the build's refusal), the system's text only in the log's traceback, marked as said; a
+    service build whose hp.obo read is refused fails with the same words as its record's last output,
+    status and the build form's "Not built" line (its first sentence) and Why, never "An unexpected error" and never the
+    system's text (the whole output, its traceback once, is the service log's). Nothing is published,
+    no staging is left, and the same commands, restored, publish. At ba21901c each ended with Python's
+    traceback, its last line "PermissionError: [Errno 13] <text>: '<path>'", and the job's record and
+    the build form said "An unexpected error … Ref: PermissionError" (the probe's P1-1)."""
+    import logging
+
+    import src.api.services.training_manager as tm
+    from src.api.services.workspace_builds import start_build
+    from src.webui.components import build_form as bf
+    from tests.fixtures import refused_build_reads as refusing
+
+    def command(role, name, args):
+        env = {**os.environ, "BUILD_TEST_REFUSE": json.dumps({"role": role,
+                                                               "errno": getattr(errno, name)})}
+        return subprocess.run([sys.executable, str(Path(refusing.__file__)), *args], cwd=str(REPO),
+                              env=env, capture_output=True, text=True, timeout=600)
+
+    by_source = ["--workspace", str(tmp_path / "cli" / "by-source"), "--sources-dir",
+                 str(world["sources"]), *_by_source(world["digests"]), *BUDGET]
+    by_path = ["--workspace", str(tmp_path / "cli" / "by-path"), *_by_path(tmp_path / "files"),
+               *BUDGET]
+    for role, name, args in (("hpo", "EACCES", by_source), ("mondo", "EMFILE", by_path)):
+        done = command(role, name, args)
+        assert done.returncode == 1, done.stderr[-3000:]
+        lines = done.stderr.strip().splitlines()
+        assert lines[-1] == _read_refused_words(role, name), lines[-1]
+        from src.utils.logger import SAID_MARK
+
+        assert [line for line in lines if refusing.MARKER in line
+                and not line.startswith(SAID_MARK)] == [], "the system's text only in the log"
+        assert "Traceback (most recent call last):" not in lines
+        assert not (tmp_path / "cli").exists() or not any((tmp_path / "cli").iterdir())
+
+    row = tm.JOB_TYPES["build"]
+    monkeypatch.setitem(tm.JOB_TYPES, "build", tm.JobType(
+        row.name, row.noun, row.none_running, str(Path(refusing.__file__)), row.stopped_status,
+        resource=row.resource))
+    records = tmp_path / "job-records"
+    world["manager"].open_records(records)
+    monkeypatch.setenv("BUILD_TEST_REFUSE", json.dumps({"role": "hpo", "errno": errno.EIO}))
+    caplog.set_level(logging.INFO, logger=tm.__name__)
+    started = start_build(_form(world, name="refused-read"))
+    assert started["success"], started
+    status = _wait(world["manager"], started["job_id"])
+    said = _read_refused_words("hpo", "EIO")
+    assert (status["status"], status["exit_code"]) == ("failed", 1), status
+    message = status["error_message"]
+    assert message.splitlines()[-1] == said, message
+    assert bf.build_reason(message) == said
+    page = _plain(bf.ended_html(status))
+    lead = said.split(". ")[0] + "."
+    assert f"Not built: {lead} Nothing was published." in page and f"Why {said}" in page, page
+    assert "unexpected" not in page.lower(), page
+    kept = "".join(path.read_text(encoding="utf-8") for path in records.iterdir())
+    shown = json.dumps(status, default=str) + page + kept + _log(world["manager"], started["job_id"])
+    assert said in kept
+    assert "An unexpected error" not in shown and refusing.MARKER not in shown and "Errno" not in shown
+    assert status["progress"]["stage"] == "loading" and status["progress"]["role"] == "hpo"
+    service_log = [rec.getMessage() for rec in caplog.records if started["job_id"] in rec.getMessage()]
+    assert sum("Traceback (most recent call last):" in line for line in service_log) == 1
+    assert any(refusing.MARKER in line for line in service_log), "the service log keeps the cause"
+    assert not (world["root"] / "refused-read").exists() and _hidden(world["root"]) == []
+
+    monkeypatch.delenv("BUILD_TEST_REFUSE")
+    for args in (by_source, by_path):
+        again = _cli(*args)
+        assert again.returncode == 0, again.stderr[-3000:]
+    assert sorted(p.name for p in (tmp_path / "cli").iterdir()) == ["by-path", "by-source"]
+    assert [p.name for p in (tmp_path / "cli").iterdir() if p.name.startswith(".")] == []

@@ -25,6 +25,14 @@ draws every line of a logged traceback after `TRACEBACK_MARK`, so where it
 ends is the first line without the mark; each job script sets its logging up
 with `job_logging`, with its own format as before.
 
+**A refusal a job says by its class, and logs once** (K01 part 2, fix round 2, P1-1;
+BACKLOG 123, 2026-12-21): a read the system refused, which the job's own last words say by
+N3's class and step (`src.config.system_refusals`), is logged with its exception for the
+service log (``extra={SAID: True}``); its traceback is drawn after `SAID_MARK`, which the
+runner's tail keeps out of the tail with no line of its own (`OutputTail`): the job says it,
+so it is not "An unexpected error", and its text reaches the service log alone. A job record,
+its status and a page then read the class words, never the runner's line for a traceback.
+
 What remains reserved: ``logging.basicConfig(...)`` still appears in
 ``src/api/main.py`` and the entry-point scripts no job runs (``build_index``,
 ``derive_task_fixture``, ``import_cohort``, ``probe_deployment``,
@@ -43,18 +51,40 @@ from typing import IO
 #: the runner's tail (`training_manager.OutputTail`) knows the traceback ends
 #: at the first line without it.
 TRACEBACK_MARK = "| "
+#: **What every line of a traceback starts with when the record that logged it is a refusal the
+#: job says itself, by its class** (``extra={SAID: True}``; K01 part 2, fix round 2, P1-1,
+#: 2026-12-21): no line a job script prints of its own starts so either, and the runner's tail
+#: keeps these lines out, saying nothing for them (`training_manager.OutputTail`); the service log
+#: keeps them whole.
+SAID_MARK = "¦ "
+#: The record attribute that marks such a record (``logger.warning(..., exc_info=exc,
+#: extra={SAID: True})``).
+SAID = "said_by_class"
 
 
-def marked(text: str) -> str:
-    """`text` (a formatted traceback or stack) with `TRACEBACK_MARK` before
-    each of its lines, its blank lines included."""
-    return "\n".join(TRACEBACK_MARK + line for line in text.split("\n"))
+def marked(text: str, mark: str = TRACEBACK_MARK) -> str:
+    """`text` (a formatted traceback or stack) with `mark` (`TRACEBACK_MARK`, or
+    `SAID_MARK`) before each of its lines, its blank lines included."""
+    return "\n".join(mark + line for line in text.split("\n"))
 
 
 class JobLogFormatter(logging.Formatter):
     """A ``logging`` formatter whose records' tracebacks and stacks are drawn
-    after `TRACEBACK_MARK`, line by line; the record's own line is its format's,
-    unchanged."""
+    after `TRACEBACK_MARK`, line by line, a record marked `SAID`'s traceback after
+    `SAID_MARK`; the record's own line is its format's, unchanged."""
+
+    def format(self, record: logging.LogRecord) -> str:
+        if not (getattr(record, SAID, False) and record.exc_info):
+            return super().format(record)
+        # The record's line as its format draws it, then its traceback after `SAID_MARK`
+        # (never cached on the record, so another handler draws it its own way).
+        exc_info, exc_text = record.exc_info, record.exc_text
+        record.exc_info, record.exc_text = None, None
+        try:
+            line = super().format(record)
+        finally:
+            record.exc_info, record.exc_text = exc_info, exc_text
+        return f"{line}\n{marked(super().formatException(exc_info), SAID_MARK)}"
 
     def formatException(self, ei) -> str:  # noqa: N802 - logging's own name
         return marked(super().formatException(ei))
@@ -73,4 +103,4 @@ def job_logging(fmt: str, *, level: int = logging.INFO, stream: IO[str] | None =
     logging.basicConfig(level=level, handlers=[handler])
 
 
-__all__ = ["TRACEBACK_MARK", "JobLogFormatter", "job_logging", "marked"]
+__all__ = ["SAID", "SAID_MARK", "TRACEBACK_MARK", "JobLogFormatter", "job_logging", "marked"]
