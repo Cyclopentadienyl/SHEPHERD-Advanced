@@ -43,7 +43,8 @@ files (the byte pin stays green; the case's eight bound files of a `--source` bu
 - `acquire.verify_source` gives `Verified.release` and `release_basis`; every receipt the acquisition writes ends
   with `release`, `release_basis`, `release_request`, `product` and `release_rule` after the 13.
 - `source_store.read_receipt` reads the five only when present. One it cannot read (another type, empty text, not
-  `YYYY-MM-DD`, an unknown basis, a basis that disagrees with its release, the release of another `release_rule`)
+  `YYYY-MM-DD`, an unknown basis, a basis that disagrees with its release, a release with no basis it reads, the
+  release and basis of a `release_rule` that is not `release-of/1`, one it cannot read, or none: fix round 2)
   reads `None` and is named in `Receipt.unreadable`; the file stays buildable. `Receipt.as_json` gives back a
   receipt written before K01 as its file holds it (the 13 alone), and a receipt's unreadable facts under
   `unreadable`, a key no written receipt holds.
@@ -86,7 +87,7 @@ files (the byte pin stays green; the case's eight bound files of a `--source` bu
 2. **"Not readable" for a receipt's fact** is `Receipt.unreadable` and, in the listing's answer
    (`list_sources`, which passes `as_json`), the key `unreadable`; `artifacts.BUILD_RECEIPT_FACTS` keeps it in the
    build record. A release that cannot be read with a basis `declared` makes both unreadable (a basis is never kept
-   without its release).
+   without its release, and, since fix round 2, a release never without its basis).
 3. **`release_now`** returns `(release, "read_now")`, or `(None, "unreadable")` / `(None, "none")` when there is no
    release to read; for phenotype.hpoa it needs the head lines, which its caller reads.
 4. **`server_lists.source_release_now(role, sha256)`** (the bounded head read of a stored phenotype.hpoa, D1.12) is
@@ -208,3 +209,21 @@ The adversarial probe of `f4e50efa` (`86bd048b`; regression tests that fail at `
 - **Outside the task, recorded.** The parser's own `_declared_version` and `_header_role` still read a comment
   block behind a byte-order mark as none (before K01), so such a file's receipt keeps `declared_version` null
   while its release is read. A receipt's name, which the section keeps (D1.4), holds its job's id.
+
+## Fix round 2 (2026-12-20)
+
+The adversarial probe of `d5651067` (`5965081c`; regression tests that fail at `d5651067`, 18, and pass):
+
+- **K01-P2-1, fixed.** `source_store.read_release_facts`, the one reading of a receipt's release facts (and of a
+  build record's copy of them), refused a release and its basis only under a `release_rule` that was other text.
+  Under a rule that is not text (a number, an object, empty text), a null rule or none, the release was read as
+  `release-of/1`'s; a basis it could not read (`read_now`, which is never written, D1.12, or a number) left its
+  release kept with no basis. `read_receipt` read them so, a `--source` build recorded them, and the section's
+  reader read them back `recorded`, while the trio's reader refuses the same states (`trio-no-rule`). A release and
+  its basis are now read only under `release-of/1` and only together: such a receipt reads both `None` and names
+  them in `unreadable` (the file stays buildable), the section a build writes from it records no release, and a
+  section holding them as written is not read ("release_rule is not release-of/1: written by another version, not
+  read", as the trio's; "release_basis is not readable here"). A receipt with no release fact, every receipt
+  written before K01, reads as before. End to end on a copy of the probe's store, the build's eight bound files
+  are byte for byte the same before and after the fix; `4f634d2`, `232fa6be` and `768e217f` read the round's
+  receipts, stores and build records as before.
