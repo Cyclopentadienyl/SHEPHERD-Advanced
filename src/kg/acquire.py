@@ -484,20 +484,34 @@ def _release_step(asked: str) -> str:
     return f"Give the address of release {asked}."
 
 
+#: **A status the network on the way answers, not the address** (2026-12-21, K probe 2's N1):
+#: 407, a proxy asking for its own sign-in, and 511, a network sign-in (a captive portal's).
+#: Another address goes through the same proxy or network and gets the same.
+_NETWORK_SIGN_IN_STATUSES = frozenset({407, 511})
+
+
 def _status_step(asked: str, attempts: Sequence[Any]) -> str | None:
     """**The next step of a release Get whose one address answered an HTTP error**
     (K01 fix round 4, 2026-12-21; the adversarial probe of 1889f985, F2), by what the
     status says: nothing there (404, 410), the release's address (`_release_step`); the
-    server's own failure or a wait it asks for (5xx, 408, 429), the same Get later; any
-    other, the address refused this request, so another address of the release. None
-    for a failure that is not an HTTP status (a time-out, a refused host: a latest
-    Get's words, unchanged). At 1889f985 only 404 and 410 named a step."""
+    network on the way asking for a sign-in (407, 511, `_NETWORK_SIGN_IN_STATUSES`), the
+    administrator's sign-in and the same Get (2026-12-21, K probe 2's N1: they had
+    "Give another address", which reaches the same proxy or network, and 511 "again
+    later"); the server's own failure or a wait it asks for (5xx, that is 500-599, 408,
+    429), the same Get later; any other, the address refused this request, so another
+    address of the release (a status of 600 or more among them, as both documents say:
+    the test was ``status >= 500`` until 2026-12-21, K probe 2's N2). None for a failure
+    that is not an HTTP status (a time-out, a refused host: a latest Get's words,
+    unchanged). At 1889f985 only 404 and 410 named a step."""
     if len(attempts) != 1 or attempts[0].reason != "http_status" or attempts[0].status is None:
         return None
     status = attempts[0].status
     if status in (404, 410):
         return _release_step(asked)
-    if status >= 500 or status in (408, 429):
+    if status in _NETWORK_SIGN_IN_STATUSES:
+        return (f"Network sign-in needed on the way: ask the administrator to sign this server "
+                f"in to its proxy or network, then get release {asked} again.")
+    if 500 <= status <= 599 or status in (408, 429):
         return f"Get release {asked} again later."
     return f"Give another address of release {asked}."
 

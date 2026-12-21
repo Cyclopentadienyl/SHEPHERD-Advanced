@@ -379,6 +379,9 @@ class TestTheSourcesSection:
          "its roles.hpo.receipts[0].declared_version is not text or null"),
         (lambda s: _receipt(s).update(name="/srv/sources/hpo/receipt.json"),
          "its roles.hpo.receipts[0].name is not a file name"),
+        # 2026-12-21 (K probe 2's R1): an empty name is no file name; no test refused it.
+        (lambda s: s["roles"]["hpo"].update(filename=""), "roles.hpo.filename is not a"),
+        (lambda s: _receipt(s).update(name=""), "its roles.hpo.receipts[0].name is not a file name"),
         # K01 fix round 3 (2026-12-21). K01-P3-1: a basis held alone, with no release and no rule, is not
         # release-of/1's. K01-P3-2: ``requested`` is the release a release Get asked for (D1.5), so beside another
         # request, or none, it is not read; at 714032b4 both requested states were read as recorded.
@@ -395,8 +398,8 @@ class TestTheSourcesSection:
             "fact-not-text", "fact-another-rule", "fact-rule-a-number", "fact-rule-null", "fact-no-rule",
             "fact-basis-read-now", "fact-unreadable-not-a-fact",
             "fact-unreadable-but-held", "receipt-method", "receipt-acquired-at",
-            "receipt-declared-version", "receipt-name-a-path", "fact-basis-alone",
-            "fact-requested-not-its-request", "fact-requested-no-request"])
+            "receipt-declared-version", "receipt-name-a-path", "empty-file-name", "receipt-name-empty",
+            "fact-basis-alone", "fact-requested-not-its-request", "fact-requested-no-request"])
     def test_a_section_this_version_cannot_read_is_said_and_the_record_stays_recorded(
             self, tmp_path, change, fragment):
         record = json.loads(encode_workspace_build(

@@ -82,6 +82,11 @@ HTML = b"<!DOCTYPE html>\n<html><head><title>Not here</title></head><body>moved<
 JOB = "sources-20261129-000000-abcdef"
 
 
+#: A release Get's step for a status the network on the way answers, 407 or 511 (2026-12-21, K probe 2's N1).
+SIGN_IN = ("Network sign-in needed on the way: ask the administrator to sign this server in to its proxy or "
+           "network, then get release 2026-09-01 again.")
+
+
 # ---------------------------------------------------------------------------
 # A real server on 127.0.0.1, its routes chosen by the test
 # ---------------------------------------------------------------------------
@@ -354,7 +359,8 @@ class TestEachFailureIsRefusedAtItsLevel:
         assert words in result.reason, result.reason
         # K01 fix round 3 (K01-P1-6, 2026-12-21): a release Get's step is never a latest Get's
         # (fix round 4, 2026-12-21: nor are the steps every other HTTP status of a release Get names).
-        for step in ("Give the address of release", "Give another address of release", "again later"):
+        for step in ("Give the address of release", "Give another address of release", "again later",
+                     "Network sign-in"):
             assert step not in result.reason, result.reason
         for secret in SECRETS:
             assert secret not in result.reason
@@ -612,12 +618,28 @@ class TestAReleaseGet:
         (("status", 400), 400, "Give another address of release 2026-09-01."),
         (("status", 451), 451, "Give another address of release 2026-09-01."),
         (("redirect", "/e500"), 500, "Get release 2026-09-01 again later."),
-    ], ids=["410", "500", "503", "429", "401", "403", "400", "451", "redirect-to-500"])
+        # 2026-12-21, after the N3 merge (K probe 2's N1, N2 and R1): the network on the way asking for a
+        # sign-in (407, 511) is not the address's answer; 5xx is 500-599, so 600 is "any other"; 408, 502,
+        # 504 and another 4xx (418) were not pinned.
+        (("status", 407), 407, SIGN_IN),
+        (("status", 511), 511, SIGN_IN),
+        (("status", 408), 408, "Get release 2026-09-01 again later."),
+        (("status", 502), 502, "Get release 2026-09-01 again later."),
+        (("status", 504), 504, "Get release 2026-09-01 again later."),
+        (("status", 418), 418, "Give another address of release 2026-09-01."),
+        (("status", 600), 600, "Give another address of release 2026-09-01."),
+    ], ids=["410", "500", "503", "429", "401", "403", "400", "451", "redirect-to-500", "407", "511", "408",
+            "502", "504", "418", "600"])
     def test_each_http_status_at_the_release_address_names_its_step(self, http, root, route, status, step):
         """K01 fix round 4 (2026-12-21; the adversarial probe of 1889f985, F2): every HTTP status the release's one
         address answers names one next step, by what the status says: nothing there (404, 410), the server's own
         failure or a wait it asks for (5xx, 408, 429), or the address refused (any other). At 1889f985 only 404 and
-        410 named one; BACKLOG 123's fix round 3 line said each refusal did."""
+        410 named one; BACKLOG 123's fix round 3 line said each refusal did.
+
+        *2026-12-21, after the N3 merge (`0dee47b4`; K probe 2's N1 and N2):* a proxy asking for its own sign-in
+        (407) or a network sign-in (511) is the network on the way, not the address, and another address gets the
+        same: their step names it (`SIGN_IN`), where they had "Give another address" (407) and "again later"
+        (511); a status of 600 or more is "any other", as both documents say (it was "again later")."""
         if route[0] == "redirect":
             http.routes["/e500"] = ("status", 500)
             route = ("redirect", f"{http.base}/e500")
