@@ -586,10 +586,24 @@ class TestOlderSlotsStillRead:
         ({"release_basis": "read_now"}, ("release", "release_basis")),
         ({"release_basis": 3}, ("release", "release_basis")),
         ({"release_basis": None}, ("release", "release_basis")),
+        # K01 fix round 3 (K01-P3-1, 2026-12-21): a basis held alone, with no release and no rule, is not
+        # release-of/1's either (probe 3's MF6, the basis left out of the rule's condition, passed every param).
+        ({"release": _ABSENT, "release_rule": _ABSENT, "release_basis": "none"}, ("release", "release_basis")),
+        ({"release": _ABSENT, "release_rule": _ABSENT, "release_basis": "unreadable"},
+         ("release", "release_basis")),
+        # K01 fix round 3 (K01-P3-2, 2026-12-21): ``requested`` is the release a release Get asked for (D1.5),
+        # so it is read only beside that request; at 714032b4 another request, or none, was read as asked.
+        ({"release_basis": "requested", "release_request": "2026-06-01"}, ("release", "release_basis")),
+        ({"release_basis": "requested"}, ("release", "release_basis")),
+        ({"release_basis": "requested", "release_request": _ABSENT}, ("release", "release_basis")),
+        ({"release_basis": "requested", "release_request": "../x"},
+         ("release", "release_basis", "release_request")),
     ], ids=["number", "not-a-date", "unknown-basis", "request-not-a-date", "empty-product", "list-product",
             "another-rule", "declared-without-release", "none-with-release", "rule-a-number",
             "rule-an-object", "rule-empty", "rule-null", "no-rule", "basis-read-now", "basis-a-number",
-            "release-without-basis"])
+            "release-without-basis", "basis-none-alone", "basis-unreadable-alone",
+            "requested-not-its-request", "requested-request-null", "requested-no-request",
+            "requested-request-not-a-date"])
     def test_a_release_fact_it_cannot_read_is_not_readable_and_the_file_stays_buildable(
             self, root, facts, unreadable):
         """D1.5 and R6: a malformed optional fact, or the release of a rule this version does not know

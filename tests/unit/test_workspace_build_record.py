@@ -276,6 +276,10 @@ _TRIO = {"release_rule": "release-of/1", "ontology": {"release": "2026-09-01", "
          "genes_to_phenotype": {"release": None, "basis": "none"}, "verdict": "same"}
 
 
+#: A fact the receipt file does not hold at all (K01 fix round 3, 2026-12-21).
+_ABSENT = object()
+
+
 def _receipt(section):
     return section["roles"]["hpo"]["receipts"][0]
 
@@ -360,6 +364,15 @@ class TestTheSourcesSection:
          "its roles.hpo.receipts[0].declared_version is not text or null"),
         (lambda s: _receipt(s).update(name="/srv/sources/hpo/receipt.json"),
          "its roles.hpo.receipts[0].name is not a file name"),
+        # K01 fix round 3 (2026-12-21). K01-P3-1: a basis held alone, with no release and no rule, is not
+        # release-of/1's. K01-P3-2: ``requested`` is the release a release Get asked for (D1.5), so beside another
+        # request, or none, it is not read; at 714032b4 both requested states were read as recorded.
+        (lambda s: _receipt(s).update(release_basis="none"),
+         "its roles.hpo.receipts[0].release_rule is not release-of/1: written by another version, not read"),
+        (lambda s: _receipt(s).update(_FACTS, release_basis="requested", release_request="2026-06-01"),
+         "its roles.hpo.receipts[0].release is not readable here"),
+        (lambda s: _receipt(s).update(_FACTS, release_basis="requested", release_request=None),
+         "its roles.hpo.receipts[0].release is not readable here"),
     ], ids=["another-rule", "roles-not-an-object", "not-a-role", "digest", "a-path", "named-by",
             "receipt-without-name", "not-text", "trio-verdict", "trio-null", "trio-another-rule",
             "trio-no-rule", "trio-latest", "trio-basis", "trio-basis-without-its-release",
@@ -367,7 +380,8 @@ class TestTheSourcesSection:
             "fact-not-text", "fact-another-rule", "fact-rule-a-number", "fact-rule-null", "fact-no-rule",
             "fact-basis-read-now", "fact-unreadable-not-a-fact",
             "fact-unreadable-but-held", "receipt-method", "receipt-acquired-at",
-            "receipt-declared-version", "receipt-name-a-path"])
+            "receipt-declared-version", "receipt-name-a-path", "fact-basis-alone",
+            "fact-requested-not-its-request", "fact-requested-no-request"])
     def test_a_section_this_version_cannot_read_is_said_and_the_record_stays_recorded(
             self, tmp_path, change, fragment):
         record = json.loads(encode_workspace_build(
@@ -395,6 +409,62 @@ class TestTheSourcesSection:
                             samples=SampleBudget(num_train=20, num_val=5, val_disease_fraction=0.2),
                             build_sources={"rule": "build-sources/1", "roles": {"hp": {}}})
         assert not (tmp_path / "ws").exists()
+
+    @pytest.mark.parametrize("refused", ["sources-section", "provenance-not-serialised"])
+    def test_the_writer_never_says_what_was_written_its_build_says_it(self, tmp_path, monkeypatch, refused):
+        """K01 fix round 3 (K01-P2-2, 2026-12-21): `WorkspaceRefusal` is raised before anything is written, and
+        its caller, the build, says "Nothing was written." (the class's contract). Two of its refusals said
+        "Nothing has been written." themselves, so the build said it twice: the sources section's (K01) and the
+        provenance's that cannot be serialised (from before K01)."""
+        from scripts.setup_demo import build_demo_kg
+        from src.kg import provenance
+        from src.kg.workspace import SampleBudget, WorkspaceRefusal, write_workspace
+
+        given = {"build_sources": {"rule": "build-sources/1", "roles": {"hp": {}}}}
+        if refused == "provenance-not-serialised":
+            # A record its own rule passes and no encoder takes: the branch the record's rule now guards (R12S-1).
+            def unserialisable(record):
+                raise TypeError("not serialisable")
+
+            monkeypatch.setattr(provenance, "build_provenance", lambda **kwargs: {})
+            monkeypatch.setattr(provenance, "encode_provenance", unserialisable)
+            given = {"sources": [], "source_counters": {}}
+        with pytest.raises(WorkspaceRefusal) as caught:
+            write_workspace(build_demo_kg(), tmp_path / "ws", feature_dim=8,
+                            samples=SampleBudget(num_train=20, num_val=5, val_disease_fraction=0.2), **given)
+        assert "othing" not in str(caught.value), str(caught.value)
+        assert not (tmp_path / "ws").exists()
+
+    def test_a_build_whose_receipts_it_cannot_record_says_nothing_was_written_once_and_the_step(self, tmp_path):
+        """K01 fix round 3 (K01-P2-2, 2026-12-21): a stored file's receipts are the one part of the build
+        record's ``sources`` section a build reads from outside itself; one it cannot record refuses the build
+        with the step that mends it in the store, and "Nothing was written." once. At 714032b4 it said "Nothing
+        has been written. Nothing was written." and no step."""
+        from src.evaluation.workspace_check import verify_workspace
+        from src.kg.workspace import SampleBudget
+        from src.kg.workspace_build import BuildRefused, SourceInput, WorkspaceBuildRequest, build_workspace
+
+        fixture = REPO_ROOT / "tests" / "fixtures" / "sources"
+        files = {"mondo": "mondo.obo", "hpo": "hp.obo", "phenotype_hpoa": "phenotype.hpoa",
+                 "genes_to_phenotype": "genes_to_phenotype.txt"}
+        receipt = {"name": "receipt-20261221T090000Z-sources-1.json", "method": "teleport",
+                   "acquired_at": "2026-12-21T09:00:00Z", "declared_version": "hp/releases/2026-09-01"}
+        sources = {role: SourceInput(fixture / name) for role, name in files.items()}
+        sources["hpo"] = SourceInput(fixture / "hp.obo", named_by="store", receipts=(receipt,))
+        (tmp_path / "workspaces").mkdir()
+        target = tmp_path / "workspaces" / "ws"
+        with pytest.raises(BuildRefused) as caught:
+            build_workspace(WorkspaceBuildRequest(
+                target=target, sources=sources, feature_dim=64,
+                samples=SampleBudget(num_train=200, num_val=50, val_disease_fraction=0.2, seed=42)),
+                verify=verify_workspace)
+        said = str(caught.value)
+        assert said.startswith("the sources section this build would record is unusable: its "
+                               "roles.hpo.receipts[0].method is not one of "), said
+        assert said.endswith(". Remove that receipt from the source files folder, then build again. Nothing "
+                             "was written."), said
+        assert said.count("othing") == 1, said
+        assert list((tmp_path / "workspaces").iterdir()) == []
 
     def test_the_section_reads_a_receipts_facts_as_the_receipt_does(self, tmp_path):
         """K01 fix round 1 (K01-P1-1, 2026-12-20): one reading of a receipt's release facts, `read_receipt`'s.
@@ -430,13 +500,22 @@ class TestTheSourcesSection:
     @pytest.mark.parametrize("held", [
         {"release_rule": 2}, {"release_rule": {"name": "release-of", "version": 2}}, {"release_rule": ""},
         {"release_rule": None}, {}, {"release_rule": "release-of/1", "release_basis": "read_now"},
-    ], ids=["rule-a-number", "rule-an-object", "rule-empty", "rule-null", "no-rule", "basis-read-now"])
+        # K01 fix round 3 (2026-12-21): a basis held alone (K01-P3-1), and a requested release beside another
+        # request or none (K01-P3-2).
+        {"release": _ABSENT, "release_basis": "none"},
+        {"release_rule": "release-of/1", "release_basis": "requested", "release_request": "2026-06-01"},
+        {"release_rule": "release-of/1", "release_basis": "requested", "release_request": _ABSENT},
+    ], ids=["rule-a-number", "rule-an-object", "rule-empty", "rule-null", "no-rule", "basis-read-now",
+            "basis-alone", "requested-not-its-request", "requested-no-request"])
     def test_a_receipts_release_of_no_rule_it_knows_is_recorded_as_no_release(self, tmp_path, held):
         """K01 fix round 2 (K01-P2-1, 2026-12-20; I2, §2.2): a receipt's release is read only under the rule
         this version knows and with a basis it reads. A rule it cannot read, or none, or a basis it cannot read
         (``read_now`` is never written, D1.12) leaves the receipt with no release, and the section a build
         writes from it records none, as the trio's reader would. At d5651067 `read_receipt` read each as
-        release 2026-07-07, and a ``--source`` build recorded it so, read back ``recorded``."""
+        release 2026-07-07, and a ``--source`` build recorded it so, read back ``recorded``. *K01 fix round 3
+        (2026-12-21):* a basis held alone, with no release and no rule (K01-P3-1: probe 3's MF6 passed every
+        param), and a ``requested`` release beside another request or none (K01-P3-2: read as asked at
+        714032b4) are read and recorded so too."""
         from src.kg import source_store
         from src.kg.workspace_build import SourceInput, WorkspaceBuildRequest, sources_section
 
@@ -447,7 +526,8 @@ class TestTheSourcesSection:
             "format": "shepherd-source-receipt/1", "role": "hpo", "sha256": "6" * 64, "size_bytes": 1,
             "filename": "hp.obo", "declared_version": "hp/releases/2026-09-01", "verification": "buildable",
             "method": "server_file", "locator": "hp.obo", "resolved": [], "counts": {"terms": 1},
-            "acquired_at": "2026-12-21T09:00:00Z", "job_id": "sources-1", **facts}), encoding="utf-8")
+            "acquired_at": "2026-12-21T09:00:00Z", "job_id": "sources-1",
+            **{k: v for k, v in facts.items() if v is not _ABSENT}}), encoding="utf-8")
         receipt = source_store.read_receipt(path)
         assert (receipt.release, receipt.release_basis) == (None, None)
         assert {"release", "release_basis"} <= set(receipt.unreadable)

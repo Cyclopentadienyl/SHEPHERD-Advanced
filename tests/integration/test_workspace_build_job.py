@@ -611,6 +611,55 @@ def test_sources_dir_names_the_folder_source_resolves_in(world, monkeypatch, tmp
     assert not (tmp_path / "alone").exists() and not (tmp_path / "refused").exists()
 
 
+@pytest.mark.parametrize("edit", ["job-id-holds-a-slash", "a-basis-held-alone"])
+def test_a_file_the_store_lists_as_buildable_is_built_with_its_receipts_as_read(world, edit):
+    """K01 fix round 3 (2026-12-21), through the service's build job and the command alike.
+
+    - **K01-P2-2:** each receipt is named in the build record by the file it was read from
+      (`source_store.Receipt.name`), never by the name a new receipt is given from its fields
+      (`Receipt.file_name()`). A receipt whose job id holds "/" (a hand edit; the store lists the file as
+      buildable and resolves it) made every ``--source`` build refuse at 714032b4, the service's too: "its
+      roles.hpo.receipts[0].name is not a file name. Nothing has been written. Nothing was written."
+    - **K01-P3-1:** a receipt holding a basis alone, with no release and no rule, reads no release, and the
+      build records none (probe 3's MF6 read the basis and the build refused the section)."""
+    from src.api.services.workspace_builds import start_build
+    from src.kg import source_store
+    from src.kg.artifacts import read_workspace_build
+    from src.utils.fingerprint import file_sha256
+
+    manager, root = world["manager"], world["root"]
+    [path] = (world["sources"] / "hpo" / world["digests"]["hpo"]).glob("receipt-*.json")
+    held = json.loads(path.read_text(encoding="utf-8"))
+    if edit == "job-id-holds-a-slash":
+        held["job_id"] = "sources-1/2"
+    else:
+        for name in ("release", "release_rule"):
+            held.pop(name)
+        held["release_basis"] = "none"
+    path.chmod(0o644)
+    path.write_text(json.dumps(held), encoding="utf-8")
+    [entry] = [e for e in source_store.list_store(world["sources"]) if e.role == "hpo"]
+    assert entry.buildable and entry.problem is None
+
+    started = start_build(_form(world))
+    assert started["success"], started
+    status = _wait(manager, started["job_id"])
+    assert status["status"] == "completed", (status, _log(manager, started["job_id"]))
+    built = root / "fixture"
+    [receipt] = json.loads((built / "workspace_build.json").read_text())["sources"]["roles"]["hpo"]["receipts"]
+    assert receipt["name"] == path.name
+    if edit == "a-basis-held-alone":
+        assert (receipt["release"], receipt["release_basis"], receipt["unreadable"]) == (
+            None, None, ["release", "release_basis"])
+    read = read_workspace_build(built, file_sha256(built / "split_manifest.json"))
+    assert (read.state, read.sources_problem) == ("recorded", None)
+
+    by_source = _cli("--workspace", world["tmp"] / "by-source" / "fixture", "--sources-dir",
+                     world["sources"], *_by_source(world["digests"]), *BUDGET)
+    assert by_source.returncode == 0, by_source.stderr[-3000:]
+    assert _record_but_the_time(world["tmp"] / "by-source" / "fixture") == _record_but_the_time(built)
+
+
 def test_the_build_job_type_is_a_data_job_of_the_build_script():
     import src.api.services.training_manager as tm
 

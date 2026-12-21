@@ -369,7 +369,13 @@ def _download(item: AcquireItem, staging: Path, policy: Any,
                                    max_bytes=SIZE_LIMITS[role],
                                    deadline_seconds=TRANSFER_DEADLINE_SECONDS, progress=hook)
     except OntologyFetchError as exc:
-        raise SourceRefused(_fetch_words(exc.attempts) if exc.attempts else str(exc)) from None
+        said = _fetch_words(exc.attempts) if exc.attempts else str(exc)
+        if item.release is not None and [(a.reason, a.status) for a in exc.attempts or ()] in (
+                [("http_status", 404)], [("http_status", 410)]):
+            # A release Get's one address has nothing there: the release's address is the step
+            # (K01 fix round 3, K01-P1-6, 2026-12-21).
+            said = f"{said} {_release_step(item.release)}"
+        raise SourceRefused(said) from None
     result = delivered.result
     url = item.urls[delivered.attempts[-1].index - 1]
     return (delivered.staged, result.sha256, int(result.size_bytes or 0), tuple(result.hops),
@@ -441,7 +447,10 @@ def _as_asked(item: AcquireItem, verified: Verified) -> tuple[str | None, str]:
     file must declare that release (``declared``), or declare nothing at all
     (``requested``: the release asked, the weaker basis); another declared release,
     or a declaration the rule cannot read, is refused at ``format_ok``, and nothing
-    is kept (a release Get never keeps another release, P2-4).
+    is kept (a release Get never keeps another release, P2-4). *K01 fix round 3
+    (K01-P1-6, 2026-12-21):* each refusal ends with its next step: the address of
+    the release asked (`_release_step`), or, for a declaration the rule cannot
+    read, a Get that names no release, which keeps it with its release not known.
 
     Raises:
         SourceRefused: the file is not the release asked, or does not say which.
@@ -457,11 +466,22 @@ def _as_asked(item: AcquireItem, verified: Verified) -> tuple[str | None, str]:
         made = "was made with HPO" if verified.role == "phenotype_hpoa" else \
             f"is {ROLE_WORDS[verified.role]}"
         why = f"it {made} release {verified.release}, not {asked}, so it is not kept"
+        step = _release_step(asked)
     else:
         shown = "".join(ch for ch in str(verified.release_from or "") if ch.isprintable())[:80]
         why = (f"it declares {shown or 'a version'}, which is not read as a release here, so "
                f"it is not kept as release {asked}")
-    raise SourceRefused(_received(verified.size_bytes, why), level_reached="format_ok")
+        # Kept as a latest Get keeps it, its release not known (P2-4); never guessed.
+        step = "To keep it with no release, get it without naming one."
+    raise SourceRefused(f"{_received(verified.size_bytes, why)} {step}", level_reached="format_ok")
+
+
+def _release_step(asked: str) -> str:
+    """**The next step of a release Get the address did not answer with that release**
+    (K01 fix round 3, K01-P1-6, 2026-12-21): another release declared, or nothing there
+    (HTTP 404, 410). The plan's own refusal of a configured source with no release
+    address says the same ("Give the release's address.")."""
+    return f"Give the address of release {asked}."
 
 
 def _product(item: AcquireItem, locator: str | None) -> str | None:

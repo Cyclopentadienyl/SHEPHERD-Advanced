@@ -352,6 +352,8 @@ class TestEachFailureIsRefusedAtItsLevel:
         assert not result.kept
         assert result.level == level, result.reason
         assert words in result.reason, result.reason
+        # K01 fix round 3 (K01-P1-6, 2026-12-21): a release Get's step is never a latest Get's.
+        assert "Give the address of release" not in result.reason, result.reason
         for secret in SECRETS:
             assert secret not in result.reason
         after = {p: p.read_bytes() for p in root.rglob("*") if p.is_file()}
@@ -591,7 +593,9 @@ class TestAReleaseGet:
         done = self._get(http, root)
 
         assert done.returncode == 1, done.stdout + done.stderr
-        assert "HPO: not kept (none). Nothing was received: the address answered HTTP 404." in done.stdout
+        # K01 fix round 3 (K01-P1-6, 2026-12-21): the refusal of a release Get names its next step.
+        assert ("HPO: not kept (none). Nothing was received: the address answered HTTP 404. Give the address "
+                "of release 2026-09-01.") in done.stdout
         assert http.requests == [self.PATH], "the latest address was never asked"
         assert source_store.list_store(root) == []
         assert not (root / ".incoming" / JOB).exists()
@@ -602,7 +606,8 @@ class TestAReleaseGet:
 
         assert done.returncode == 1, done.stdout + done.stderr
         assert "HPO: not kept (format_ok)." in done.stdout
-        assert "it is HPO release 2026-09-01, not 2026-06-01, so it is not kept." in done.stdout
+        assert ("it is HPO release 2026-09-01, not 2026-06-01, so it is not kept. Give the address of release "
+                "2026-06-01.") in done.stdout
         assert source_store.list_store(root) == [] and not (root / ".incoming" / JOB).exists()
 
     def test_annotations_made_with_another_hpo_release_are_refused(self, http, root):
@@ -611,7 +616,8 @@ class TestAReleaseGet:
         done = self._get(http, root, role="phenotype_hpoa", path=path, release="2026-08-01")
 
         assert done.returncode == 1, done.stdout + done.stderr
-        assert "it was made with HPO release 2026-09-01, not 2026-08-01" in done.stdout
+        assert ("it was made with HPO release 2026-09-01, not 2026-08-01, so it is not kept. Give the address of "
+                "release 2026-08-01.") in done.stdout
         assert source_store.list_store(root) == []
 
     @pytest.mark.parametrize("role,line,value,said", [
@@ -627,6 +633,9 @@ class TestAReleaseGet:
 
         assert done.returncode == 1, done.stdout + done.stderr
         assert said in done.stdout and "not kept (format_ok)" in done.stdout
+        # K01 fix round 3 (K01-P1-6): kept as a latest Get keeps it, with no release (P2-4).
+        assert (f"{said}, so it is not kept as release 2026-09-01. To keep it with no release, get it without "
+                "naming one.") in done.stdout
         assert source_store.list_store(root) == [] and not (root / ".incoming" / JOB).exists()
 
     @pytest.mark.parametrize("variant,said", [
@@ -664,6 +673,10 @@ class TestAReleaseGet:
         [receipt] = _receipts(root)
         assert (receipt["release"], receipt["release_basis"], receipt["release_request"]) == (
             "2026-09-01", "requested", "2026-09-01")
+        # K01 fix round 3 (K01-P3-2, 2026-12-21): read as written, the release beside the request it answers.
+        [entry] = source_store.list_store(root)
+        assert (entry.receipts[0].release, entry.receipts[0].release_basis, entry.receipts[0].unreadable) == (
+            "2026-09-01", "requested", ())
 
     def test_a_second_source_is_refused_and_nothing_is_asked(self, http, root):
         done = self._get(http, root, extra_items=(f"hpo={http.base}/obo/hp.owl",))

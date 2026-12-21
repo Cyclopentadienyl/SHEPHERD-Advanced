@@ -273,8 +273,8 @@ def _release_item(item: RequestItem, settings: Any) -> tuple[str, str, str]:
     if item.retry_of is not None:
         if not item.url:
             raise AcquisitionRefused(f"Job {item.retry_of} recorded no address for the {role} "
-                                     f"release {release}, so it is not retried. Nothing was "
-                                     "started.")
+                                     f"release {release}, so it is not retried. Get release "
+                                     f"{release} again. Nothing was started.")
         return _checked(role, [item.url], "recorded")[0], "recorded", release
     if item.url:
         return _checked(role, [item.url], "given")[0], "given", release

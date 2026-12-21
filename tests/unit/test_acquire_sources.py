@@ -1151,7 +1151,10 @@ class TestTheReleaseGetsPlanAndRetry:
         _with_settings(monkeypatch, _Settings({"hpo": (self.LATEST,)}))
         monkeypatch.setattr(source_acquisition, "start_from_one_reading", lambda make: make())
         answer = source_acquisition.retry("sources-20261220-000000-abcdef")
-        assert not answer["success"] and "recorded no address" in answer["error"]
+        # K01 fix round 3 (K01-P1-6, 2026-12-21): the refusal names its next step, a new Get of the release.
+        assert not answer["success"] and answer["error"] == (
+            "Job sources-20261220-000000-abcdef recorded no address for the hpo release 2026-09-01, so it is "
+            "not retried. Get release 2026-09-01 again. Nothing was started.")
         assert list(service["root"].iterdir()) == []
 
 

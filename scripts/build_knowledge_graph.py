@@ -403,7 +403,9 @@ def _named_files(args: argparse.Namespace, root: Path | None = None) -> tuple:
             paths[role] = str(entry.path)
             expected[role] = digest
             named_by[role] = "store"
-            receipts[role] = tuple({**receipt.as_json(), "name": receipt.file_name()}
+            # Each named by the file the store read it from (K01 fix round 3, K01-P2-2,
+            # 2026-12-21): `file_name()` is the name a new receipt is given from its fields.
+            receipts[role] = tuple({**receipt.as_json(), "name": receipt.name}
                                    for receipt in entry.receipts)
     if args.external_dir is None:
         missing = [role for role in ANNOTATION_NAMES if not paths[role]]

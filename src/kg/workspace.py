@@ -89,6 +89,22 @@ class WorkspaceRefusal(ValueError):
         self.fields = dict(fields or {})
 
 
+def _receipts_problem(section: Any) -> bool:
+    """Whether what makes the ``sources`` section `section` unusable is in its receipts
+    alone: the same section with no receipt is usable. A stored file's receipts are the
+    one part of it a build reads from outside itself (`workspace_build.sources_section`),
+    so one it cannot record is mended in the store (K01 fix round 3, K01-P2-2,
+    2026-12-21)."""
+    from src.kg.artifacts import build_sources_problem
+
+    roles = section.get("roles") if isinstance(section, dict) else None
+    if not isinstance(roles, dict):
+        return False
+    bare = {role: {**entry, "receipts": None} if isinstance(entry, dict) else entry
+            for role, entry in roles.items()}
+    return build_sources_problem({**section, "roles": bare}) is None
+
+
 def require_budget_coverage(
     num_train: int,
     num_val: int,
@@ -302,7 +318,7 @@ def write_workspace(
         except (TypeError, ValueError) as exc:
             raise WorkspaceRefusal(
                 "the provenance this build would record cannot be serialised "
-                f"({type(exc).__name__}: {exc}). Nothing has been written."
+                f"({type(exc).__name__}: {exc})."
             ) from exc
 
     if build_sources is not None:
@@ -310,8 +326,12 @@ def write_workspace(
 
         problem = build_sources_problem(build_sources)
         if problem is not None:
+            # Said once, by the caller: nothing was written (the class's contract; K01 fix round 3,
+            # K01-P2-2, 2026-12-21: this and the refusal above said it too, so a build said it twice).
+            step = (" Remove that receipt from the source files folder, then build again."
+                    if _receipts_problem(build_sources) else "")
             raise WorkspaceRefusal(f"the sources section this build would record is unusable: "
-                                   f"{problem}. Nothing has been written.")
+                                   f"{problem}.{step}")
 
     # Every refusal is behind us; this is the first thing that exists afterwards.
     workspace.mkdir(parents=True, exist_ok=True)
