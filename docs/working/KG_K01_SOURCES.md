@@ -227,3 +227,82 @@ The adversarial probe of `d5651067` (`5965081c`; regression tests that fail at `
   written before K01, reads as before. End to end on a copy of the probe's store, the build's eight bound files
   are byte for byte the same before and after the fix; `4f634d2`, `232fa6be` and `768e217f` read the round's
   receipts, stores and build records as before.
+
+## Fix round 3 (2026-12-21)
+
+The K01 probes' remaining P3s, all in scope (`5dd18198`, with `b4021337` putting one new test import in the form
+ruff asks; regression tests that fail at `714032b4`'s code, 19, and pass):
+
+- **K01-P1-6, fixed.** The release Get's refusals named no next step. Each now states the facts, then one step:
+  - another declared release (`acquire._as_asked`): "Received 1.2 kB; it is HPO release 2026-09-01, not
+    2026-06-01, so it is not kept. Give the address of release 2026-06-01." (phenotype.hpoa: "it was made with HPO
+    release …"), as the plan's refusal of a configured source with no release address says "Give the release's
+    address.";
+  - a declaration the rule does not read: "… it declares v2026-09-01, which is not read as a release here, so it is
+    not kept as release 2026-09-01. To keep it with no release, get it without naming one." A Get that names no
+    release keeps such a file with its release not known; it is never guessed (P2-4);
+  - nothing at a release item's one address (HTTP 404 or 410): "Nothing was received: the address answered HTTP
+    404. Give the address of release 2026-09-01." A latest Get's words are unchanged, and so are the other
+    transfer failures' (a time-out, a refused host, another status);
+  - a Retry of a release item whose job record holds no address: "Job … recorded no address for the hpo release
+    2026-09-01, so it is not retried. Get release 2026-09-01 again. Nothing was started."
+
+  The quoted words of both guides stay as they read. `acquire.py`'s words that carry the system's text are not
+  changed: they wait on the owner's decision and on N3.
+- **K01-P3-1, fixed (tests).** No test held a release basis held alone, with no release and no rule, so the
+  probe's mutation MF6 (the basis left out of `read_release_facts`'s rule condition) passed. Such a basis is now
+  pinned in the receipt reader (`basis-none-alone`, `basis-unreadable-alone`), the section reader
+  (`fact-basis-alone`), the path from a receipt file to the section (`basis-alone`) and a `--source` build through
+  the service's job and the command. MF6 fails four of them. The section reader's own check does not depend on the
+  mutated line, so it still passes there.
+- **K01-P3-2, fixed.** `read_release_facts` read a `requested` release beside another `release_request`, or beside
+  none. `requested` is the release a release Get asked for (D1.5), and `_as_asked` always writes it equal to the
+  request, so such a release and its basis now read `None` and are named in `unreadable`. The file stays buildable,
+  and the build records no release for it. The section reader shares the one reading: a section entry holding such
+  a release is not read ("its roles.hpo.receipts[0].release is not readable here"). A `declared` release beside
+  another request is still read: it stands on the file's own declaration, and the writer never writes one.
+- **K01-P2-2, fixed.** A `--source` build named each receipt `Receipt.file_name()`, the name a new receipt is given
+  from its fields, not the file it read. So a receipt whose job id holds "/" (a hand edit: the store lists the file
+  as buildable and resolves it) made every `--source` build refuse, the service's build job included, which runs
+  the same command through `build_job_args`. `Receipt` gains `name`, the file `read_receipt` read (never written
+  into a receipt; `publish` still names a new receipt by `file_name()`), and the build names each receipt by it; the
+  build goes ahead, as `f4e50efa` did, and records the receipt's real file name.
+- **"Nothing … written" once, with a step.** The refusal had said "Nothing has been written. Nothing was written."
+  `WorkspaceRefusal` is raised before anything is written, and its caller, the build, says "Nothing was written."
+  Two of its raisers said it as well: the sources section's (K01), and the provenance's that cannot be serialised
+  (from before K01, reachable only past the record's own rule, R12S-1). Neither says it now. When the cause is a
+  stored file's receipts, the one part of the section a build reads from outside itself, the refusal ends "…
+  Remove that receipt from the source files folder, then build again. Nothing was written."
+
+**The checks** (each run once):
+
+| Check | Result |
+|---|---|
+| The regression tests at `714032b4`'s code (the round's start, `49b37a58`) | 19 failed (K01-P1-6: 7; K01-P3-2: 8; K01-P2-2: 4), 117 passed; the same tests at the fix: 136 passed |
+| MF6 on a copy of the fix | 4 failed, 103 passed |
+| The writer and reader agreement fuzz (probe 3's, with the receipt's name as the build now takes it) | 4000 receipts: 0 sections refused; 686 trios: 0 refused |
+| The related tests: fix round 1's 16 files, `test_graph_view` and `test_training_reads` (the relation pin's users) and `test_kg_provenance` (the writer's words); one process, Node on `PATH` | 1038 passed, 1 skipped (root reads a mode-000 file), 3 xfailed (K03's row order, part 2's mark, N3's refused receipt), 0 failed |
+| The cross-layer case (inside the run above) | 19 passed, 2 xfailed; K01's column for E1 and E7b passes, today's columns unchanged |
+| lint-imports (`--config .import-linter.ini`, the archive of `b4021337`) | 5 kept, 0 broken |
+| ruff, counts per file and rule on full archives against `348575cb` | `5dd18198`: 1 new (I001, the test import), fixed in `b4021337`; `b4021337`: 0 new (9079 → 9074) |
+
+**Older versions.** No new shape is written. A receipt's fields are unchanged (`name` is never written). A section's
+receipt entry is unchanged for every receipt this version writes, whose file name is its `file_name()`. A requested
+release beside another request is recorded as no release, a form fix round 2 already wrote. So the old-reader check
+needs no rerun. Its receipt, store and build-record lines were still run, at `4f634d2`, `232fa6be` and `768e217f`,
+on everything this round's regression tests wrote. That is 57 receipts (the hand-edited job id holding "/" among
+them), 41 stores and 65 build records (the four end-to-end ones among them), each expected outcome written first:
+
+- All 57 receipts read, with the head's 13 fields.
+- All 41 stores list the head's files, buildable and resolving.
+- 55 of the head's 56 `recorded` build records read `recorded`. The one that does not is the older section holding
+  a lone surrogate, as above.
+
+**Recorded, not fixed (outside the task).**
+
+- The store's problem for a receipt that describes other bytes names the receipt by its fields
+  (`receipt.file_name()` in `_digest_entry`, before K01), not by the file read. This is the same cause as
+  K01-P2-2, but that line is in a function N3 changes, so it waits for the merge, after which it can name
+  `receipt.name`.
+- The provenance refusal that cannot be serialised still carries the exception's type and text (before K01).
+- The section's refusal names the receipt by its place (`roles.hpo.receipts[0]`), not by its file name.
