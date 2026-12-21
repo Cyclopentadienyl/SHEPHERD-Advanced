@@ -716,3 +716,55 @@ found by the cache and `--external-dir`, and brought by the head's own package),
   "Version" bubble over the list's rows while it closed; at 300 ms per Tab nothing covers the focus.
 - `src/kg/acquire.py`'s three reasons that show the system's text still wait on the owner's decision about a Get's
   way forward; part 2 shows them in no new place (above).
+
+### Fix round 1 of part 2 (2026-12-21)
+
+**2026-12-21. BACKLOG 123, part 2, fix round 1: the two adversarial probes of `50987eb9`** (the UI's F1–F4, the
+integration's PI-1–PI-5), fixed in `1f404910` (code and tests), each at its shared root, with a regression test that
+fails at `50987eb9` and passes at `1f404910`. On `wt/k`, not merged into `main`, not reviewed externally, not accepted
+on the GB10, not deployed; synthetic data only, every test, build, probe and served page with only loopback up. The
+sections above stay as written; where this round changes what they say, it is said here.
+
+| Finding | Root | Fix (`1f404910`) |
+|---|---|---|
+| PI-1 (P1): a `--source` build whose stored `hp.obo` or `mondo.obo` read the system refused said "(PermissionError: [Errno 13] <strerror>: '<path>')" in its last words, job record and the build form's ended line, at both levels; pre-existing since the resolver (`768e217f` shows the same), now reached by K01's routes | `resolver.scan_identity` formatted the exception | `scan_identity` says a refused check or read by N3's class and step ("<path> cannot be read (permission to read it is denied). Ask the administrator to check the file's permissions, then try again."), the exception logged once where caught |
+| PI-2: the record's `hpo_trio` said the gene file's release was not known (verdict `same`) where the form's trio, Sources and the record's own receipt said 2026-08-01 (asked) | `workspace_build.hpo_trio` read only the parsed bytes | A part whose bytes declare nothing takes the one release its receipts record as asked (basis `requested`); two that differ, or none, leave it not known. `artifacts`' trio reader reads `requested` beside `declared` (written only by this version; an older version ignores the section) |
+| F1, PI-3: Workspaces details' Version showed a kept file's declared version under Sources' ⓘ ("The release a file belongs to …"), and the release a Get asked for reached no page of a server that imported the workspace | `datasets_page.sources_group_html` read the build record only for an annotation file not kept, and said its declared version | The column is the release each file had at build, as the record says it, in Sources' words for the same facts ("2026-08-01 (asked)", "2026-11-03 (read now)"), kept here or not: ", recorded where it was built" for a package's workspace, ", recorded at build" for a file not kept; a workspace built before K01 reads as before. Its ⓘ is its own ("The release each file had at build, else the version it declares.") |
+| F2: Get a release… previewed a loopback or private address as fetched; the Get then failed | `release_state` and `release_line` applied only the URL rule | The one address is judged by the download's destination rule with the server's allowed hosts and no lookup (`data_locations.judge_source_urls`, BACKLOG 83), in Change source…'s words, as a refusal: "✕ Will not be fetched: 127.0.0.1 is not a public address, and the server's configuration does not allow it."; Choose dimmed, and Get for such a release item chosen earlier |
+| F3: with the configured HPO URL refused (credentials), the preview said "… from purl.obolibrary.org; kept already as …" and Get was usable; the service refused "… names no release address" | `release_address_now` templated the URL the page shows, which drops a refused URL's credentials; `plan` dimmed only configured items | The page reads the service's own release template of the first URL as the settings hold it (`ontology.settings.release_template`, carried by `data_locations.SourceSetting`): the page now asks for the address, as the service does. Get is also dimmed for a release item while the settings cannot be read, which the service refuses whatever the item |
+| F4: a release item not kept whose one address did not answer (or was refused) said no next step | `failure_html` dropped the generic step for every release item | A release refusal that ends with its own step holds it in its progress item (`steps`, `acquire`); any other not-kept release item takes "Retry, change the source, or add the file from the import folder.", as a url item does |
+| PI-5: with a release read now refused, Match picked the other file without a word and the option showed the declared version (2026-09-02) | `match_values` dropped a `refused` file; `option_words` fell back to the declared version | The option reads "Not known"; Match picks no file of that role and says "No Disease annotations file is picked: the release of f2bf58b7d587 is not known (permission to read it is denied). Ask the administrator …" |
+| PI-4: at `4f634d2`, `232fa6be` and `768e217f` the Sources page reads the head's release job, offers "Retry 2 files", and the older Retry drops the release item without a word | The older `_retryable` counts every item not kept; the older `retry` has no `release` branch | **Not changed in code.** Older code cannot change; the head's only lever is the job record's shape, which the design fixes (§3.3: the item in `inputs.items` with choice `release`). Two options for the owner: (a) keep the shape and accept it (it lasts until the next Get after an in-place rollback, and that version cannot get a release at all); (b) hold release items under a key older pages do not read (their page then offers "Retry MONDO" alone, though its failure line for the release item still says the generic ways), which changes §3.3's record. **Correction of the older-versions table above:** "never read by another checkout" holds for another checkout, not for an in-place rollback on the same folders, whose page reads the job as above; ORC O9 checked only the service's Retry |
+
+**Where the words changed on the pages** (both guides have a dated line): Workspaces details' Version and its ⓘ;
+Get a release…'s refusals and the address field for a refused configured source; a failed release item's ways
+forward; New workspace…'s "Not known" option and Match's words; the build's refusal of a stored ontology file it
+cannot read (the CLI's last words, the job's, the build form's lead and Why). The job's output tail holds N3's one
+line for the exception now logged ("An unexpected error, written to the service log with this job's whole output
+(job …); Ref: PermissionError"), as for N3's other refusals in the build child (`source_store._refused`); the build
+form's reason skips it (`build_reason`).
+
+**Earlier lines this round answers:** "Findings outside the task" above: F4 (Workspaces details' declared version)
+and the release item with no step; "A release item that is not kept says its own next step …, and the page adds
+none" (both guides' §4.14) is corrected by their dated lines; the build record's `hpo_trio` "as the build parsed
+them" now takes an asked release where the bytes declare nothing.
+
+**Checks.** The new tests (8 tests, 28 cells with one older test whose record it updates): at `50987eb9`, 25 failed
+and 3 passed (the two producer cells whose address never answered pin "no step", and the older test); at
+`1f404910`, all pass. The related files once (12: the resolver, acquisition (unit and HTTP), Sources, Datasets and its
+packages view, the build record, the build job, the annotation format, the cross-layer case, help, source settings):
+967 passed and 2 failed: an older test that modelled a mirror by the shown URLs (its data now carries the template;
+updated) and `TestAnOrphanedJob`'s publish check, an artefact of running that process in the background (re-parented,
+so `os.getppid()` was the 1 the test patches in; it passes in the foreground). After the last change, Sources and
+source settings once more: 273 passed; the tests the lint edits touched: 310 passed. PI-1 end to end (hp.obo and
+mondo.obo, EACCES and EIO, CLI by `--source` and by path, the service's build): the system's text in every last word,
+record and ended line at `50987eb9`, none at the fix; the restored builds publish with no staging left. The skill's §12
+in a browser at 1850 × 960 and 1280 × 720, both access levels, before and after: page sideways 0, frame scroll 0, at
+most one scroll region per panel, smallest text 14 px, nothing sticky over a focused control, the same after a
+resize; the fingerprints and releases counted in each screen's visible text (each 12-hex once but where its line at an
+action names it, as before). lint-imports 5 kept; ruff 0 new per file and rule against `0dee47b4` (9069 → 9067).
+
+**Not checked:** Firefox and the standard conditions; a package round trip in a browser ("recorded where it was
+built" is unit-tested); the ORC again (this round adds no file format: `hpo_trio`'s `requested` is in the section
+older versions ignore, and `steps` is a key of a job's progress item older pages ignore); a real permission refusal
+(root ignores modes: a patched open); real releases; the GB10; the whole suite.

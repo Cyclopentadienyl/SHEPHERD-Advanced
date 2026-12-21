@@ -1045,6 +1045,14 @@ and shows the HPO trio before the build. A workspace's details offer **Build fro
 workspace… with the four files its dataset record names, built by digest as above. See §4.14, "Datasets:
 Workspaces, Sources and Evaluation data".
 
+*2026-12-21 (KG K01 part 2, fix round 1, BACKLOG 123; as above):* a build whose stored `hp.obo` or `mondo.obo` the
+system refuses to read says so by its class and the administrator's step, in its last words, its job and the build
+form's "Not built" line, for a read-only browser and an operator alike: "<the file> cannot be read (permission to read
+it is denied). Ask the administrator to check the file's permissions, then try again." (the page names a server path
+by its folder, as before). It had
+said the system's text ("could not be read (PermissionError: [Errno 13] …: '<path>')"). The service log has the
+file and the exception.
+
 **`scripts/setup_demo.py`** publishes the demo the same way and **refuses an
 existing demo** (exit 1, nothing written: "setup_demo: refused: … is already
 there, …"): move it away, or name another folder with `--output-dir`. It used to
@@ -3536,6 +3544,11 @@ Since M5-1, every build through the workspace writer (`scripts/build_knowledge_g
   the origin's and are never looked up in this store). A role the build named by path, or found itself, reads "○
   Built from files named by path: no receipt". A workspace built before K01, or a section this version does not
   read, keeps "○ Unknown". §4.14, "Datasets: Workspaces, Sources and Evaluation data".
+- *2026-12-21 (KG K01 part 2, fix round 1, BACKLOG 123; on `wt/k`):* `hpo_trio` gives a part whose bytes declare
+  no release (the gene file always) the release a release Get asked for, which its receipts record (basis
+  `requested`), so the recorded verdict is the build form's (it read "not known" there, and `same` where the form
+  said the gene annotations were made with another release). **Workspaces' details read this section for every file
+  it describes, kept here or not,** and show the release it had at build (§4.14).
 
 ---
 
@@ -4265,6 +4278,18 @@ with no receipt); **Version**, what the newest ready file declares, or "Not decl
   Give the address of HPO release 2026-09-01: the configured source names no release address." A release item
   that is not kept says its own next step (§4.5), and the page adds none. A read-only browser sees "🔒 Get a
   release…" dimmed, with "Operator controls only".
+- *2026-12-21 (KG K01 part 2, fix round 1; as above), correcting "A release item that is not kept says its own
+  next step (§4.5), and the page adds none":* that holds where its one address answered (an HTTP status, another
+  release, a declaration not read as a release); a release item not kept for any other cause (nothing answered, the
+  address refused, a file that is not its role) says "Retry, change the source, or add the file from the import
+  folder.", as any other item does. **Get a release…** now judges its one address as Change source…'s Save does
+  (BACKLOG 83): "✕ Will not
+  be fetched: 127.0.0.1 is not a public address, and the server's configuration does not allow it.", Choose dimmed,
+  and Get dimmed for such a release chosen earlier (it was previewed as fetched, and the Get then failed). The
+  release address it takes from the configured source is the one the service takes, from the settings as they are
+  held: a configured address that is refused (one with a user name and a password) names no release address, so
+  the address field is drawn and Get waits for an address, as the service does (the line had previewed a fetch
+  the service then refused). Get is dimmed for a release while the source settings cannot be read.
 - **Add a file**: the title over a pick among the import folder's files of that role (`.obo` or
   `.owl` for an ontology, `.hpoa`, `.txt` or `.tsv` for the annotations; the pick draws no label
   of its own, and a screen reader names it "File in the import folder"), then **Add**; "The
@@ -4338,6 +4363,11 @@ folder does not keep; a synthetic build has none).
   one."). It is dimmed beside "○ Choose an HPO file first.", or, while the HPO file's release is not known, beside
   the trio's "○ HPO: release not known" ("○ The HPO file's release is not known." with no annotation file chosen).
   A read-only browser sees "🔒 Match the HPO release" with "Operator controls only".
+- *2026-12-21 (KG K01 part 2, fix round 1; as above):* a file whose release is read now and whose read the system
+  refuses reads "Not known · <12-hex>" in its select (it read the version it declares), and **Match the HPO
+  release** picks no file of that role, since that file may be of the release, and says why: "○ No Disease
+  annotations file is picked: the release of f2bf58b7d587 is not known (permission to read it is denied). Ask the
+  administrator to check the file's permissions, then try again." (it had picked the other file without a word).
 - **Build workspace** starts the runner's build data job with exactly the files chosen, by their
   digests (§4.5: checked again, staged, checked whole, published under a name nothing holds). The
   details' place then shows its stages (Check the form, Load MONDO, Load HPO, Read the
@@ -4373,6 +4403,16 @@ folder does not keep; a synthetic build has none).
   where it was built" for a workspace a package brought, or "○ Built from files named by path: no receipt"; a
   workspace built before K01 keeps "○ Unknown". A kept file's Version in Sources (4) is still the version it
   declares, not its release (Sources and New workspace… show the release).
+- *2026-12-21 (KG K01 part 2, fix round 1, BACKLOG 123; as above), correcting the two sentences before:* a
+  workspace's **Sources (4)** Version is the release each file had when the workspace was built, as its build record
+  says it, whether this store keeps the file or not, in Sources' words: "2026-09-01", "2026-09-01 (asked)",
+  "2026-11-03 (read now)"; ", recorded at build" after it for a file this store no longer keeps ("2026-09-01,
+  recorded at build", where it read the version the file declares, "2026-09-02"), and ", recorded where it was
+  built" for a workspace a package brought, kept here or not (so the release a Get asked for where the workspace was
+  built shows on the importing server). A workspace built before K01 reads as before (the version each kept file
+  declares, "○ Unknown" for an annotation file not kept). The
+  column's ⓘ is its own: "The release each file had at build, else the version it declares." (it had Sources'
+  text).
 
 **Evaluation data.** "Data versions (N) · in the results registry": the **Workspace** select (the
 page's workspace) with its dataset fingerprint, "The versions mapped against its graph: Test

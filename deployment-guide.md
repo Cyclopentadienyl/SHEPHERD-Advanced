@@ -1426,6 +1426,12 @@ GB10 上驗收、也未部署）：*儀表板現在會啟動並顯示上述內�
 workspace 資料集紀錄所指名的四個檔案打開 New workspace…，並如上所述依 digest 建置。見 §4.14「Datasets：
 Workspaces、Sources 與 Evaluation data」。
 
+*2026-12-21（KG K01 第二部分修正第 1 輪，BACKLOG 123；同上）：* 系統拒絕讀取所保存之 `hp.obo` 或 `mondo.obo` 的
+建置，在它的最後一行、它的工作與建置表單的「Not built」那一行，以類別與管理員的步驟說明，唯讀的瀏覽器與操作者
+相同：「<該檔案> cannot be read (permission to read it is denied). Ask the administrator to check the file's
+permissions, then try again.」（頁面照舊以資料夾名稱稱呼伺服器路徑）。原本顯示系統的文字（「could not be read
+(PermissionError: [Errno 13] …: '<路徑>')」）。服務日誌中有該檔案與例外。
+
 **`scripts/setup_demo.py`** 以同樣方式發布示範資料，並**拒絕已存在的示範資料**（結束碼 1，什麼都不寫出：
 「setup_demo: refused: … is already there, …」）：把它移走，或用 `--output-dir` 指名另一個資料夾。以前它會
 就地改寫沒有訓練紀錄的示範資料。
@@ -3459,6 +3465,10 @@ started（或 saved in Settings）is refused: an operator sees why in Settings �
   由套件帶來的 workspace 則為「…, recorded where it was built」（收據的名稱屬於來源伺服器，絕不在這個保存處中查找）。
   建置以路徑指名、或由建置自己找到的角色，顯示「○ Built from files named by path: no receipt」。K01 之前建置的
   workspace，或這個版本不讀的區段，維持「○ Unknown」。見 §4.14「Datasets：Workspaces、Sources 與 Evaluation data」。
+- *2026-12-21（KG K01 第二部分修正第 1 輪，BACKLOG 123；在 `wt/k` 上）：* `hpo_trio` 對位元組沒有宣告版本的部分
+  （gene 檔案一定如此），採用版本 Get 所指定、其收據記錄的版本（依據 `requested`），因此記錄的判定與建置表單相同
+  （原本在此記為「未知」，表單說 gene annotations 是以另一個版本製作時，判定仍為 `same`）。**Workspaces 的細節對這個
+  區段描述的每個檔案都讀取它，不論是否保存，**並顯示它在建置時所屬的版本（§4.14）。
 
 ---
 
@@ -4055,6 +4065,15 @@ is running.」）。頁面在每次打開、切換檢視以及 shell 快速計�
   「○ Give the address of HPO release 2026-09-01: the configured source names no release address.」。未保存的
   版本項目會說明它自己的下一步（§4.5），頁面不再另加。唯讀的瀏覽器看到變暗的「🔒 Get a release…」，旁邊有
   「Operator controls only」。
+- *2026-12-21（KG K01 第二部分修正第 1 輪；同上），更正「未保存的版本項目會說明它自己的下一步（§4.5），頁面不再
+  另加」：* 這只在它唯一的位址有回應時成立（HTTP 狀態、另一個版本、無法當作版本讀取的宣告）；因其他原因未保存的
+  版本項目（沒有回應、位址被拒絕、檔案不是它的角色）會說「Retry, change the source, or add the file from the
+  import folder.」，與其他項目相同。**Get a release…** 現在以 Change source… 的 Save 相同的規則判斷它唯一的位址
+  （BACKLOG 83）：「✕ Will not be fetched: 127.0.0.1 is not a public address, and the server's configuration
+  does not allow it.」，Choose 變暗，先前選好的這種版本的 Get 也變暗（原本預覽為會擷取，之後 Get 失敗）。它從目前
+  設定之來源取用的版本位址，與服務取用的相同，來自設定實際保存的內容：被拒絕的設定位址（含使用者名稱與密碼）沒有
+  版本位址，因此會畫出位址欄位，Get 等待位址，與服務相同（原本預覽了服務隨後拒絕的擷取）。來源設定無法讀取時，
+  版本的 Get 也變暗。
 - **Add a file**：標題下方是從匯入資料夾中該角色的檔案挑選（本體為 `.obo` 或 `.owl`，註解檔為 `.hpoa`、`.txt` 或
   `.tsv`；挑選欄位不畫出自己的標籤，螢幕閱讀器讀到的名稱是「File in the import folder」），再按 **Add**；下方寫「The
   import folder is on the server, set in Settings › Data locations. Up to 1 GB. Copied, never moved, and checked as
@@ -4112,6 +4131,11 @@ digest 在 source files folder 中找回（資料夾已不保存的檔案顯示�
   Disease annotations files of HPO 2026-09-01 are ready: choose one.」）。它在「○ Choose an HPO file first.」旁
   變暗；HPO 檔案的版本未知時，在三者的「○ HPO: release not known」旁變暗（還沒選註解檔時為「○ The HPO file's
   release is not known.」）。唯讀的瀏覽器看到「🔒 Match the HPO release」，旁邊有「Operator controls only」。
+- *2026-12-21（KG K01 第二部分修正第 1 輪；同上）：* 版本需現在讀取、而系統拒絕該讀取的檔案，在選單中顯示「Not known
+  · <12 位十六進位>」（原本顯示它宣告的版本），**Match the HPO release** 不為該角色選任何檔案（該檔案可能就是那個
+  版本），並說明原因：「○ No Disease annotations file is picked: the release of f2bf58b7d587 is not known
+  (permission to read it is denied). Ask the administrator to check the file's permissions, then try again.」
+  （原本不說一句就選了另一個檔案）。
 - **Build workspace** 以所選檔案的確切 digest 啟動 runner 的建置資料工作（§4.5：再次檢查、暫存、整體檢查、以沒有
   任何東西佔用的名稱發布）。細節的位置接著顯示它的階段（Check the form、Load MONDO、Load HPO、Read the
   annotations、Build the graph、Write the files、Check the workspace、Publish）、「It runs on the server: leaving
@@ -4140,6 +4164,14 @@ digest 在 source files folder 中找回（資料夾已不保存的檔案顯示�
   記錄的版本（§4.12）：「2026-09-02, recorded at build」、由套件帶來的 workspace 為「…, recorded where it was
   built」，或「○ Built from files named by path: no receipt」；K01 之前建置的 workspace 維持「○ Unknown」。已保存
   檔案在 Sources (4) 中的 Version 仍是它宣告的版本，而不是它所屬的版本（release）；Sources 與 New workspace… 顯示的是所屬版本。
+- *2026-12-21（KG K01 第二部分修正第 1 輪，BACKLOG 123；同上），更正前兩句：* workspace 的 **Sources (4)** 中的
+  Version 是建置該 workspace 時每個檔案所屬的版本，依其建置紀錄所記，不論這個保存處是否仍保存該檔案，用詞與 Sources
+  相同：「2026-09-01」、「2026-09-01 (asked)」、「2026-11-03 (read now)」；這個保存處已不再保存的檔案後面加上
+  「, recorded at build」（「2026-09-01, recorded at build」，原本顯示檔案宣告的版本「2026-09-02」），由套件帶來的
+  workspace 不論是否保存都加上「, recorded where it was built」（因此在建置處由 Get 指定的版本，也會在匯入的伺服器上
+  顯示）。K01 之前建置的 workspace 照舊（已保存的檔案為它宣告的版本，未保存的註解檔為「○ Unknown」）。這一欄的 ⓘ
+  是它自己的：「The release each file had at
+  build, else the version it declares.」（原本是 Sources 的說明）。
 
 **Evaluation data。** 「Data versions (N) · in the results registry」：**Workspace** 選單（頁面的 workspace）與其
 資料集指紋、「The versions mapped against its graph: Test measures a model on one of them.」，以及 registry 中對應
