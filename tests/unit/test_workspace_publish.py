@@ -767,7 +767,15 @@ def test_the_pins_and_cases_give_no_counter_or_pair_rule_to_an_item_whose_row_ke
     row. The record pin and the record-change case cite both rows, and the cases graph pin cites the row that keeps
     the first-row rule. At `a6c2a138` these words gave counters in the record to both items and a move of the cases'
     `kg.json` to the second, citing K00 §7 item 4 and triage row 4 instead, and the test above read only the
-    version."""
+    version.
+
+    **The probe of `7dc2ce62` (N-1)** (2026-12-21). It also reads the relation pin's fixture,
+    `tests/fixtures/relations_today.py`: its docstring, with the owner's quoted words left out, by the same rule,
+    and the notes on the reference set and the negative control. The items of BACKLOG 123 and 124 change no
+    tensor, and the item of BACKLOG 125 lets no relation into them, so those two notes name none of the three. At
+    `7dc2ce62` the reference set's note said the item of BACKLOG 125 may declare a new value, the control's note
+    named the control as that item's NOT relation might be named, and the docstring spoke of a relation that item
+    adds to the tensors."""
     import ast
     import re
 
@@ -775,6 +783,7 @@ def test_the_pins_and_cases_give_no_counter_or_pair_rule_to_an_item_whose_row_ke
     never = {item: (row, words) for row, item, words in re.findall(
         r"^\| \*\*(\d+)\*\* \| \*\*KG (K\d\d): [^\n]*?\*Never changes:\*([^*]*)", backlog, re.M)}
     assert "provenance's keys" in never["K02"][1] and "first-row rule" in never["K03"][1], never
+    assert "no relation enters" in never["K03"][1] and {"K01", "K02", "K03"} <= never.keys(), never
     rows = {item: never[item][0] for item in ("K02", "K03")}
 
     def texts(path):
@@ -806,6 +815,11 @@ def test_the_pins_and_cases_give_no_counter_or_pair_rule_to_an_item_whose_row_ke
         "test_rows_of_two_different_pairs_swapped_move_kg_json_bytes_but_no_edge"))
     readme = (REPO / "tests" / "fixtures" / "annotation_cases" / "README.md").read_text(encoding="utf-8")
     words["README"] = re.search(r"\*\*Who reads it\.\*\*.*?(?=\n\n)", readme, re.S).group(0)
+    relations = (REPO / "tests" / "fixtures" / "relations_today.py").read_text(encoding="utf-8")
+    words["relations_today"] = re.sub(r'"[^"]*"', " ", ast.get_docstring(ast.parse(relations)))
+    notes = ("TODAY_EDGE_TYPES", "UNKNOWN_RELATION")
+    words.update((note, re.search(rf"((?:^#:.*\n)+){note} = ", relations, re.M).group(1).replace("#:", " "))
+                 for note in notes)
     for name, text in words.items():
         words[name] = text = " ".join(text.split())
         for sentence in re.split(r"(?<=\.)\s+", text):
@@ -813,18 +827,25 @@ def test_the_pins_and_cases_give_no_counter_or_pair_rule_to_an_item_whose_row_ke
             assert {rows[item] for item in alone & rows.keys()} <= cited(sentence), (name, sentence)
     assert set(rows.values()) <= cited(words[record_pin.__name__]) & cited(words[case.__name__]), words
     assert rows["K03"] in cited(words[graph_pin.__name__]) and "first-row rule" in words[graph_pin.__name__]
+    for note in notes:
+        assert not set(re.findall(r"\bK\d\d\b", words[note])) & never.keys(), (note, words[note])
 
 
 def test_each_dated_line_of_backlog_121_ends_with_a_full_stop():
     """**The probes of `4cb55cc1` and `a6c2a138` (K-2)** (2026-12-20). BACKLOG 121, the row these regressions
     belong to, ends each dated line with a full stop before the next one begins. At `a6c2a138` fix round 1's
-    line ended "Tests only" and ran into fix round 2's."""
+    line ended "Tests only" and ran into fix round 2's.
+
+    **The probe of `7dc2ce62` (N-3)** (2026-12-21). It finds every dated line, with or without a space before
+    it, and their number is the row's. At `7dc2ce62` it found only the lines with a space before them and asked
+    for at least eight of nine, so a line that lost its full stop and that space was not seen."""
     import re
 
     backlog = (REPO / "docs" / "working" / "BACKLOG.md").read_text(encoding="utf-8")
     (row,) = re.findall(r"^\| \*\*121\*\* \|.*$", backlog, re.M)
-    ends = re.findall(r"(\S)\s+\*\d{4}-\d\d-\d\d\b", row)
-    assert len(ends) >= 8 and set(ends) == {"."}, ends
+    dated = re.findall(r"\*\d{4}-\d\d-\d\d\b", row)
+    ends = re.findall(r"(\S)\s*\*\d{4}-\d\d-\d\d\b", row)
+    assert len(ends) == len(dated) >= 9 and set(ends) == {"."}, (len(dated), ends)
 
 
 # ---------------------------------------------------------------------------

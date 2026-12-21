@@ -3,7 +3,7 @@
 *2026-12-20, ahead of KG K01-K03* (the owner: "負向與零觀察證據請提前建立回歸測試，K03 必須確保舊版訓練及測量不會誤用新增關係";
 `docs/working/KG_K00_INVENTORY.md` §6.3 and §7 items 2, 4, 5 and 12). Training, measurement and the workspace list
 never parse `kg.json`: they take the relations from the graph tensors, and `build_graph_view` takes every relation it
-finds there, a key no `EdgeType` names included. So a relation K03 adds to the tensors would be trained and measured on
+finds there, a key no `EdgeType` names included. So a new relation in the tensors would be trained and measured on
 by an older version as an ordinary neighbour. These helpers pin what a default build exports today and what each
 reader sees of a workspace, at this version (`tests/unit/test_training_reads.py`, `test_workspace_publish.py`) and, as
 a script, at an older version's code (the old-reader check, `tests/fixtures/annotation_cases/README.md`).
@@ -33,8 +33,8 @@ from typing import Any
 
 REPO = Path(__file__).resolve().parents[2]
 
-#: `src.core.types.EdgeType`'s values at 348575cb (2026-12-20), copied, never derived: K03 may declare a new value,
-#: and a relation of it must not reach the tensors an older version trains on.
+#: `src.core.types.EdgeType`'s values at 348575cb (2026-12-20), copied, never derived: a later item that declares a
+#: new value cannot widen this pin, and a relation of that value must not reach the tensors an older version trains on.
 TODAY_EDGE_TYPES = frozenset({
     "gene_associated_with_disease", "gene_causes_disease", "phenotype_of_disease", "gene_has_phenotype",
     "is_a", "part_of", "has_subclass", "ortholog_of", "human_mouse_ortholog", "human_zebrafish_ortholog",
@@ -102,8 +102,8 @@ def tensor_relations(workspace: Path) -> list[str]:
     return sorted(relation_key(key) for key in tensors)
 
 
-#: The relation the negative control adds (`add_unknown_relation`): a name no `EdgeType` has, as a K03 NOT relation
-#: might be named, and its ``rev_`` twin.
+#: The relation the negative control adds (`add_unknown_relation`): a name no `EdgeType` has, formed as a negative
+#: relation's name would be (the kind `kg.json` and the tensors must not hold), and its ``rev_`` twin.
 UNKNOWN_RELATION = ("phenotype|not_phenotype_of_disease|disease", "disease|rev_not_phenotype_of_disease|phenotype")
 
 
