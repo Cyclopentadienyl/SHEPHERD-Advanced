@@ -352,3 +352,103 @@ that fail at `1889f985`, 11, and pass):
 **Recorded, not fixed (outside the task).** A file name that is not UTF-8 text is refused by the dataset record's
 own rule ("the provenance this build would record is unusable: … is not text …"). That rule predates K01, and
 `768e217f` refuses with the same words and exit code. The refusal names no step.
+
+## After the N3 merge (2026-12-21)
+
+The explicit merge commit `0dee47b4` (parents `f4a99f58`, fix round 4's head, and `9cf04d3a`, N3 at its fix round 8,
+BACKLOG 122, with S7 and BACKLOG 120 under it) brought N3's shared refusal classes into `wt/k`, as the owner
+approved, so that part 2 builds on them; it does not include `main`, deployment, the A/B slots, real data or
+training. What the merge itself changed and K01's leftovers are settled here, each at its shared root with a
+regression test that fails at `0dee47b4` and passes at the head: `15650203`, `88352aa5`, `c9aa79e7`, `51d36475`,
+`a672714c`, `9991783a` and the style follow-up `b5a180e8`. Part 2 is not built here.
+
+- **The post-merge run: the cross-layer case's two designed flips** (`15650203`). The 45 related test files of both
+  sides, in one process on an archive of `0dee47b4`, gave 2 failed, 3995 passed, 1 skipped and 2 xfailed. Both
+  failures were the integration's flips of `tests/integration/test_cross_layer_case.py`. Today's column pinned the
+  system's text in a refused receipt's problem (N3's finding), and K01's column held "a refused receipt said by its
+  class" as a strict xfail "at integration", which now passed. Today's pin now states what the merged head says, with
+  a dated docstring line: "the receipt … cannot be read (permission to read it is denied); Ask the administrator to
+  check the file's permissions, then try again.", the receipt named and no marker. K01's mark is removed. Neither
+  `expected.json` nor its README states either cell, so both are unchanged. The two other xfails stay: commit 5's
+  warning mark (part 2 makes it pass) and K03's row order.
+- **K01-P1-3, fixed at its shared root** (`88352aa5`). `--sources-dir DIR`, with DIR a folder whose check the
+  system refuses, ended the build command with "… cannot be checked (PermissionError: <strerror>). The account that
+  runs this must be able to reach it and every directory above it. Nothing was read or written.". A build job's
+  record keeps those last words as its last output, and the Datasets page leads a failed build with them. The root
+  is `server_settings.check_operator_directory` and its `_error_reason`, the one rule for every folder an operator
+  names. So the same text was also in each data location's problem (Settings › Data locations, Datasets, the
+  status), in every command's folder flag and in the evidence folders' note on the Test page. The rule now says the
+  stage, the class in our words and the class's step, by N3's one classification (`system_refusals`, with the verbs
+  CHECK and RESOLVE), for example "the source files folder DIR cannot be checked (permission to check it is denied).
+  Ask the administrator to check the file's permissions, then try again.". The exception goes to the service log
+  once, where it is caught. In a command that is its log on stderr; the job runner keeps a logged traceback as one
+  line naming the exception's type. The evidence note says the class with no step, because the run is not refused.
+  The build job's progress has no item for this refusal: the child stops before its first progress write.
+- **A receipt that describes other bytes is named by the file read** (`c9aa79e7`; fix round 3's recorded line). The
+  store's problem named such a receipt by `Receipt.file_name()`, the name its fields would give a new receipt. So a
+  receipt kept under another name was named as a file that is not there. It now names the file read
+  (`Receipt.name`), as a `--source` build does since fix round 3. This waited for the merge because
+  `_digest_entry` is a function N3 changes.
+- **P8-2, fixed at its shared root** (`51d36475`; N3's probe 8, pre-existing). The one resolution of a stored file
+  (`server_lists.resolve_source_entry`) kept the store's words and dropped its next steps (`SourceRefused.steps`).
+  Each of its two readers then added a full stop of its own after the store's last step. The build's `--source`
+  printed "…then try again.. Nothing was read or written.". The Datasets build's check (`check_build_form`, the
+  start's answer), found while reproducing, said "HPO: …then try again..". The refusal now carries the steps
+  (`ServerListRefused.steps`). Both readers say the facts with one full stop, then each step once, each its own
+  sentence (`ServerListRefused.sentences`, by `system_refusals.facts_of`), as every reader of the store's words does
+  since N3's fix round 7.
+- **K probe 2's N1, N2 and R1** (`a672714c`; `acquire._status_step`, K01's lines only). This corrects fix round
+  4's table above for 407, 511 and a status of 600 or more:
+
+  | The address answered | The refusal ends |
+  |---|---|
+  | 404 or 410: nothing there | "Give the address of release 2026-09-01." (as before) |
+  | 407 or 511: the network on the way (a proxy asking for its own sign-in, a network sign-in) | "Network sign-in needed on the way: ask the administrator to sign this server in to its proxy or network, then get release 2026-09-01 again." |
+  | 500–599, 408 or 429: the server's own failure, or a wait it asks for | "Get release 2026-09-01 again later." |
+  | Any other status (400, 401, 403, 418, 451, 600, …): the address refused the request | "Give another address of release 2026-09-01." |
+
+  Why these words: a 407 or a 511 comes from the proxy or the network between this server and the address. The
+  address never answered, and another address goes through the same proxy or network, so "Give another address"
+  (407) and "again later" (511) named a step that cannot help. Only the administrator can sign this server in, and
+  then the same Get from the same address can work. The sentence's first words name the cause, and its step is said
+  as N3's steps for the administrator are. "the address answered HTTP 407" before it is a latest Get's words from
+  before K01, and stays. A status of 600 or more had fallen under 5xx because the code tested `status >= 500`; both
+  documents said 5xx. The tests R1 found missing now run: 408, 502, 504 and another 4xx (418), and an empty file
+  name in the build record's section (`artifacts._is_file_name`). Each fails against the probe's mutant of it. The
+  latest Get's guard checks the new step too.
+- **A graph export named by `--source` advises the same form** (`9991783a`; the K01 probes' observation, before K01
+  too). A graph-only build prints the build that completes it. Built from stored files, it advised the path flags
+  with each file's path in the store, which is a build named by path; the build's own next line asks to name files
+  by `--source` instead. It now names each stored file by `--source ROLE=SHA256`, with the `--sources-dir` the build
+  was given. A file named by path keeps its path flag, so a path build prints as before.
+
+**The checks** (each run once):
+
+| Check | Result |
+|---|---|
+| `0dee47b4`'s own two cross-layer tests | 2 failed (the flips above) |
+| The regression tests: the head's tests on `0dee47b4`'s code | 26 failed (K01-P1-3: 19, the receipt's name: 1, P8-2: 2, N1 and N2: 3, OBS-1: 1), 81 passed |
+| The same tests at the head | 107 passed |
+| R1's new tests against the probe's mutants (408 dropped; "again later" for 500 and 503 only; a step for the listed 4xx only; an empty name taken) | each mutant caught: 1, 2, 2 and 2 failures |
+| The related tests: 23 files, one process, network cut, Node on `PATH`, at `9991783a` | 2201 passed, 1 skipped (chmod 000 as root), 2 xfailed (commit 5's mark, K03's row order), 0 failed |
+| The cross-layer case whole (inside the run above) | 20 passed, 1 xfailed (commit 5's mark) |
+| lint-imports (`--config .import-linter.ini`, the archive of `b5a180e8`) | 5 kept, 0 broken |
+| ruff, counts per file and rule on full archives against `0dee47b4` | `b5a180e8`: 0 new (9069 → 9069); `9991783a` had 1 (UP006, the new helper's return type), fixed by the style follow-up |
+
+**Recorded, not fixed (outside the task).**
+
+- `scripts/acquire_sources.py --sources-dir DIR`, with DIR a folder whose check the system refuses, still ends with
+  Python's traceback. Its own pre-check (`root.is_dir()`) raises the `PermissionError` before the shared rule runs,
+  as at `0dee47b4`. A Get job's child is given the folder the service checked, so only a folder refused after that
+  reading reaches it there, and the runner then says the exception's type.
+- `check_operator_directory`'s resolve that says the folder cannot be one keeps Python's words: "(RuntimeError:
+  Symlink loop from '<path>')", or a `ValueError`'s text. That is not a refusal by the system, so it is outside the
+  one classification.
+- R10's own reads of a candidate place (`r10._reason`, "<ErrorType>: <strerror>") are a separate function, and
+  their words are written into evaluation records. Settings' Create suggested folder (`data_locations`, "cannot be
+  created (<ErrorType>: <strerror>)") and the registry's, the report store's and registration's own reads format
+  the system's text too; several are on row 122's open list. None of them calls the folder rule.
+- The build's own read of a data file the system refuses still ends with Python's traceback, with the system's text
+  and the stored file's path. The cross-layer case pins it as observed. It is not among N3's sources.
+- `src/kg/acquire.py`'s three Get reasons that show the system's text wait on the owner's decision about a Get's way
+  forward. None of these changes shows them in a new place.
