@@ -35,7 +35,13 @@ INTERFACE_SPEC §5.6.1's changes 1-5. What these pin:
   during a held read are kept and drawn last, a slow download completing is drawn while
   the reader's choice stays; a reload, another page and a reopening reattach to the job,
   and Cancel carries its id (A08, in a real browser);
-- one real-app look at 1850 x 960 and 1280 x 720 (the WebUI skill's §12).
+- one real-app look at 1850 x 960 and 1280 x 720 (the WebUI skill's §12);
+- **releases** (KG K01 commit 5, BACKLOG 123, 2026-12-21; the K01-K03 design, D1.7, D1.12,
+  P2-3, P2-13, P3-11): a role's Version (recorded, read now, else as before; "+1 more"), each
+  file's release and basis words, the two marks keyed on (role, product, release), "Receipts
+  disagree" only for two recorded releases, Get a release… with its preview and the Get line
+  from the address it would use now, operator only, escaped, never "latest"; a store with no
+  release facts reads as before.
 
 Module: tests/unit/test_webui_sources.py
 """
@@ -158,7 +164,7 @@ def _text(html: str) -> str:
 
 #: What `sources_view.draw` writes, by name, in its order (`sources_view.DRAWN`).
 DRAWN_NAMES = ("table", "get", "cancel", "note", "details", "add_box", "pick", "add", "add_note",
-               "drawn")
+               "rel_box", "rel_open", "rel_open_note", "drawn")
 
 
 def _named(outputs) -> dict:
@@ -2227,3 +2233,423 @@ def test_a_file_an_older_receipt_says_was_sent_from_the_browser_reads_as_before(
     assert row.startswith("Gene annotations") and "1 file" in row and "not usable" not in row
     details = _text(sv.details_html(data, "genes_to_phenotype", {}, True))
     assert "From this computer" in details and "cannot be read" not in details, details
+
+
+# --------------------------------------------------------------------------- releases (K01 commit 5)
+# KG K01 commit 5 (BACKLOG 123, 2026-12-21; the K01-K03 design, D1.7, D1.12, P2-3, P2-13, P3-11).
+P_URL = "https://purl.obolibrary.org/obo"
+
+
+def _keep(root: Path, role: str, data: bytes, *, version=None, at="2026-12-21T07:40:00Z",
+          job="sources-20261221-074000-d4d4d4", method="download", locator=None, form=None,
+          facts=True, **release) -> str:
+    """A kept file and its receipt as K01's acquisition writes one (`facts`: the five release
+    facts; False, a receipt written before K01, the 13 fields alone)."""
+    sha = hashlib.sha256(data).hexdigest()
+    staged = root / f".stage-{role}-{sha[:8]}-{job[-6:]}"
+    staged.write_bytes(data)
+    written = ({"release": None, "release_basis": None, "release_request": None, "product": None,
+                "release_rule": "release-of/1", **release} if facts else {})
+    receipt = source_store.Receipt(
+        role=role, sha256=sha, size_bytes=len(data),
+        filename=source_store.canonical_name(role, form or ("obo" if role in ("hpo", "mondo") else None)),
+        declared_version=version, verification="buildable", method=method,
+        locator=locator or f"{P_URL}/x", resolved=(), counts={"rows": 3}, acquired_at=at, job_id=job,
+        **written)
+    source_store.publish(root, role, staged, receipt)
+    return sha
+
+
+@pytest.fixture
+def releases(tmp_path, monkeypatch):
+    """A store whose files record releases (K01) beside one written before K01: HPO's hp.obo of
+    2026-09-01 (downloaded), another hp.obo of 2026-09-01 with other bytes (from the import
+    folder), an hp.owl of 2026-09-01 and an hp.obo of 2026-06-01; MONDO kept before K01 (its
+    release read now); phenotype.hpoa got before K01 and again by K01 (one file, two receipts);
+    the gene file got by two release Gets as two releases (the same bytes: its receipts
+    disagree)."""
+    root = tmp_path / "sources"
+    root.mkdir()
+    monkeypatch.setenv("SHEPHERD_SOURCES_DIR", str(root))
+    monkeypatch.setenv("SHEPHERD_INTAKE_DIR", str(tmp_path / "intake"))
+    (tmp_path / "intake").mkdir()
+    hp = (FIXTURES / "hp.obo").read_bytes()
+    shas = {
+        "june": _keep(root, "hpo", hp.replace(b"2026-09-01", b"2026-06-01"),
+                      version="hp/releases/2026-06-01", at="2026-12-10T08:00:00Z",
+                      job="sources-20261210-080000-a1a1a1", release="2026-06-01",
+                      release_basis="declared", release_request="2026-06-01", product="hp.obo"),
+        "owl": _keep(root, "hpo", hp + b"! owl\n", version="hp/releases/2026-09-01", form="owl",
+                     at="2026-12-19T08:00:00Z", job="sources-20261219-080000-b2b2b2",
+                     release="2026-09-01", release_basis="declared", product="hp.owl"),
+        "other": _keep(root, "hpo", hp + b"! other bytes\n", version="hp/releases/2026-09-01",
+                       method="server_file", locator="hp.obo", at="2026-12-20T08:00:00Z",
+                       job="sources-20261220-080000-c3c3c3", release="2026-09-01",
+                       release_basis="declared", product="hp.obo"),
+        "hp": _keep(root, "hpo", hp, version="hp/releases/2026-09-01", release="2026-09-01",
+                    release_basis="declared", product="hp.obo"),
+        "mondo": _keep(root, "mondo", (FIXTURES / "mondo.obo").read_bytes(), facts=False,
+                       version=f"{P_URL}/mondo/releases/2026-11-03/mondo.owl"),
+    }
+    hpoa = (FIXTURES / "phenotype.hpoa").read_bytes()
+    shas["hpoa"] = _keep(root, "phenotype_hpoa", hpoa, version="2026-09-02", facts=False,
+                         at="2026-11-29T07:45:00Z", job="sources-20261129-074500-f6f6f6")
+    _keep(root, "phenotype_hpoa", hpoa, version="2026-09-02", at="2026-12-21T07:41:00Z",
+          job="sources-20261221-074100-a7a7a7", release="2026-09-01", release_basis="declared",
+          product="phenotype.hpoa")
+    genes = (FIXTURES / "genes_to_phenotype.txt").read_bytes()
+    shas["genes"] = _keep(root, "genes_to_phenotype", genes, at="2026-12-20T07:42:00Z",
+                          job="sources-20261220-074200-b8b8b8", release="2026-06-01",
+                          release_basis="requested", release_request="2026-06-01",
+                          product="genes_to_phenotype.txt")
+    _keep(root, "genes_to_phenotype", genes, at="2026-12-21T07:42:00Z",
+          job="sources-20261221-074200-b9b9b9", release="2026-09-01", release_basis="requested",
+          release_request="2026-09-01", product="genes_to_phenotype.txt")
+    _no_job(monkeypatch)
+    return {"root": root, "shas": shas}
+
+
+def _version(html: str, role: str) -> str:
+    return _text(re.findall(r"<td[^>]*>(.*?)</td>", _row(html, role), re.S)[-1])
+
+
+def _file_rows(details: str) -> dict:
+    """Each file's row and the row under it (its marks and its Details ›), by its 12 hex."""
+    body = re.search(r'<table class="shep-tbl shep-ds-files"[^>]*>.*?<tbody>(.*?)</tbody>', details,
+                     re.S).group(1)
+    rows = re.findall(r"<tr[^>]*>.*?</tr>", body, re.S)
+    out = {}
+    for row, after in zip(rows, rows[1:] + [""], strict=True):
+        if "shep-ds-morerow" in row:
+            continue
+        digest = re.search(r'<code class="shep-fpv"[^>]*>([0-9a-f]{12})</code>', row).group(1)
+        out[digest] = (row, after if "shep-ds-morerow" in after else "")
+    return out
+
+
+def _said(html: str) -> str:
+    """The words drawn, as a reader reads them (`_text`, with no space left before a stop or a
+    comma that closes a code)."""
+    import html as markup
+
+    return markup.unescape(re.sub(r" ([,.;])", r"\1", _text(html)))
+
+
+def _marks(after: str) -> list:
+    return [_said(m) for m in re.findall(r'<div class="shep-ds-mark">(.*?)</div>', after, re.S)]
+
+
+def _release_row(after: str) -> str:
+    found = re.search(r'<dt class="shep-k">Release</dt>\s*<dd[^>]*>(.*?)</dd>', after, re.S)
+    return _text(found.group(1)) if found else ""
+
+
+def test_a_roles_version_is_its_newest_ready_files_release_and_one_more_for_another(releases):
+    """D1.7, D1.12: the newest ready file's release, recorded, else read now ("(read now)",
+    weaker than declared), with "+1 more" while ready files of another release are kept; a
+    release a release Get asked of a file that declares nothing says "(asked)"; two receipts
+    recording different releases say "▲ Receipts disagree"; never "latest"."""
+    data = sv.read_sources(operator=True)
+    html = sv.roles_table_html(data, "hpo", sv.default_ticks(data), {}, ticks_on=True)
+    assert _version(html, "hpo") == "2026-09-01 +1 more"
+    assert _version(html, "mondo") == "2026-11-03 (read now)"
+    assert _version(html, "phenotype_hpoa") == "2026-09-01"     # its HPO release, recorded
+    assert _version(html, "genes_to_phenotype") == "Receipts disagree"
+    assert r.status_mark("warn", sv.RECEIPTS_DISAGREE) in _row(html, "genes_to_phenotype")
+    # One more release among the ready files; another file of the same release is no more.
+    assert "+1 more" not in _version(sv.roles_table_html(
+        {**data, "files": [f for f in data["files"] if f["sha256"] != releases["shas"]["june"]]},
+        None, {}, {}, ticks_on=True), "hpo")
+    # A file a release Get kept as asked reads "(asked)".
+    asked = [f for f in data["files"] if f["role"] != "genes_to_phenotype"] + [
+        {**f, "receipts": f["receipts"][-1:]} for f in data["files"]
+        if f["role"] == "genes_to_phenotype"]
+    assert _version(sv.roles_table_html({**data, "files": asked}, None, {}, {}, ticks_on=True),
+                    "genes_to_phenotype") == "2026-09-01 (asked)"
+    assert "latest" not in _text(html).lower()
+
+
+def test_each_file_says_its_release_and_how_it_is_known_in_its_details(releases):
+    """D1.7's words, in each file's Details › (its row keeps the short Version): declared,
+    asked, read now, a declaration not read as a release and not known; a receipt written
+    before K01 beside a K01 one reads "not recorded" (P3-11); facts this version cannot read
+    read "Not readable" (D1.5); the product and the declaration as written beside them."""
+    data = sv.read_sources(operator=True)
+    shas = releases["shas"]
+    hpo = _file_rows(sv.details_html(data, "hpo", {}, True))
+    assert _release_row(hpo[shas["hp"][:12]][1]) == "2026-09-01 (declared)"
+    product = '<dt class="shep-k">Product</dt><dd class="shep-v">' + r.token_html("hp.obo")
+    assert product + "</dd>" in hpo[shas["hp"][:12]][1]
+    assert product + " (named by its file)</dd>" in hpo[shas["other"][:12]][1]
+    assert r.token_html("hp/releases/2026-09-01") in hpo[shas["hp"][:12]][1]
+    mondo = _file_rows(sv.details_html(data, "mondo", {}, True))[shas["mondo"][:12]]
+    assert _release_row(mondo[1]) == "2026-11-03 (read now)"
+    assert "Product" not in _text(mondo[1])         # a receipt written before K01 records none
+    hpoa = _file_rows(sv.details_html(data, "phenotype_hpoa", {}, True))[shas["hpoa"][:12]]
+    assert _release_row(hpoa[1]) == "2026-09-01 (declared)"
+    said = _text(hpoa[1])
+    assert "Acquired 2 times, the same bytes" in said
+    assert "2026-12-21 Downloaded: release 2026-09-01 (declared)" in said
+    assert "2026-11-29 Downloaded: release not recorded" in said
+    assert sv.RECEIPTS_DISAGREE not in said
+    # The other bases, by what the receipts say.
+    hp = next(f for f in data["files"] if f["sha256"] == shas["hp"])
+    newest = hp["receipts"][-1]
+
+    def said_of(role, **facts):
+        receipt = {**newest, **facts}
+        item = {**hp, "role": role, "declared_version": receipt["declared_version"],
+                "receipts": [receipt]}
+        return sv.release_words(sv.file_release(role, item))[0]
+
+    assert said_of("genes_to_phenotype", release="2026-09-01", release_basis="requested",
+                   release_request="2026-09-01") == "2026-09-01 (asked; the file declares nothing)"
+    assert said_of("hpo", release=None, release_basis="unreadable", declared_version="v2026-09-01") \
+        == "Declares v2026-09-01; not read as a release"
+    assert said_of("hpo", release=None, release_basis="none", declared_version=None) == "Not known"
+    assert said_of("hpo", release=None, release_basis=None, unreadable=["release", "release_basis"]) \
+        == "Not readable"
+    # Before K01: HPO and MONDO read now from the declared version (never written); a declaration
+    # the rule does not read, as before; phenotype.hpoa's needs its head, which the listing never
+    # reads (D1.12); the gene file declares nothing.
+    old = {k: v for k, v in newest.items() if k not in (
+        "release", "release_basis", "release_request", "product", "release_rule")}
+    for role, version, words in (("hpo", "hp/releases/2026-09-01", "2026-09-01 (read now)"),
+                                 ("hpo", "2026-09-01", "Declares 2026-09-01; not read as a release"),
+                                 ("phenotype_hpoa", "2026-09-02", "Not recorded"),
+                                 ("genes_to_phenotype", None, "Not known")):
+        item = {**hp, "role": role, "declared_version": version,
+                "receipts": [{**old, "declared_version": version}]}
+        assert sv.release_words(sv.file_release(role, item))[0] == words, (role, version)
+    # The listing reads no data file to say any of it (D1.12): every open under the store is a
+    # receipt's.
+    import io
+    import os
+
+    opened, real_io, real_os = [], io.open, os.open
+
+    def io_open(name, *args, **kwargs):
+        opened.append(str(name))
+        return real_io(name, *args, **kwargs)
+
+    def os_open(name, *args, **kwargs):
+        opened.append(str(name))
+        return real_os(name, *args, **kwargs)
+
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(io, "open", io_open)
+        patch.setattr(os, "open", os_open)
+        listed = sv.read_sources(operator=True)
+        for role in ("hpo", "mondo", "phenotype_hpoa", "genes_to_phenotype"):
+            sv.details_html(listed, role, {}, True)
+            sv.roles_table_html(listed, role, {}, {}, ticks_on=True)
+    under = [name for name in opened if name.startswith(str(releases["root"]))]
+    assert under and all(Path(name).name.startswith("receipt-") for name in under), under
+
+
+def test_the_two_marks_are_keyed_on_role_product_and_release(releases):
+    """P2-13: another kept file recorded as the same product of the same release is the
+    warning (other bytes say the same: KG16:80's anomaly), "(named by its file)" where its
+    product is its own name; another product of the release only the neutral mark; another
+    release, or a receipt that records no product (written before K01), no mark."""
+    data = sv.read_sources(operator=True)
+    shas = releases["shas"]
+    rows = _file_rows(sv.details_html(data, "hpo", {}, True))
+    d = {k: v[:12] for k, v in shas.items()}
+    assert _marks(rows[d["hp"]][1]) == [
+        f"Another hp.obo file says release 2026-09-01 too: {d['other']} (named by its file)",
+        f"Also kept as hp.owl of this release: {d['owl']}"]
+    assert r.status_mark("warn", "x").split("x")[0] in rows[d["hp"]][1]
+    assert _marks(rows[d["other"]][1]) == [
+        f"Another hp.obo file says release 2026-09-01 too: {d['hp']}",
+        f"Also kept as hp.owl of this release: {d['owl']}"]
+    assert _marks(rows[d["owl"]][1]) == [
+        f"Also kept as hp.obo of this release: {d['hp']}, {d['other']} (named by its file)"]
+    assert '<span class="shep-st shep-st-neutral">' in rows[d["owl"]][1]
+    assert _marks(rows[d["june"]][1]) == []
+    # The marks stand before the file's Details ›, in view: a warning is never folded.
+    assert rows[d["hp"]][1].index("shep-ds-mark") < rows[d["hp"]][1].index("<details")
+    # Before K01 no receipt records a product: no mark, whatever the release read now.
+    mondo = _file_rows(sv.details_html(data, "mondo", {}, True))
+    assert all(_marks(after) == [] for _row_, after in mondo.values())
+
+
+def test_receipts_disagree_only_when_two_receipts_record_different_releases(releases):
+    """P3-11: the gene file's two receipts record 2026-06-01 and 2026-09-01 (two release Gets
+    got the same bytes): "▲ Receipts disagree", each receipt with its own release; a receipt
+    with no release beside one that records it (a directory of old and new receipts) is "not
+    recorded", never a disagreement, nor are two receipts that record the same release."""
+    data = sv.read_sources(operator=True)
+    shas = releases["shas"]
+    genes = _file_rows(sv.details_html(data, "genes_to_phenotype", {}, True))[shas["genes"][:12]]
+    assert _release_row(genes[1]) == "Receipts disagree: release 2026-06-01 and release 2026-09-01"
+    assert r.status_mark("warn", sv.RECEIPTS_DISAGREE) in genes[0]
+    assert "release 2026-09-01 (asked; the file declares nothing)" in _text(genes[1])
+    assert "release 2026-06-01 (asked; the file declares nothing)" in _text(genes[1])
+    hpoa = _file_rows(sv.details_html(data, "phenotype_hpoa", {}, True))[shas["hpoa"][:12]]
+    assert sv.RECEIPTS_DISAGREE not in hpoa[0] + hpoa[1] and "release not recorded" in _text(hpoa[1])
+    item = next(f for f in data["files"] if f["sha256"] == shas["genes"])
+    same = {**item, "receipts": [item["receipts"][-1], item["receipts"][-1]]}
+    assert sv.file_release("genes_to_phenotype", same)["basis"] == "requested"
+    nulls = {**item, "receipts": [{**item["receipts"][0], "release": None, "release_basis": "none",
+                                   "release_request": None}, item["receipts"][-1]]}
+    assert sv.file_release("genes_to_phenotype", nulls)["release"] == "2026-09-01"
+
+
+def test_get_a_release_sets_the_roles_choice_and_its_get_line_says_where_from_now(
+        releases, monkeypatch):
+    """D1.7, P2-3: Get a release… takes a release (and an address only where the configured
+    source names no release address), checked by the service's rules, and makes it the role's
+    part of the next Get, ticked, as Add and Check do, with "Use the configured source" back;
+    the Get line says, with no network read, where it would fetch it now and whether it is
+    kept already; Get sends a release item; a source changed to one naming no release address
+    dims Get with that fact. Nothing is started."""
+    from tests.fixtures.operator_access import operator_request
+
+    request = operator_request(monkeypatch)
+    started = []
+    monkeypatch.setattr(source_acquisition, "start", lambda items: started.append(items) or
+                        {"success": False, "error": "x"})
+    data = sv.read_sources(operator=True)
+    shas = releases["shas"]
+    # The fields as typed: the format at all times; what Choose needs; the preview.
+    note, choose = sv.release_state(data, "hpo", "", "", OPERATOR)
+    assert sv.RELEASE_FORMAT in _text(note) and "Write the release to get first." in _text(note)
+    assert choose["interactive"] is False
+    note, choose = sv.release_state(data, "hpo", "2026-9-1", "", OPERATOR)
+    assert "This is not a release: write it as YYYY-MM-DD." in _text(note) and not choose["interactive"]
+    note, choose = sv.release_state(data, "hpo", "2026-09-01", "", OPERATOR)
+    assert choose["interactive"] is True
+    assert (f"HPO release 2026-09-01 from purl.obolibrary.org; kept already as {shas['hp'][:12]}."
+            in _said(note))
+    note, _choose = sv.release_state(data, "hpo", "2026-03-01", "", OPERATOR)
+    assert "HPO release 2026-03-01 from purl.obolibrary.org." in _text(note)
+    assert "kept already" not in _text(note)
+    # Opened: empty, no address field for a built-in source.
+    opened = sv._on_release_open(sv.VIEW, data, "hpo", OPERATOR, request)
+    assert opened[0]["visible"] is True and opened[2]["visible"] is False
+    assert sv._on_release_open(dsp.WORKSPACES, data, "hpo", OPERATOR, request) == [gr.update()] * 5
+    # Choose: the role's part of the next Get, ticked; its fields close.
+    out = sv._on_release_choose(data, "hpo", "2026-09-01", "", {}, {}, OPERATOR, None, request)
+    choices, override, rest = out[0], out[1], out[2:]
+    assert choices == {"hpo": {"method": "release", "release": "2026-09-01"}}
+    assert override == {"hpo": True} and rest[-1]["visible"] is False
+    drawn = _named(rest[:sv.DRAWN])
+    assert "Chosen for the next Get: release 2026-09-01." in _text(drawn["details"])
+    assert 'data-act="configured"' in drawn["details"]
+    assert drawn["drawn"]["items"][0] == {"role": "hpo", "method": "release", "release": "2026-09-01"}
+    assert "HPO release 2026-09-01 from purl.obolibrary.org; kept already as" in _text(drawn["note"])
+    assert started == []
+    assert sv._request_items(drawn["drawn"]) == [source_acquisition.RequestItem(
+        role="hpo", method="release", release="2026-09-01")]
+    # "Use the configured source" takes it back.
+
+    class Back:
+        _data = {"act": "configured"}
+
+    back = sv._on_details_act(sv.VIEW, data, "hpo", override, choices, OPERATOR, {}, Back(), request)
+    assert back[0] == {}
+    # The configured source changed to a mirror the release table does not know: Get says so,
+    # dimmed, computed from the address the Get would use now (P2-3).
+    data["sources"]["hpo"] = {**data["sources"]["hpo"], "urls": ("https://mirror.test/hp.obo",)}
+    later = sv.plan(data, override, choices, OPERATOR)
+    assert later["interactive"] is False
+    assert ("Give the address of HPO release 2026-09-01: the configured source names no release "
+            "address." in _text(later["line"]))
+    # Where it names none, the address field is drawn and asked for, then checked by the URL rule.
+    opened = sv._on_release_open(sv.VIEW, data, "hpo", OPERATOR, request)
+    assert opened[2]["visible"] is True
+    note, choose = sv.release_state(data, "hpo", "2026-09-01", "", OPERATOR)
+    assert "Give the release's address" in _said(note) and not choose["interactive"]
+    note, choose = sv.release_state(data, "hpo", "2026-09-01", "https://u:p@mirror.test/x", OPERATOR)
+    assert "The address is refused" in _text(note) and "u:p" not in note and not choose["interactive"]
+    given = "https://mirror.test/releases/2026-09-01/hp.obo"
+    out = sv._on_release_choose(data, "hpo", "2026-09-01", given, {}, {}, OPERATOR, None, request)
+    assert out[0] == {"hpo": {"method": "release", "release": "2026-09-01", "url": given}}
+    drawn = _named(out[2:2 + sv.DRAWN])
+    assert "Chosen for the next Get: release 2026-09-01, from the address given." in _text(
+        drawn["details"])
+    assert "HPO release 2026-09-01 from mirror.test; kept already as" in _text(drawn["note"])
+    assert sv._request_items(drawn["drawn"])[0].url == given
+
+
+def test_get_a_release_is_operator_only_dimmed_with_d8s_phrase_and_refused_in_its_handlers(
+        releases):
+    """The operator gate: for read-only access Get a release… is dimmed, with the lock and
+    D8's visible phrase beside it ("Operator controls only"), and its handlers refuse the
+    request before reading anything."""
+    from tests.fixtures.operator_access import gradio_request
+
+    data = sv.read_sources(operator=False)
+    out = _named(sv.draw(data, "hpo", {}, {}, READ_ONLY, None))
+    assert out["rel_box"]["visible"] is True
+    assert out["rel_open"]["value"] == f"🔒 {sv.GET_RELEASE}" and out["rel_open"]["interactive"] is False
+    assert "Operator controls only" in out["rel_open_note"]
+    assert f'data-for="{sv.REL_OPEN_ID}"' in out["rel_open_note"]
+    allowed = _named(sv.draw(data, "hpo", {}, {}, OPERATOR, None))
+    assert allowed["rel_open"]["value"] == sv.GET_RELEASE and allowed["rel_open_note"] == ""
+    refused = gradio_request(headers=[("x-forwarded-for", "203.0.113.7")])
+    assert sv._on_release_open(sv.VIEW, data, "hpo", OPERATOR, refused) == [gr.update()] * 5
+    out = sv._on_release_choose(data, "hpo", "2026-09-01", "", {}, {}, OPERATOR, None, refused)
+    assert all(u == gr.update() for u in out)
+
+
+def test_release_words_are_escaped_and_release_words_read_todays_forms_as_before(releases):
+    """Every value a receipt or the reader gives is escaped (a test feeds <img src=x
+    onerror=…> and sees literal text); `renderers.release_words` reads today's forms as
+    before."""
+    data = sv.read_sources(operator=True)
+    bad = "<img src=x onerror=alert(1)>"
+    for item in data["files"]:
+        for receipt in item["receipts"]:
+            if receipt.get("product"):
+                receipt["product"] = bad
+            receipt["declared_version"] = bad
+    item = next(f for f in data["files"] if f["role"] == "hpo")
+    item["receipts"][-1].update(release=None, release_basis="unreadable")
+    page = "".join(sv.details_html(data, role, {}, True) for role in
+                   ("hpo", "mondo", "phenotype_hpoa", "genes_to_phenotype"))
+    page += sv.roles_table_html(data, None, {}, {}, ticks_on=True)
+    page += sv.release_state(data, "hpo", bad, bad, OPERATOR)[0]
+    page += sv.details_html(data, "hpo", {"hpo": {"method": "release", "release": bad}}, True)
+    assert "<img" not in page and "&lt;img src=x onerror=alert(1)&gt;" in page
+    # Today's forms.
+    for version, words in (("hp/releases/2026-09-01", "2026-09-01"), ("releases/2026-11-03", "2026-11-03"),
+                           ("2026-09-02", "2026-09-02"), ("v2026-09-01", "v2026-09-01"), (None, "")):
+        assert r.release_words(version) == words
+
+
+def test_a_store_with_no_release_facts_reads_its_versions_as_before(store):
+    """The `store` fixture's receipts record no release and declare bare dates, which the
+    release rule does not read as releases: the list's Version cells and the files' are
+    exactly today's (`renderers.source_version_html`)."""
+    data = sv.read_sources(operator=True)
+    html = sv.roles_table_html(data, None, {}, {}, ticks_on=True)
+    for role, version in (("hpo", "2026-09-01"), ("mondo", "2026-11-03"),
+                          ("phenotype_hpoa", "2026-09-02")):
+        cell = re.findall(r"<td[^>]*>(.*?)</td>", _row(html, role), re.S)[-1]
+        assert cell == r.source_version_html(version), role
+        files = sv.files_table_html(data, role, {}, True)
+        assert f'<td class="shep-nowrap">{r.source_version_html(version)}</td>' in files, role
+        assert "shep-ds-mark" not in files and "(read now)" not in files
+    assert r.NO_VALUE in _row(html, "genes_to_phenotype")
+
+
+def test_a_failed_release_item_says_its_own_step_once(store, monkeypatch):
+    """K probe 2's R4: a release item's reason carries its own next step where its one address
+    answered, so its failure adds no generic step ("Retry, change the source, …"): a Retry asks
+    the recorded address again, and a changed source would not move it."""
+    job = _job("failed", items=(("hpo", "release"),), ended="2026-11-29T07:47:00Z", progress={
+        "items": {"hpo": {"level": "none", "reason": "Nothing was received: the address answered "
+                          "HTTP 404. Give the address of release 2026-09-01."}}})
+    job["inputs"]["items"][0].update(release="2026-09-01", urls=[f"{P_URL}/hp/releases/2026-09-01/hp.obo"],
+                                     address="configured", retry_of=None)
+    _no_job(monkeypatch, job)
+    data = sv.read_sources(operator=True)
+    said = _text(sv.failure_html(data, "hpo"))
+    lead = said.split(r.DETAILS_WORD)[0]       # the whole reason is under Details › Why too
+    assert lead.count("Give the address of release 2026-09-01.") == 1
+    assert sv.NEXT_AFTER_FAILURE not in said
+    drawn = sv.plan(data, {}, {}, OPERATOR)
+    assert drawn["act"] == "retry" and drawn["label"] == "Retry HPO"
+    assert "Download ended: 1 of 1 file not kept." in _text(sv.job_line_html(job))

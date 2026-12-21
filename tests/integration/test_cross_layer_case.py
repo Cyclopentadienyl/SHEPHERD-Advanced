@@ -24,6 +24,9 @@ class, the receipt named, with the class's step, so today's pin now states that.
 receipt passes, and its strict mark is removed. The build's own refused read of phenotype.hpoa is not among N3's
 sources: its traceback pin below is unchanged.
 
+*2026-12-21, K01 commit 5 (the Sources page):* K01's column cell for the warning mark passes, and its strict
+mark is removed; no cell of this test is a strict expected failure now.
+
 E6's ranking, E7a and E8 need a training run or an older version's code: `tests/fixtures/cross_layer/run_case.py`
 runs them as a script on the step's local combined copy (the fixture's README).
 
@@ -509,10 +512,10 @@ class TestK01Column:
         assert found["genes_to_phenotype"]["basis"] == trio["genes_to_phenotype"]["basis"]
         assert found["verdict"] == trio["verdict"]
 
-    @pytest.mark.xfail(strict=True, raises=AssertionError,
-                       reason="K01 part 2 (commit 5, the Sources page, on N3): the mark for another file of one "
-                              "product and release")
     def test_e1_another_phenotype_hpoa_of_the_same_release_gets_the_warning_mark(self, case):
+        """K01 commit 5 (the Sources page): the qualifiers-removed copy, kept beside the base file, is another
+        phenotype.hpoa of release 2026-09-01 with other bytes, so the base file's row gets the warning mark.
+        *2026-12-21:* it passes since K01 commit 5, and its strict mark is removed."""
         from src.webui.components import sources_view
 
         data = sources_view.read_sources(operator=True, environ={"SHEPHERD_SOURCES_DIR": str(case.store)})

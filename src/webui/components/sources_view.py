@@ -68,6 +68,22 @@ Add (where the CP0 mockup S3 draws it), in §4.2's decimal words ("Up to 1 GB."
 for MONDO, "Up to 250 MB." for the others: `source_store.SIZE_LIMITS`, the
 limit a download and an import-folder copy hold alike).
 
+**Releases** (KG K01 commit 5, BACKLOG 123, 2026-12-21; the K01-K03 design, D1.7, D1.12,
+P2-3, P2-13, P3-11): a role's **Version** is its newest ready file's release, as its receipts
+record it, else read now from an older receipt's declared version ("(read now)", never
+written), else the version it declares as before, with "+1 more" while ready files of another
+release are kept; never "latest". Each file says its release and how it is known in its
+details ("2026-09-01 (declared)", "(asked; the file declares nothing)", "Declares v2026-09-01;
+not read as a release", "(read now)", "Not known"), and, under its row, the two marks keyed on
+(role, product, release): "▲ Another hp.obo file says release 2026-09-01 too: …" and "○ Also
+kept as hp.owl of this release: …". Two receipts of one file recording different releases
+read "Receipts disagree"; a receipt that records none is "not recorded". The listing reads no
+data file. **Get a release…** (operator only) takes a release and, where the configured source
+names no release address, the address, and makes it the role's part of the next Get, as Add
+and Check do; the Get line says, with no network read, where it would fetch it now and
+whether that release is kept already ("HPO release 2026-09-01 from purl.obolibrary.org; kept
+already as 620f4c4f08ec."), or that the configured source names no release address.
+
 **No file is sent from the browser** (the owner's rule of 2026-12-01: the client
 sees only the web interface, and every dataset and model exists only on the
 server). Until 2026-12-02 Add a file also took a file from **This computer**,
@@ -233,6 +249,47 @@ INTAKE_ID = "shep-ds-src-intake"
 ADD_ID = "shep-ds-src-add"
 URLS_ID = "shep-ds-src-urls"
 SAVE_ID = "shep-ds-src-save"
+#: **A file's release and how it is known** (KG K01 commit 5, BACKLOG 123, 2026-12-21; the
+#: K01-K03 design, D1.7, D1.12), in its details' Release row (`release_words`), by basis
+#: (`file_release`): declared in the file, asked by a release Get of a file that declares
+#: nothing, or read now from an older receipt (never written, so weaker than declared).
+RELEASE_WORDS = {"declared": "{release} (declared)",
+                 "requested": "{release} (asked; the file declares nothing)",
+                 "read_now": "{release} (read now)"}
+#: The same, short, after a release in a Version cell ("" for declared).
+SHORT_BASIS = {"requested": "(asked)", "read_now": "(read now)"}
+#: A declaration the release rule does not read as a release (P2-4), never guessed.
+NOT_A_RELEASE = "Declares {declared}; not read as a release"
+#: No release: the file declares none and none was asked.
+NOT_KNOWN = "Not known"
+#: A receipt's release facts this version cannot read (D1.5), or a read the system refused.
+NOT_READABLE = "Not readable"
+#: Two receipts of one file recording different releases (P3-11: a missing or null fact is
+#: "not recorded", never a disagreement).
+RECEIPTS_DISAGREE = "Receipts disagree"
+#: After a role's release: ready files of other releases are kept too.
+MORE_RELEASES = "+{n} more"
+#: The two marks, keyed on (role, product, release) (P2-13), each before its digests.
+ANOTHER_FILE = "Another {product} file says release {release} too: "
+ALSO_KEPT = "Also kept as {product} of this release: "
+#: After a digest whose product is its file's own name (import folder, package, Check).
+NAMED_BY_FILE = "(named by its file)"
+#: **Get a release…** (D1.7): a release, from the configured source's release address
+#: (`ontology.settings.release_address`) or, where it names none, an address given; it
+#: sets the role's part of the next Get, as Add and Check do, and starts nothing.
+GET_RELEASE = "Get a release…"
+CHOOSE = "Choose"
+RELEASE_LABEL = "Release"
+ADDRESS_LABEL = "Release address"
+#: The release field's format, said under it at all times (`kg_sources.RELEASE_TEXT`).
+RELEASE_FORMAT = ("A release is written YYYY-MM-DD, as 2026-09-01. It is fetched from one address, "
+                  "never a fallback.")
+REL_OPEN_ID = "shep-ds-src-rel-open"
+REL_FIELDS_ID = "shep-ds-src-relfields"
+REL_TEXT_ID = "shep-ds-src-rel-text"
+REL_URL_ID = "shep-ds-src-rel-url"
+REL_CHOOSE_ID = "shep-ds-src-rel-choose"
+REL_CLOSE_ID = "shep-ds-src-rel-close"
 #: The view's ⓘ texts (the one bubble reads them by key; `help.TEXT_BUDGET`).
 TOPIC_HELP = {
     "ds-src-check": (
@@ -244,9 +301,11 @@ TOPIC_HELP = {
         "Only a file ready to build is offered to a build.",
     ),
     "ds-src-version": (
-        "Declared version",
-        "The release the file names inside itself.\n"
-        "- Not declared: the file names none\n"
+        "Version",
+        "The release a file belongs to, else the version it declares.\n"
+        "- (read now): read now from what an older receipt says, never written\n"
+        "- (asked): the file declares none; a release Get asked for it\n"
+        "- Not declared: the file names no version\n"
         "- Unknown: no receipt says what was checked\n"
         "The digest, not this word, says which bytes a workspace used.",
     ),
@@ -390,7 +449,7 @@ def _choice_kinds(items: Sequence[Mapping[str, Any]]) -> set:
 
 
 def _all_downloads(items: Sequence[Mapping[str, Any]]) -> bool:
-    return bool(items) and _choice_kinds(items) <= {"configured", "url"}
+    return bool(items) and _choice_kinds(items) <= {"configured", "url", "release"}
 
 
 def _files_word(n: int) -> str:
@@ -406,7 +465,7 @@ def _bar(done: Any, total: Any) -> str:
 def _verb(choice: Any, stage: Any) -> str:
     if stage == "checking":
         return "Checking"
-    return {"configured": "Downloading", "url": "Downloading",
+    return {"configured": "Downloading", "url": "Downloading", "release": "Downloading",
             "server_file": "Copying"}.get(str(choice), "Reading")
 
 
@@ -606,14 +665,183 @@ def ready_cell(data: Mapping[str, Any], role: str, choices: Mapping[str, Any]) -
                    for part in lines)
 
 
+def _receipts(item: Mapping[str, Any]) -> list[Mapping[str, Any]]:
+    return [x for x in item.get("receipts") or () if isinstance(x, Mapping)]
+
+
+def _unreadable_facts(receipt: Mapping[str, Any]) -> bool:
+    """Whether a receipt holds release facts this version cannot read (`Receipt.unreadable`,
+    which the listing passes as ``unreadable``: D1.5's "not readable")."""
+    said = receipt.get("unreadable")
+    return isinstance(said, (list, tuple)) and bool({"release", "release_basis"} & set(said))
+
+
+def file_release(role: str, item: Mapping[str, Any]) -> dict[str, Any]:
+    """**A kept file's release, as the page says it** (KG K01 commit 5, BACKLOG 123,
+    2026-12-21; the K01-K03 design, D1.7, D1.12, P3-11), from its receipts as the listing
+    read them (`server_lists.list_sources`: a fact this version cannot read is None there,
+    and named in ``unreadable``); reads no file. ``release`` and ``basis`` (`RELEASE_WORDS`'
+    keys): the one release its receipts record (``declared`` or ``requested``, the newest
+    receipt's basis); two receipts recording different releases, ``disagree`` (their
+    ``releases``), never a missing or null fact, which is "not recorded"; none recorded: a
+    fact not readable (``not_readable``, as is a file the system refused to let be read),
+    else the newest receipt's own basis (``unreadable``, ``none``), else, for receipts written
+    before K01, the release read now (`kg_sources.release_now`, D1.12: HPO and MONDO from the
+    declared version, never written, ``read_now``; the gene file declares nothing,
+    ``none``), phenotype.hpoa's needing its head, which the listing never reads
+    (``not_recorded``). ``products`` maps each product a receipt recorded (P2-13), newest
+    last, to whether a download's address named it (False: the file's own name, an
+    import-folder, package or Check file); ``declared`` is the newest receipt's declared
+    version."""
+    from src.config.kg_sources import release_now
+
+    receipts = _receipts(item)
+    recorded: dict[str, Any] = {}
+    products: dict[str, bool] = {}
+    for receipt in receipts:
+        release = receipt.get("release")
+        if isinstance(release, str) and release:
+            recorded.pop(release, None)
+            recorded[release] = receipt.get("release_basis")
+        product = receipt.get("product")
+        if isinstance(product, str) and product:
+            by_address = products.pop(product, False) or receipt.get("method") == "download"
+            products[product] = by_address
+    # The version the file declares as the listing gives it (its newest receipt's).
+    declared = (item.get("declared_version") if "declared_version" in item
+                else receipts[-1].get("declared_version") if receipts else None)
+    out: dict[str, Any] = {"release": None, "basis": None, "releases": sorted(recorded),
+                           "products": products, "declared": declared}
+    if len(recorded) > 1:
+        return {**out, "basis": "disagree"}
+    if recorded:
+        [(release, basis)] = recorded.items()
+        return {**out, "release": release, "basis": basis}
+    if not receipts:
+        return out
+    if item.get("refused") or any(_unreadable_facts(x) for x in receipts):
+        return {**out, "basis": "not_readable"}
+    told = [x.get("release_basis") for x in receipts if x.get("release_basis") is not None]
+    if told:
+        return {**out, "basis": told[-1]}
+    if role == "phenotype_hpoa":
+        return {**out, "basis": "not_recorded"}
+    release, basis = release_now(role, declared_version=declared if isinstance(declared, str)
+                                 else None)
+    return {**out, "release": release, "basis": basis}
+
+
+def release_html(role: str, item: Mapping[str, Any]) -> str:
+    """**A kept file's release in a Version cell** (D1.7): the release, "(asked)" after one
+    the file does not declare and "(read now)" after one read now (D1.12: weaker than
+    declared, labelled everywhere); "▲ Receipts disagree" for two recorded releases; else the
+    version it declares as before (`renderers.source_version_html`), so a store with no
+    release facts reads as it did."""
+    facts = file_release(role, item)
+    if facts["basis"] == "disagree":
+        return r.status_mark("warn", RECEIPTS_DISAGREE)
+    if facts["release"]:
+        tail = SHORT_BASIS.get(facts["basis"], "")
+        return r.bound_html(facts["release"]) + (
+            f' <span class="shep-muted">{r.e(tail)}</span>' if tail else "")
+    return r.source_version_html(facts["declared"], known=bool(_receipts(item)))
+
+
+def release_words(facts: Mapping[str, Any]) -> tuple[str, str]:
+    """**A file's release and how it is known, in words** (D1.7's five, with the states a
+    receipt's facts can be in), and its status mark's kind ("" for none): "2026-09-01
+    (declared)", "2026-09-01 (asked; the file declares nothing)", "Declares v2026-09-01;
+    not read as a release", "2026-09-01 (read now)", "Not known"; "Not recorded",
+    "Not readable", and "Receipts disagree: release 2026-09-01 and release 2026-06-01"."""
+    basis, release = facts.get("basis"), facts.get("release")
+    if basis == "disagree":
+        return (f"{RECEIPTS_DISAGREE}: "
+                + " and ".join(f"release {x}" for x in facts.get("releases") or ()), "warn")
+    if release and basis in RELEASE_WORDS:
+        return RELEASE_WORDS[basis].format(release=release), ""
+    if basis == "unreadable":
+        declared = facts.get("declared")
+        return NOT_A_RELEASE.format(declared=declared if declared else "a version"), ""
+    return {"not_readable": NOT_READABLE, "not_recorded": r.NOT_RECORDED}.get(
+        str(basis), NOT_KNOWN), "neutral"
+
+
+def _receipt_release(receipt: Mapping[str, Any]) -> str:
+    """One receipt's release, in a line of its file's details: what it records, "release
+    not recorded" for one written before K01 (never a disagreement, P3-11)."""
+    if _unreadable_facts(receipt):
+        return f"release {NOT_READABLE.lower()}"
+    release, basis = receipt.get("release"), receipt.get("release_basis")
+    if isinstance(release, str) and release and basis in RELEASE_WORDS:
+        return "release " + RELEASE_WORDS[basis].format(release=release)
+    if basis == "unreadable":
+        declared = receipt.get("declared_version")
+        return NOT_A_RELEASE.format(declared=declared or "a version").lower()
+    if basis == "none":
+        return f"release {NOT_KNOWN.lower()}"
+    return f"release {r.NOT_RECORDED.lower()}"
+
+
+def _known(role: str, item: Mapping[str, Any]) -> str | None:
+    """The release a file is known by for the marks and the list (recorded or read now)."""
+    return file_release(role, item)["release"]
+
+
+def marks_html(data: Mapping[str, Any], role: str, item: Mapping[str, Any]) -> str:
+    """**The two marks, keyed on (role, product, release)** (D1.7, P2-13; KG16:80's
+    anomaly), under a file's row: another kept file of this role and release recorded as the
+    same product, "▲ Another hp.obo file says release 2026-09-01 too: 620f4c4f08ec"
+    (warning: other bytes say the same); as another product only, "○ Also kept as hp.owl of
+    this release: 8a1f0c2d3e4f" (neutral). A product a file's own name gave (an import-folder,
+    package or Check file) says so: "(named by its file)". Only facts a receipt recorded or a
+    release read now take part: a file whose receipts record no product (every receipt
+    written before K01) has no mark, and no release is guessed. "" for none."""
+    mine = file_release(role, item)
+    if not mine["release"] or not mine["products"]:
+        return ""
+    same: dict[str, list[tuple[str, bool]]] = {}
+    other: dict[str, list[tuple[str, bool]]] = {}
+    for kept in role_files(data, role):
+        sha = kept.get("sha256")
+        if sha == item.get("sha256"):
+            continue
+        theirs = file_release(role, kept)
+        if theirs["release"] != mine["release"] or not theirs["products"]:
+            continue
+        shared = [p for p in theirs["products"] if p in mine["products"]]
+        for product in shared:
+            same.setdefault(product, []).append((str(sha), not theirs["products"][product]))
+        if not shared:
+            product = list(theirs["products"])[-1]
+            other.setdefault(product, []).append((str(sha), not theirs["products"][product]))
+
+    def digests(found: list[tuple[str, bool]]) -> str:
+        return ", ".join(r.fingerprint_value(sha, what=f"{ROLE_NAMES[role]} file digest", copy=False)
+                         + (f" {r.e(NAMED_BY_FILE)}" if by_file else "") for sha, by_file in found)
+
+    lines = [r.status_mark("warn", r.e(ANOTHER_FILE.format(product=product,
+                                                           release=mine["release"]))
+                           + digests(found), words_html=True)
+             for product, found in same.items()]
+    lines += [r.status_mark("neutral", r.e(ALSO_KEPT.format(product=product)) + digests(found),
+                            words_html=True)
+              for product, found in other.items()]
+    return "".join(f'<div class="shep-ds-mark">{line}</div>' for line in lines)
+
+
 def version_cell(data: Mapping[str, Any], role: str) -> str:
-    """A row's **Version**: the version its newest ready file declares, "○ Not declared"
-    when it names none (never "—"), and the dash's one meaning, no value, with no ready
-    file."""
+    """A row's **Version**: its newest ready file's release (recorded, else read now, else
+    the version it declares as before: `release_html`; KG K01 commit 5, D1.7), "+1 more"
+    while ready files of another release are kept, "○ Not declared" when it names none
+    (never "—"), and the dash's one meaning, no value, with no ready file."""
     ready = _ready(data, role)
     if not ready:
         return f'<span class="shep-muted">{r.NO_VALUE}</span>'
-    return r.source_version_html(ready[0].get("declared_version"))
+    shown = _known(role, ready[0])
+    more = {_known(role, item) for item in ready[1:]} - {None, shown}
+    tail = (f' <span class="shep-muted">{r.e(MORE_RELEASES.format(n=len(more)))}</span>'
+            if more else "")
+    return release_html(role, ready[0]) + tail
 
 
 def _file_name(data: Mapping[str, Any], role: str) -> str:
@@ -641,7 +869,7 @@ def roles_table_html(data: Mapping[str, Any], selected: Optional[str], ticks: Ma
     head = ('<thead><tr><th scope="col" class="shep-ds-ck">Get</th><th scope="col">Role</th>'
             f'<th scope="col">Ready to build{help_button("ds-src-check", "Check")}</th>'
             f'<th scope="col" class="shep-nowrap">Version'
-            f'{help_button("ds-src-version", "Declared version")}</th></tr></thead>')
+            f'{help_button("ds-src-version", "Version")}</th></tr></thead>')
     body = []
     for role in SOURCE_ROLES:
         name = ROLE_NAMES[role]
@@ -683,11 +911,67 @@ def _retryable(job: Optional[Mapping[str, Any]]) -> List[str]:
             if not _kept(_reached(job, i["role"])) and i.get("choice") != "upload"]
 
 
-def _where_from(items: Sequence[Mapping[str, Any]]) -> str:
-    """The line beside Get: where the batch's files come from."""
+def release_address_now(data: Mapping[str, Any], role: str, release: Any,
+                        url: Any = None) -> str | None:
+    """**The address a release Get of `role` would use now** (D1.6, P2-3), with no network
+    read: the one given (`url`), else the release address of the role's first configured
+    address as a new job takes it (`data_locations.source_settings_view`, through
+    `ontology.settings.release_address`, the service's own table); None when the configured
+    source names none, or `release` is not ``YYYY-MM-DD``."""
+    from src.config.kg_sources import RELEASE_TEXT
+    from src.ontology.settings import release_address
+
+    if not isinstance(release, str) or not RELEASE_TEXT.fullmatch(release):
+        return None
+    if isinstance(url, str) and url:
+        return url
+    urls = [str(u) for u in ((data.get("sources") or {}).get(role) or {}).get("urls") or ()]
+    return release_address(role, urls[0], release) if urls else None
+
+
+def kept_already(data: Mapping[str, Any], role: str, release: Any) -> str | None:
+    """The newest ready file of `role` known as `release` (recorded or read now), or None."""
+    return next((str(item.get("sha256")) for item in _ready(data, role)
+                 if release and _known(role, item) == release), None)
+
+
+def release_line(data: Mapping[str, Any], role: str, release: Any, url: Any = None) -> str:
+    """**What a release Get of `role` will do, in words** (D1.7's Get line, P2-3): "HPO
+    release 2026-09-01 from purl.obolibrary.org; kept already as 620f4c4f08ec." from the
+    address it would use now (`release_address_now`), with no network read; where the
+    configured source names no release address, that fact and its need instead. HTML."""
+    name = ROLE_NAMES[role]
+    url = release_address_now(data, role, release, url)
+    if url is None:
+        return r.e(r.need_words(f"give the address of {name} release {release}: the configured "
+                                "source names no release address"))
+    host = urlsplit(url).hostname or url
+    kept = kept_already(data, role, release)
+    said = r.e(f"{name} release {release} from {host}")
+    if kept:
+        said += r.e("; kept already as ") + r.fingerprint_value(
+            kept, what=f"{name} file digest", copy=False)
+    return said + "."
+
+
+def _where_from(items: Sequence[Mapping[str, Any]],
+                data: Mapping[str, Any] | None = None) -> str:
+    """The line beside Get: where the batch's files come from; a release item's own words
+    first (`release_line`; KG K01 commit 5), then the others'. HTML."""
+    releases = [i for i in items if i.get("method") == "release"]
+    if releases:
+        said = " ".join(release_line(data or {}, str(i["role"]), i.get("release"), i.get("url"))
+                        for i in releases)
+        rest = [i for i in items if i.get("method") != "release"]
+        if not rest:
+            return said
+        if all(str(i.get("method")) == "configured" for i in rest):
+            names = ", ".join(ROLE_NAMES[str(i["role"])] for i in rest)
+            return f"{said} {r.e(f'{names} from the configured sources.')}"
+        return f"{said} {_where_from(rest)}"
     methods = [str(i.get("method")) for i in items]
     if all(m == "configured" for m in methods):
-        return FROM_CONFIGURED if len(methods) > 1 else FROM_CONFIGURED_ONE
+        return r.e(FROM_CONFIGURED if len(methods) > 1 else FROM_CONFIGURED_ONE)
     counts = []
     downloads = sum(1 for m in methods if m in ("configured", "url"))
     copies = sum(1 for m in methods if m == "server_file")
@@ -698,7 +982,7 @@ def _where_from(items: Sequence[Mapping[str, Any]]) -> str:
         counts.append(f"{copies} copied from the import folder")
     if checks:
         counts.append(f"{checks} checked where kept")
-    return r.need_words(", ".join(counts))
+    return r.e(r.need_words(", ".join(counts)))
 
 
 def plan(data: Mapping[str, Any], override: Mapping[str, bool], choices: Mapping[str, Any],
@@ -757,11 +1041,17 @@ def plan(data: Mapping[str, Any], override: Mapping[str, bool], choices: Mapping
         else:
             refused = [i["role"] for i in items if i["method"] == "configured"
                        and ((data.get("sources") or {}).get(i["role"]) or {}).get("problem")]
+            # A release item whose configured source names no release address now (P2-3).
+            nowhere = [i for i in items if i["method"] == "release" and release_address_now(
+                data, i["role"], i.get("release"), i.get("url")) is None]
             out.update(act="get", label=f"Get {_files_word(len(items))}", items=items,
-                       interactive=not refused)
+                       interactive=not refused and not nowhere)
             out["line"] = (r.marked_line("neutral", r.need_words(
                 f"change the source of {ROLE_NAMES[refused[0]]} first"), control=GET_ID) if refused
-                else f'<span class="shep-note">{r.e(_where_from(items))}</span>')
+                else r.marked_line("neutral", release_line(data, nowhere[0]["role"],
+                                                           nowhere[0].get("release")),
+                                   words_html=True, control=GET_ID) if nowhere
+                else f'<span class="shep-note">{_where_from(items, data)}</span>')
     if not allowed:
         out.update(interactive=False, ticks_on=False,
                    line=r.phrase_line("d8", control=GET_ID, lock=True))
@@ -825,11 +1115,27 @@ def source_html(data: Mapping[str, Any], role: str, allowed: bool) -> str:
     return r.summary_list([("Configured source", value)]) + "".join(lines)
 
 
-def _receipt_rows(item: Mapping[str, Any]) -> List[Tuple[str, str]]:
+def _receipt_rows(item: Mapping[str, Any], role: str | None = None) -> list[tuple[str, str]]:
+    """A file's facts behind its "Details ›": its release and how it is known, the product
+    its newest receipt recorded and the version it declares as written (KG K01 commit 5,
+    D1.7: the row shows the release, the words here say on what it stands), then where it
+    came from, its size, rows and job; with two receipts or more, each acquisition with
+    what it says of the release (P3-11: one written before K01 says "release not
+    recorded")."""
     receipts = list(item.get("receipts") or ())
     rows: List[Tuple[str, str]] = []
     if receipts:
         newest = receipts[-1]
+        if role in SOURCE_ROLES:
+            facts = file_release(role, item)
+            words, kind = release_words(facts)
+            rows.append((RELEASE_LABEL, r.status_mark(kind, words) if kind else r.e(words)))
+            if facts["products"]:
+                product = list(facts["products"])[-1]
+                named = "" if facts["products"][product] else f" {NAMED_BY_FILE}"
+                rows.append(("Product", r.token_html(product) + r.e(named)))
+            if facts["declared"]:
+                rows.append(("Declared", r.token_html(facts["declared"])))
         locator = newest.get("locator")
         rows.append(("From", r.token_html(locator) if locator else r.e(r.UNKNOWN)))
         rows.append(("Size", r.e(r.size_words(item.get("size_bytes")) or r.NOT_RECORDED)))
@@ -838,7 +1144,11 @@ def _receipt_rows(item: Mapping[str, Any]) -> List[Tuple[str, str]]:
             rows.append(("Rows", r.e(f"{counts['rows']:,}")))
         rows.append(("Job", r.token_html(newest.get("job_id"))))
         if len(receipts) > 1:
-            rows.append(("Acquired", r.e(f"{len(receipts)} times, the same bytes")))
+            each = "".join(
+                f'<span class="shep-ds-sub2">{r.bound_html(str(x.get("acquired_at") or "")[:10])} '
+                f'{r.e(r.acquired_words([x]) or "")}: {r.e(_receipt_release(x))}</span>'
+                for x in reversed(receipts) if isinstance(x, Mapping))
+            rows.append(("Acquired", r.e(f"{len(receipts)} times, the same bytes") + each))
     elif item.get("size_bytes") is not None:
         rows.append(("Size", r.e(r.size_words(item.get("size_bytes")))))
     if item.get("problem"):
@@ -864,25 +1174,28 @@ def _acquired_cell(item: Mapping[str, Any]) -> str:
 _FILE_COLUMNS = 4
 
 
-def _details_row(item: Mapping[str, Any]) -> str:
+def _details_row(item: Mapping[str, Any], role: str | None = None, marks: str = "") -> str:
     """**A file's receipt facts, under its row** (review fix R12S-7, 2026-12-01): one "Details ›"
     on the row's words' edge, its summary list opening across the table's whole width (R-DETAILS;
     the skill's §4: a key-value summary list, its key column 8–12em). Inside the narrow Acquired
     cell the list's key column left its values a few pixels at the display floor (1280 × 720),
-    so they were cut, or broken a character a line ("98 / 8 / by / te / s"). "" with no facts."""
-    rows = _receipt_rows(item)
+    so they were cut, or broken a character a line ("98 / 8 / by / te / s"). "" with no facts.
+    **The file's marks** (`marks_html`; KG K01 commit 5) stand before it, in view: a warning
+    is never folded."""
+    rows = _receipt_rows(item, role)
     if not rows:
         return ""
-    return (f'<tr class="shep-ds-morerow"><td colspan="{_FILE_COLUMNS}">'
+    return (f'<tr class="shep-ds-morerow"><td colspan="{_FILE_COLUMNS}">{marks}'
             f'<details class="shep-more shep-ds-rcpt"><summary>{r.e(r.DETAILS_WORD)}</summary>'
             f"{r.summary_list(rows)}</details></td></tr>")
 
 
 def files_table_html(data: Mapping[str, Any], role: str, choices: Mapping[str, Any],
                      allowed: bool) -> str:
-    """**Files (n)**: each kept file's digest (12 hex, Copy), declared version, check state
-    and how it was acquired, its receipt's facts behind "Details ›" under its row
-    (`_details_row`); a file with no receipt
+    """**Files (n)**: each kept file's digest (12 hex, Copy), release (`release_html`; the
+    version it declares where it has none), check state and how it was acquired, its marks
+    and its receipt's facts behind "Details ›" under its row (`_details_row`); a file with
+    no receipt
     "○ Not checked" with **Check** (operator only), which makes re-checking it this role's
     part of the next Get, said so once chosen. A role whose folder the system refused says
     why, at its stage, with the next step (`Listing.unread`; N3 fix round 1, F2)."""
@@ -891,9 +1204,7 @@ def files_table_html(data: Mapping[str, Any], role: str, choices: Mapping[str, A
     chosen = (choices.get(role) or {}).get("sha256")
     body = []
     for item in files:
-        receipts = item.get("receipts") or ()
-        version_html = r.source_version_html(item.get("declared_version"),
-                                             known=bool(receipts))
+        version_html = release_html(role, item)
         # Each state word whole on its line (the Check button may go under it).
         if item.get("problem"):
             check = f'<span class="shep-nowrap">{r.status_mark("error", "Not usable")}</span>'
@@ -907,7 +1218,7 @@ def files_table_html(data: Mapping[str, Any], role: str, choices: Mapping[str, A
                 check += (f' <button type="button" class="shep-btn shep-ds-checkbtn" '
                           f'data-act="check" data-sha="{r.e(item.get("sha256"))}">{CHECK}</button>')
         digest = r.fingerprint_value(item.get("sha256"), what=f"{name} file digest")
-        more = _details_row(item)
+        more = _details_row(item, role, marks_html(data, role, item))
         joined = ' class="shep-ds-joined"' if more else ""
         body.append(f'<tr{joined}><td class="shep-nowrap">{digest}</td><td class="shep-nowrap">'
                     f'{version_html}</td><td>{check}</td><td>{_acquired_cell(item)}</td></tr>{more}')
@@ -924,7 +1235,7 @@ def files_table_html(data: Mapping[str, Any], role: str, choices: Mapping[str, A
         return (f'<div class="shep-ds-versions">{title}<p class="shep-ds-what">'
                 f"{r.e(NONE_YET_RUNNING if busy else NONE_YET)}</p></div>")
     head = ('<thead><tr><th scope="col">Digest</th>'
-            f'<th scope="col" class="shep-nowrap">Version{help_button("ds-src-version", "Declared version")}</th>'
+            f'<th scope="col" class="shep-nowrap">Version{help_button("ds-src-version", "Version")}</th>'
             f'<th scope="col" class="shep-nowrap">Check{help_button("ds-src-check", "Check")}</th>'
             '<th scope="col">Acquired</th></tr></thead>')
     return (f'<div class="shep-ds-versions">{title}<div class="shep-tbl-wrap">'
@@ -969,8 +1280,13 @@ def failure_html(data: Mapping[str, Any], role: str) -> str:
     if level != "none" and len(urls) > 1 and choice.get("choice") in ("configured", "url"):
         rows.append(("Then", r.e(NOT_TRIED)))
     sent = choice.get("choice") == "upload"
-    then = (way_forward(cause, "add the file from the import folder" if sent else "retry")
-            or (UPLOAD_RETIRED if sent else NEXT_AFTER_FAILURE))
+    # A release item's reason carries its own next step wherever its one address answered
+    # (`acquire._as_asked`, `_status_step`), and a Retry asks the recorded address again, so
+    # "change the source" is no way forward for it: no generic step is added (KG K01 commit 5;
+    # K probe 2's R4, 2026-12-21: two steps were said).
+    generic = (UPLOAD_RETIRED if sent else "" if choice.get("choice") == "release"
+               else NEXT_AFTER_FAILURE)
+    then = way_forward(cause, "add the file from the import folder" if sent else "retry") or generic
     return r.job_state_html("failed", lead, then=then, rows=rows,
                             keep=f"{job.get('job_id')}:{role}")
 
@@ -987,6 +1303,10 @@ def choice_html(data: Mapping[str, Any], role: str, choices: Mapping[str, Any],
     elif method == "adopted":
         words = (f"Chosen for the next Get: the kept file "
                  f"{str(choice.get('sha256') or '')[:r.SHORT_HEX]}, checked where it is.")
+    elif method == "release":
+        # Where from and whether it is kept already is the Get line's (`release_line`).
+        given = ", from the address given" if choice.get("url") else ""
+        words = f"Chosen for the next Get: release {choice.get('release')}{given}."
     else:
         return ""
     back = (' <button type="button" class="shep-link" data-act="configured">'
@@ -1245,12 +1565,17 @@ def draw(data: Mapping[str, Any], role: Any, override: Mapping[str, bool],
         gr.update(**pick_update),
         gr.update(**add_update),
         add_note,
+        # Get a release… (KG K01 commit 5): shown with a role's details; operator only, its
+        # lock and D8's phrase beside it for anyone else (the skill's §3).
+        gr.update(visible=usable and role in SOURCE_ROLES),
+        gr.update(**gated(GET_RELEASE, allowed)),
+        "" if allowed else r.phrase_line("d8", control=REL_OPEN_ID, lock=True),
         drawn,
     ]
 
 
 #: How many components `draw` writes.
-DRAWN = 10
+DRAWN = 13
 
 
 def _on_tick(data: Mapping[str, Any], override: Mapping[str, bool], choices: Mapping[str, Any],
@@ -1338,6 +1663,118 @@ def _on_add(data: Mapping[str, Any], role: Any, pick: Any, override: Mapping[str
     return [choices, override, *draw(data, role, override, choices, access, None, pick)]
 
 
+#: A release any configured source's release address takes, to ask whether it names one.
+_ANY_RELEASE = "2000-01-01"
+
+
+def needs_address(data: Mapping[str, Any], role: str) -> bool:
+    """Whether a release of `role` needs its address given: the configured source names no
+    release address (`release_address_now`; P2-3)."""
+    return release_address_now(data, role, _ANY_RELEASE) is None
+
+
+def release_state(data: Mapping[str, Any], role: Any, text: Any, url: Any,
+                  access: Mapping[str, Any]) -> tuple[str, dict[str, Any]]:
+    """**Get a release…'s fields, as typed**: the line under them (the release's format at all
+    times; then what Choose needs, a refusal of what was typed by the rule the service applies,
+    or what the Get will do, `release_line`) and Choose's update (the gated-button rule)."""
+    from src.config.kg_sources import RELEASE_TEXT
+
+    allowed = bool((access or {}).get("allowed"))
+    release, given = str(text or "").strip(), str(url or "").strip()
+    head = f'<p class="shep-ds-sub2">{r.e(RELEASE_FORMAT)}</p>'
+    if role not in SOURCE_ROLES:
+        return head, gated(CHOOSE, allowed, interactive=False)
+    need = needs_address(data, role)
+    said, ok = "", False
+    if not release:
+        said = r.marked_line("neutral", r.need_words("write the release to get first"),
+                             control=REL_CHOOSE_ID)
+    elif not RELEASE_TEXT.fullmatch(release):
+        said = r.marked_line("error", "This is not a release: write it as YYYY-MM-DD.",
+                             control=REL_CHOOSE_ID)
+    elif need and not given:
+        said = r.marked_line("neutral", r.need_words(
+            "give the release's address: the configured source names no release address"),
+            control=REL_CHOOSE_ID)
+    else:
+        try:
+            if need:
+                check_source_url(given)
+        except ValueError as exc:
+            said = r.marked_line("error", _sentences(f"The address is refused: {exc}"),
+                                 control=REL_CHOOSE_ID)
+        else:
+            said = (f'<p class="shep-ds-what shep-ds-relnote">'
+                    f'{release_line(data, role, release, given if need else None)}</p>')
+            ok = True
+    return head + said, gated(CHOOSE, allowed, interactive=ok)
+
+
+def _on_release_open(view: Any, data: Mapping[str, Any], role: Any, access: Mapping[str, Any],
+                     request: gr.Request) -> list[Any]:
+    """**Get a release…** (D8 first): its fields under it, empty, with the address field only
+    where the configured source names no release address (D1.7); only while this view is
+    shown. Starts nothing."""
+    decision = operator_access(request)
+    if not decision.allowed or view != VIEW or role not in SOURCE_ROLES or not data:
+        return [gr.update()] * 5
+    note, choose = release_state(data, role, "", "", access)
+    return [gr.update(visible=True), gr.update(value=""),
+            gr.update(value="", visible=needs_address(data, role)), gr.update(**choose), note]
+
+
+def _on_release_input(data: Mapping[str, Any], role: Any, text: Any, url: Any,
+                      access: Mapping[str, Any]) -> list[Any]:
+    """The release or its address typed: the line under them and Choose (reads nothing)."""
+    note, choose = release_state(data or {}, role, text, url, access)
+    return [note, gr.update(**choose)]
+
+
+def _on_release_choose(data: Mapping[str, Any], role: Any, text: Any, url: Any,
+                       override: Mapping[str, bool], choices: Mapping[str, Any],
+                       access: Mapping[str, Any], pick: Any, request: gr.Request) -> list[Any]:
+    """**Choose** (D8 first): the release, checked by the service's own rules (``YYYY-MM-DD``,
+    and the address the Get would use now), becomes this role's part of the next Get, ticked,
+    as Add and Check make theirs; its fields close. Starts nothing: Get sends it to
+    `source_acquisition.start`, which plans it again (D1.6)."""
+    decision = operator_access(request)
+    none = [gr.update(), gr.update(), *[gr.update()] * DRAWN, gr.update()]
+    if not decision.allowed or role not in SOURCE_ROLES or not data:
+        return none
+    _note, choose = release_state(data, role, text, url, access)
+    if not choose["interactive"]:
+        return none
+    choice: dict[str, Any] = {"method": "release", "release": str(text).strip()}
+    if needs_address(data, role):
+        choice["url"] = check_source_url(str(url).strip())
+    choices = {**(choices or {}), role: choice}
+    override = {**(override or {}), role: True}
+    return [choices, override, *draw(data, role, override, choices, access, None, pick),
+            gr.update(visible=False)]
+
+
+def _on_release_close(view: Any) -> Any:
+    """Close: Get a release…'s fields fold back under it (only while this view is shown)."""
+    return gr.update(visible=False) if view == VIEW else gr.update()
+
+
+#: After Choose or Close: the focus back on Get a release… once its fields are gone, so it
+#: is never left on a control that is no longer drawn.
+RELEASE_CLOSED_JS = """() => {
+  var from = Date.now();
+  var go = function () {
+    var fields = document.getElementById('__FIELDS__');
+    if (fields && fields.getClientRects().length && Date.now() - from < 5000) {
+      requestAnimationFrame(go); return;
+    }
+    var b = document.getElementById('__OPENER__');
+    if (b && b.getClientRects().length) { b.focus(); }
+  };
+  go();
+}""".replace("__FIELDS__", REL_FIELDS_ID).replace("__OPENER__", REL_OPEN_ID)
+
+
 def _request_items(drawn: Mapping[str, Any]) -> List[source_acquisition.RequestItem]:
     """The drawn batch as the service takes it: exactly the items the screen showed."""
     out = []
@@ -1345,9 +1782,10 @@ def _request_items(drawn: Mapping[str, Any]) -> List[source_acquisition.RequestI
         method = item.get("method")
         out.append(source_acquisition.RequestItem(
             role=item["role"], method=method,
-            url=item.get("url") if method == "url" else None,
+            url=item.get("url") if method in ("url", "release") else None,
             intake_name=item.get("intake_name") if method == "server_file" else None,
-            sha256=item.get("sha256") if method == "adopted" else None))
+            sha256=item.get("sha256") if method == "adopted" else None,
+            release=item.get("release") if method == "release" else None))
     return out
 
 
@@ -1559,6 +1997,49 @@ def _add_group() -> AddGroup:
     return AddGroup(box=box, pick=pick, add=add, note=note)
 
 
+class ReleaseGroup(NamedTuple):
+    """**Get a release…** as the view wires it: its box, the opener and its phrase, its
+    fields (the release, the address, Choose, Close) and their line."""
+
+    box: Any
+    opener: Any
+    opener_note: Any
+    fields: Any
+    text: Any
+    url: Any
+    choose: Any
+    close: Any
+    note: Any
+
+
+def _release_group() -> ReleaseGroup:
+    """**Get a release…** (KG K01 commit 5, D1.7), in the details under the files, before Add
+    a file: the opener, and under it, once opened, the release (and, where the configured
+    source names no release address, the address), Choose and Close in one bar, and the
+    bar's line (`release_state`)."""
+    with gr.Column(elem_classes=["shep-ds-form", "shep-ds-src-rel"], elem_id="shep-ds-src-relbox",
+                   visible=False) as box:
+        with gr.Row(elem_classes=["shep-bar", "shep-ds-relopen"]):
+            with gr.Row(elem_classes=["shep-grp"]):
+                opener = gr.Button(GET_RELEASE, variant="secondary", elem_id=REL_OPEN_ID, scale=0)
+                opener_note = plain_html("", elem_id="shep-ds-src-rel-open-note",
+                                         elem_classes=["shep-beside"])
+        with gr.Column(visible=False, elem_id=REL_FIELDS_ID, elem_classes=["shep-ds-relfields"]) as fields:
+            with gr.Row(elem_classes=["shep-bar", "shep-ds-relbar"]):
+                with gr.Row(elem_classes=["shep-grp"]):
+                    text = gr.Textbox(label=RELEASE_LABEL, max_lines=1, elem_id=REL_TEXT_ID,
+                                      elem_classes=["shep-w-name"])
+                    url = gr.Textbox(label=ADDRESS_LABEL, max_lines=1, visible=False,
+                                     elem_id=REL_URL_ID, elem_classes=["shep-w-path"])
+                with gr.Row(elem_classes=["shep-grp", "shep-ds-relacts"]):
+                    choose = gr.Button(CHOOSE, variant="secondary", interactive=False,
+                                       elem_id=REL_CHOOSE_ID, scale=0)
+                    close = gr.Button(CLOSE, variant="secondary", elem_id=REL_CLOSE_ID, scale=0)
+            note = plain_html("", elem_id="shep-ds-src-rel-note", elem_classes=["shep-bar-note"])
+    return ReleaseGroup(box=box, opener=opener, opener_note=opener_note, fields=fields, text=text,
+                        url=url, choose=choose, close=close, note=note)
+
+
 def create_sources_view(ctx: Any, host: SourcesHost) -> SourcesView:
     """Build Datasets › Sources inside the Datasets page's row (`host`: the page's states),
     wire its events, and return what the page switches and draws (`SourcesView`)."""
@@ -1596,6 +2077,7 @@ def create_sources_view(ctx: Any, host: SourcesHost) -> SourcesView:
         with gr.Column(elem_classes=["shep-ds-scroll", "shep-ds-src-bd"], elem_id="shep-ds-src-side-body"):
             details = plain_html(details_html({}, None, {}, False), elem_id="shep-ds-src-details",
                                  js_on_load=_DETAILS_JS)
+            rel = _release_group()
             adding = _add_group()
             add_box, pick, add, add_note = adding.box, adding.pick, adding.add, adding.note
     with gr.Column(visible=False, elem_classes=["shep-panel", "shep-sized", "shep-ds-details-panel"],
@@ -1618,7 +2100,8 @@ def create_sources_view(ctx: Any, host: SourcesHost) -> SourcesView:
                 close = gr.Button(CLOSE, variant="secondary", elem_id="shep-ds-src-close",
                                   scale=0)
 
-    drawn_outputs = [table, get, cancel, note, details, add_box, pick, add, add_note, drawn]
+    drawn_outputs = [table, get, cancel, note, details, add_box, pick, add, add_note, rel.box,
+                     rel.opener, rel.opener_note, drawn]
     assert len(drawn_outputs) == DRAWN
 
     def _redraw(view, role, override_, choices_, access, said_, pick_):
@@ -1644,7 +2127,7 @@ def create_sources_view(ctx: Any, host: SourcesHost) -> SourcesView:
         addresses shown, A03)."""
         key = _event_data(evt).get("key")
         if key not in SOURCE_ROLES or not data:
-            return [gr.update()] * (1 + DRAWN + 4)
+            return [gr.update()] * (1 + DRAWN + 5)
         drafts_ = dict(drafts_ or {})
         form_updates = [gr.update(), gr.update(), gr.update(), gr.update()]
         if opened and role in SOURCE_ROLES and key != role:
@@ -1653,12 +2136,15 @@ def create_sources_view(ctx: Any, host: SourcesHost) -> SourcesView:
             shown = form_text(data, key, drafts_)
             form_updates = [drafts_, form_head_html(key), gr.update(value=shown),
                             urls_check_html(shown)]
-        return [key, *draw(data, key, override_, choices_, access or {}, said_, None),
+        # Get a release…'s fields are the role's they were opened for: another role closes them.
+        fields = gr.update(visible=False) if key != role else gr.update()
+        return [key, fields, *draw(data, key, override_, choices_, access or {}, said_, None),
                 *form_updates]
 
     table.click(_on_row, inputs=[data_state, role_state, override, choices, host.access, said,
                                  form_open, urls, drafts],
-                outputs=[role_state, *drawn_outputs, drafts, form_head, urls, urls_note],
+                outputs=[role_state, rel.fields, *drawn_outputs, drafts, form_head, urls,
+                         urls_note],
                 show_progress="hidden", trigger_mode="multiple", **host.selection) \
         .then(lambda data, role, text: save_note_html(data, role, text),
               inputs=[data_state, role_state, urls], outputs=[save_note], show_progress="hidden")
@@ -1674,6 +2160,23 @@ def create_sources_view(ctx: Any, host: SourcesHost) -> SourcesView:
               inputs=[data_state, role_state, urls], outputs=[save_note], show_progress="hidden")
     picked(pick)(_on_pick, inputs=[data_state, role_state, pick, host.access],
                  outputs=[add, add_note], show_progress="hidden")
+    # Get a release… (KG K01 commit 5): open, type, Choose (the role's part of the next Get), Close.
+    rel.opener.click(_on_release_open, inputs=[host.view, data_state, role_state, host.access],
+                     outputs=[rel.fields, rel.text, rel.url, rel.choose, rel.note],
+                     show_progress="hidden", **host.selection)
+    for field in (rel.text, rel.url):
+        field.input(_on_release_input, inputs=[data_state, role_state, rel.text, rel.url,
+                                               host.access],
+                    outputs=[rel.note, rel.choose], show_progress="hidden",
+                    trigger_mode="always_last")
+    rel.choose.click(_on_release_choose, inputs=[data_state, role_state, rel.text, rel.url,
+                                                 override, choices, host.access, pick],
+                     outputs=[choices, override, *drawn_outputs, rel.fields],
+                     show_progress="hidden", **host.selection) \
+        .then(None, js=RELEASE_CLOSED_JS, queue=False)
+    rel.close.click(_on_release_close, inputs=[host.view], outputs=[rel.fields],
+                    show_progress="hidden", **host.selection) \
+        .then(None, js=RELEASE_CLOSED_JS, queue=False)
     add.click(_on_add, inputs=[data_state, role_state, pick, override, choices, host.access],
               outputs=[choices, override, *drawn_outputs], show_progress="hidden",
               **host.selection).then(**ctx.chip_refresh)
@@ -1804,11 +2307,26 @@ PAGE_CSS = f"""
 {_PAGE} .shep-ds-src-bd .shep-link:hover {{ text-decoration: underline; }}
 {_PAGE} .shep-ds-src-bd .shep-link:disabled {{ color: var(--shep-disabled-text); cursor: default; text-decoration: none; }}
 {_PAGE} .shep-ds-choice .shep-link {{ margin-left: var(--shep-space-2); }}
+/* A file's marks (KG K01 commit 5): lines under its row, before its "Details ›", at the measure. */
+{_PAGE} .shep-ds-mark {{ max-width: var(--shep-measure); }}
+{_PAGE} .shep-ds-mark + .shep-ds-mark {{ margin-top: 2px; }}
+/* Get a release…: the opener a group of its own under the files, its fields' bar as Add's. */
+{_PAGE} .shep-ds-src-rel {{ padding-top: var(--shep-space-3) !important; }}
+{_PAGE} .shep-ds-relbar {{ align-items: flex-end !important; justify-content: flex-start !important; }}
+{_PAGE} .shep-ds-relbar .block, {_PAGE} .shep-ds-relopen .block {{
+  padding-inline: 0 !important; margin-inline: 0 !important;
+}}
 """
 
 
 __all__ = [
     "ADD",
+    "GET_RELEASE",
+    "file_release",
+    "marks_html",
+    "release_html",
+    "release_line",
+    "release_state",
     "ALLOWED_HOSTS_REF",
     "CANCEL_DOWNLOAD",
     "CHANGE_SOURCE",

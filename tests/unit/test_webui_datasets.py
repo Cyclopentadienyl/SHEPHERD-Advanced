@@ -3702,3 +3702,32 @@ def test_a_date_and_its_time_part_only_between_them_and_no_page_rule_holds_a_tag
     assert not re.search(r"\.shep-panel-hd h2[^{]*\{[^}]*anywhere", own)
     assert not re.search(r"#shep-ds-details \.shep-v[^{]*\{", own)
     assert ".shep-tag" not in dsp.PAGE_CSS
+
+
+def test_sources_get_a_release_is_wired_in_the_selection_group_and_writes_only_with_its_view():
+    """KG K01 commit 5 (BACKLOG 123, 2026-12-21; the K01-K03 design, D1.7): Get a release…'s
+    opener, Choose and Close write their fields in the Datasets selection group, the opener and
+    Close only while Sources is the view shown (as Change source… and Close do); Choose spends
+    nothing and starts nothing: it writes the role's choice, its tick and the view's drawing,
+    and the focus goes back to the opener once the fields are gone; a role chosen in the list
+    closes the fields it opened for another."""
+    from src.webui.components import sources_view as sv
+    from tests.fixtures.datasets_states import clicked
+
+    demo, _ctx, fns = _page()
+    fields = _elem(demo, sv.REL_FIELDS_ID)
+    view = _elem(demo, "shep-ds-view")
+    writers = {fn.name: fn for fn in demo.fns.values() if fn.fn is not None and fields in fn.outputs}
+    assert set(writers) == {"_on_release_open", "_on_release_choose", "_on_release_close", "_on_row"}
+    for name, fn in writers.items():
+        assert (fn.concurrency_id, fn.concurrency_limit) == (dsp.DATASETS_SELECTION, 1), name
+    assert view in writers["_on_release_open"].inputs and view in writers["_on_release_close"].inputs
+    assert sv._on_release_close(dsp.WORKSPACES) == gr.update()
+    assert sv._on_release_close(sv.VIEW) == gr.update(visible=False)
+    choose = [fn.name for fn in clicked(demo, sv.REL_CHOOSE_ID)]
+    assert choose[0] == "_on_release_choose" and "_on_get" not in choose
+    steps = [fn for fn in demo.fns.values() if fn.fn is None and fn.js == sv.RELEASE_CLOSED_JS]
+    assert len(steps) == 2      # after Choose and after Close
+    # The draw's three new outputs are the group's box, its opener and the opener's phrase.
+    box, opener = _elem(demo, "shep-ds-src-relbox"), _elem(demo, sv.REL_OPEN_ID)
+    assert box in fns["_on_add"].outputs and opener in fns["_on_add"].outputs
