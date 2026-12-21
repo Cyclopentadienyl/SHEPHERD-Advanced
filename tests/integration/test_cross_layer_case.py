@@ -18,6 +18,12 @@ naming each stored file by its digest (``--source``), as an operator or the serv
   warning mark for another phenotype.hpoa file of one release (part 2, the Sources page), and a refused receipt
   said by its class, with no system text (N3's words, at integration).
 
+*2026-12-21, after the N3 merge (`0dee47b4`, BACKLOG 122 into `wt/k`):* the integration moved two cells. Today's
+column pinned the system's text in a refused receipt's problem (N3's finding); the merged head says that read by its
+class, the receipt named, with the class's step, so today's pin now states that. K01's column test for a refused
+receipt passes, and its strict mark is removed. The build's own refused read of phenotype.hpoa is not among N3's
+sources: its traceback pin below is unchanged.
+
 E6's ranking, E7a and E8 need a training run or an older version's code: `tests/fixtures/cross_layer/run_case.py`
 runs them as a script on the step's local combined copy (the fixture's README).
 
@@ -337,7 +343,11 @@ class TestABrokenReadToday:
     def test_a_refused_receipt_makes_its_file_unusable_and_nothing_takes_its_place(self, case):
         """Today the refused receipt's file is listed not usable, its problem naming the receipt and carrying
         the system's text (observed: ``(<strerror>)``, a finding N3 fixes, BACKLOG 122); no other phenotype.hpoa
-        file resolves for its digest; restored, the listing is as before. K01's column below says it by class."""
+        file resolves for its digest; restored, the listing is as before. K01's column below says it by class.
+
+        *2026-12-21, moved by the integration (the N3 merge, `0dee47b4`):* the merged head says the refused read
+        by its class, the receipt named by its file, then the class's step, and never the system's text; this
+        pin states that now. The rest of the cell is as before."""
         from src.api.services import server_lists
 
         base = case.digests["base"]["phenotype_hpoa"]
@@ -350,7 +360,10 @@ class TestABrokenReadToday:
                                             environ={"SHEPHERD_SOURCES_DIR": str(case.store)})
         [refused] = [item for item in during if item["sha256"] == base]
         assert not refused["buildable"] and receipt.name in refused["problem"]
-        assert MARKER in refused["problem"], "observed today: the system's text (N3's finding)"
+        assert refused["problem"] == (
+            f"the receipt {receipt.name} cannot be read (permission to read it is denied); Ask the "
+            "administrator to check the file's permissions, then try again."), refused["problem"]
+        assert MARKER not in refused["problem"]
         assert [item for item in during if item["sha256"] != base] == \
             [item for item in before if item["sha256"] != base]
         assert _listing(case) == before
@@ -506,10 +519,10 @@ class TestK01Column:
         html = sources_view.files_table_html(data, "phenotype_hpoa", {}, True)
         assert "Another phenotype.hpoa file says release 2026-09-01 too" in html
 
-    @pytest.mark.xfail(strict=True, raises=AssertionError,
-                       reason="N3's refusal classes (BACKLOG 122), at integration with K01 part 2: a refused "
-                              "receipt said by its class, never the system's text")
     def test_broken_read_a_refused_receipt_is_said_by_its_class(self, case):
+        """N3's refusal classes (BACKLOG 122): a refused receipt said by its class, never the system's text.
+        *2026-12-21:* it passes since the N3 merge (`0dee47b4`), and its strict mark ("at integration with K01
+        part 2") is removed."""
         base = case.digests["base"]["phenotype_hpoa"]
         [receipt] = (case.store / "phenotype_hpoa" / base).glob("receipt-*.json")
         with _refused(receipt):
