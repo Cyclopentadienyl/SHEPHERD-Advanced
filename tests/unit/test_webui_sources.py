@@ -2799,3 +2799,23 @@ def test_get_a_release_of_a_role_whose_configured_source_is_refused_says_what_th
     dimmed = sv.plan(unread, {"hpo": True}, given_choice, OPERATOR)
     assert dimmed["interactive"] is False
     assert "Change the source of HPO first." in _said(dimmed["line"])
+
+# ---------------------------------------------------------------------------
+# K01 part 2, fix round 2 (BACKLOG 123, 2026-12-21): F6, F9, P3-2, P3-3, P3-4
+# ---------------------------------------------------------------------------
+def test_more_releases_counts_a_ready_file_whose_receipts_disagree(releases):
+    """**F6**: a role's Version says "+N more" while ready files of another release are kept; a
+    ready file whose receipts disagree (two release Gets recorded two releases for its bytes) is
+    such a file, one more, whichever of its releases it is. At ba21901c it was left out (its
+    release is not one), so the row read "2026-09-01 (asked)" with nothing after it while the
+    file of releases 2026-06-01 and 2026-08-01 was ready (the UI probe's F6)."""
+    data = sv.read_sources(operator=True)
+    [genes] = [f for f in data["files"] if f["role"] == "genes_to_phenotype"]
+    asked = {**genes, "sha256": "e" * 64, "receipts": genes["receipts"][-1:]}
+    torn = {**genes, "receipts": [{**genes["receipts"][0], "release": "2026-06-01"},
+                                  {**genes["receipts"][-1], "acquired_at": "2026-12-01T00:00:00Z",
+                                   "release": "2026-08-01", "release_request": "2026-08-01"}]}
+    files = [f for f in data["files"] if f["role"] != "genes_to_phenotype"] + [asked, torn]
+    html = sv.roles_table_html({**data, "files": files}, None, {}, {}, ticks_on=True)
+    assert sv.file_release("genes_to_phenotype", torn)["basis"] == "disagree"
+    assert _version(html, "genes_to_phenotype") == "2026-09-01 (asked) +1 more"

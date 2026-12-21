@@ -832,16 +832,28 @@ def marks_html(data: Mapping[str, Any], role: str, item: Mapping[str, Any]) -> s
     return "".join(f'<div class="shep-ds-mark">{line}</div>' for line in lines)
 
 
+def _release_of(role: str, item: Mapping[str, Any]) -> Any:
+    """What a ready file counts as in "+N more": its release (recorded or read now), the
+    releases its receipts disagree on, as one (a file of another release, which one not known),
+    or None when not known."""
+    facts = file_release(role, item)
+    if facts["basis"] == "disagree":
+        return tuple(facts.get("releases") or ())
+    return facts["release"]
+
+
 def version_cell(data: Mapping[str, Any], role: str) -> str:
     """A row's **Version**: its newest ready file's release (recorded, else read now, else
     the version it declares as before: `release_html`; KG K01 commit 5, D1.7), "+1 more"
     while ready files of another release are kept, "○ Not declared" when it names none
-    (never "—"), and the dash's one meaning, no value, with no ready file."""
+    (never "—"), and the dash's one meaning, no value, with no ready file. A ready file whose
+    receipts disagree counts as another release (K01 part 2, fix round 2, F6: it was left out
+    of "+N more", as a file of no release, though its receipts record two)."""
     ready = _ready(data, role)
     if not ready:
         return f'<span class="shep-muted">{r.NO_VALUE}</span>'
     shown = _known(role, ready[0])
-    more = {_known(role, item) for item in ready[1:]} - {None, shown}
+    more = {_release_of(role, item) for item in ready[1:]} - {None, shown}
     tail = (f' <span class="shep-muted">{r.e(MORE_RELEASES.format(n=len(more)))}</span>'
             if more else "")
     return release_html(role, ready[0]) + tail
