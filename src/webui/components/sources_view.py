@@ -276,6 +276,8 @@ RELEASE_WORDS = {"declared": "{release} (declared)",
 SHORT_BASIS = {"requested": "(asked)", "read_now": "(read now)"}
 #: A declaration the release rule does not read as a release (P2-4), never guessed.
 NOT_A_RELEASE = "Declares {declared}; not read as a release"
+#: The same in a Version cell, its shortest form (`declared_html`; K01 part 2, fix round 4).
+DECLARES = "Declares {declared}"
 #: No release: the file declares none and none was asked.
 NOT_KNOWN = "Not known"
 #: A receipt's release facts this version cannot read (D1.5), or a read the system refused.
@@ -318,7 +320,8 @@ TOPIC_HELP = {
     ),
     "ds-src-version": (
         "Version",
-        "The release a file belongs to, else the version it declares.\n"
+        # K01 part 2, fix round 4 (D, 2026-12-21): the lead says the cell's second kind of value.
+        'The release a file belongs to, or "Declares …" for a version not read as one.\n'
         "- (read now): read now from what an older receipt says, never written\n"
         "- (asked): the file declares none; a release Get asked for it\n"
         "- Not declared: the file names no version\n"
@@ -755,7 +758,14 @@ def release_html(role: str, item: Mapping[str, Any]) -> str:
     the file does not declare and "(read now)" after one read now (D1.12: weaker than
     declared, labelled everywhere); "▲ Receipts disagree" for two recorded releases; else the
     version it declares as before (`renderers.source_version_html`), so a store with no
-    release facts reads as it did."""
+    release facts reads as it did. **A declared version the release rule does not read as a
+    release is said as one** (`declared_html`: "Declares 2026-09-02"; K01 part 2, fix round 4,
+    the fourth probe's D; BACKLOG 123, 2026-12-21): phenotype.hpoa's ``#version:`` from a
+    receipt written before K01, whose release (its ``#hpo-version:``) the listing never reads
+    (D1.12), read "2026-09-02" here under an ⓘ that says the release, where the build form and
+    Workspaces said its release, 2026-08-01."""
+    from src.config.kg_sources import release_of
+
     facts = file_release(role, item)
     if facts["basis"] == "disagree":
         return r.status_mark("warn", RECEIPTS_DISAGREE)
@@ -763,7 +773,23 @@ def release_html(role: str, item: Mapping[str, Any]) -> str:
         tail = SHORT_BASIS.get(facts["basis"], "")
         return r.bound_html(facts["release"]) + (
             f' <span class="shep-muted">{r.e(tail)}</span>' if tail else "")
-    return r.source_version_html(facts["declared"], known=bool(_receipts(item)))
+    declared = facts["declared"]
+    if isinstance(declared, str) and declared and release_of(role, declared)[0] is None:
+        return declared_html(declared)
+    return r.source_version_html(declared, known=bool(_receipts(item)))
+
+
+def declared_html(declared: str) -> str:
+    """**A declared version the release rule does not read as a release, in a Version cell**
+    (K01 part 2, fix round 4, the fourth probe's D; BACKLOG 123, 2026-12-21), never as a
+    release: "Declares 2026-09-02", the shortest form of D1.7's row words (`NOT_A_RELEASE`,
+    "Declares 2026-09-02; not read as a release") the cell allows, since Sources' Version
+    cells keep a value on one line (as "2026-09-01 (read now) +1 more"); those words whole,
+    with the declaration as written, are its title, and the Version ⓘ says the kind. Its last
+    path part is shown (`renderers.release_words`), as a declared version always was."""
+    shown = r.release_words(declared) or declared
+    return (f'<span title="{r.e(NOT_A_RELEASE.format(declared=declared))}">'
+            f"{r.bound_html(DECLARES.format(declared=shown))}</span>")
 
 
 def release_words(facts: Mapping[str, Any]) -> tuple[str, str]:
@@ -2436,6 +2462,7 @@ __all__ = [
     "file_release",
     "marks_html",
     "release_html",
+    "declared_html",
     "release_line",
     "release_state",
     "ALLOWED_HOSTS_REF",

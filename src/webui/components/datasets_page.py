@@ -180,13 +180,16 @@ USE_NOTE = ("Selects it in your Training run bar, for this browser tab only, and
 #: skill's §7: the markers stay visible text, the bubble explains them).
 PAGE_HELP = {
     # A workspace's Sources (n): the Version its build recorded (K01 part 2, fix round 1, F1).
+    # K01 part 2, fix round 4 (D2, 2026-12-21): which kind of value each cell holds, the store's
+    # receipt now after "Not recorded at build" among them.
     "ds-ws-src-version": (
         "Version",
-        "The release each file had at build, else the version it declares.\n"
-        "- (asked) after it: the file declares none, and a release Get asked for it\n"
-        "- (read now) after it: read from what an older receipt says, never written\n"
+        "The release each file had at build, as recorded, else what it declares.\n"
+        "- (asked): it declares none, and a release Get asked for it\n"
+        "- (read now): read from an older receipt's facts, never written\n"
         "- recorded at build, or where it was built: its build record says so\n"
-        "- an Unknown mark: no receipt says what was checked\n"
+        "- Not recorded at build · kept here as …: this server's receipt now\n"
+        "An Unknown mark: no receipt says what was checked.\n"
         "The digest, not this word, says which bytes a workspace used.",
     ),
     "datasets-in-use": (
@@ -679,6 +682,12 @@ SOURCES_NOT_KEPT_NEXT = "Import its workspace package with the source files to k
 RECORDED_AT_BUILD = "recorded at build"
 RECORDED_THERE = "recorded where it was built"
 BUILT_BY_PATH = "Built from files named by path: no receipt"
+#: A file whose build record holds no release of it and that this store keeps (D2; K01 part 2,
+#: fix round 4, 2026-12-21): that first, then this server's receipt now (`KEPT_HERE_AS`).
+NOT_RECORDED_AT_BUILD = "Not recorded at build"
+KEPT_HERE_AS = "kept here as"
+KEPT_HERE = "kept here:"
+KEPT_HERE_UNDECLARED = "kept here, not declared"
 #: The ⓘ of Sources (n)'s Version, the column's own (K01 part 2, fix round 1, F1: it was Sources'
 #: text, "The release a file belongs to, else the version it declares", over cells that read
 #: the version each file declares).
@@ -735,7 +744,19 @@ def recorded_version_html(row: Mapping[str, Any], role: Any, digest: Any, *,
     receipts of (named by path or found: the gene file, MONDO) that this store keeps (`item`, its
     listing item) reads as Datasets › Sources reads it (`sources_view.release_html`); it read the
     version it declares alone, "○ Not declared" for a gene file kept with a receipt asked
-    2026-09-01, where Sources and the build form said "2026-09-01 (asked)" and "2026-09-01".*"""
+    2026-09-01, where Sources and the build form said "2026-09-01 (asked)" and "2026-09-01".*
+    *K01 part 2, fix round 4 (the fourth probe's D2, 2026-12-21; revises fix round 3): the cell
+    reads the build record alone. A file it holds no release of that this store keeps says that
+    first, then the store's value as this server's receipt now: "○ Not recorded at build · kept
+    here as 2026-09-01 (asked)" (the gene file named by path or found), never the store's value
+    alone, which read as if the build had recorded it (a receipt asked after the build too). An
+    ontology named by path or found reads the release its dataset record's declaration (the
+    version it declared, recorded at build) gives by the release rule, as the build's HPO trio
+    reads HPO's, kept here or not ("2026-11-03", ", recorded at build" once it is not kept); a
+    declaration the rule does not read as a release is said as one
+    (`sources_view.declared_html`).*"""
+    from src.config.kg_sources import ONTOLOGY_ROLES, release_of
+
     section = (row.get("build") or {}).get("sources")
     roles = section.get("roles") if isinstance(section, Mapping) else None
     entry = roles.get(role) if isinstance(roles, Mapping) else None
@@ -754,21 +775,48 @@ def recorded_version_html(row: Mapping[str, Any], role: Any, digest: Any, *,
     by_path = (r.status_mark("neutral", BUILT_BY_PATH)
                if not store_named and not kept and role in r.ANNOTATION_ROLES else "")
     release, basis = _recorded_release(section, str(role), facts)
+    declared = facts["declared"]
+    if release is None and not receipts and role in ONTOLOGY_ROLES:
+        # Named by path or found: the release the version it declared gives by the release rule,
+        # as its dataset record holds that version (fix round 4, D2), as the trio reads HPO's.
+        declared = _recorded_declaration(row, str(role), digest)
+        if declared is not None:
+            release, basis = release_of(str(role), declared)
     if release:
         short = sv.SHORT_BASIS.get(str(basis), "")
         said = (r.bound_html(f"{release}{tail}") if not short
                 else r.bound_html(release) + f' <span class="shep-muted">{r.e(short)}</span>'
                 + r.e(tail))
         return f"{said} {by_path}" if by_path else said
-    if not receipts:
-        # Kept here, with nothing recorded of its release: the store's words for it, as Sources'.
-        return by_path or (sv.release_html(str(role), item) if item is not None else None)
-    declared = facts["declared"]
     if isinstance(declared, str) and declared:
-        shown = r.release_words(declared) or declared
-        title = f' title="{r.e(declared)}"' if shown != declared else ""
-        return f"<span{title}>{r.bound_html(f'{shown}{tail}')}</span>"
+        # A declaration the release rule does not read as a release: said as one (fix round 4, D).
+        return sv.declared_html(declared) + r.e(tail)
+    if not receipts:
+        # The record holds nothing of its release (named by path or found: the gene file). Kept
+        # here: that first, then this server's receipt now (fix round 4, D2), never the store's
+        # value alone, as if the build had recorded it.
+        if by_path or item is None:
+            return by_path or None
+        now = sv.file_release(str(role), item)
+        if now["release"]:
+            kept_now = f"{r.e(KEPT_HERE_AS)} {sv.release_html(str(role), item)}"
+        elif now["basis"] != "disagree" and not now["declared"]:
+            kept_now = r.e(KEPT_HERE_UNDECLARED)
+        else:
+            kept_now = f"{r.e(KEPT_HERE)} {sv.release_html(str(role), item)}"
+        return r.status_mark("neutral", NOT_RECORDED_AT_BUILD) + r.SEP + kept_now
     return r.status_mark("neutral", f"{r.NOT_DECLARED}{tail}")
+
+
+def _recorded_declaration(row: Mapping[str, Any], role: str, digest: Any) -> str | None:
+    """The version `role`'s file with `digest` declared, as the workspace's dataset record holds
+    it (``facts.sources``: `workspaces.record_sources`), recorded at build; None for none."""
+    for entry in (row.get("facts") or {}).get("sources") or ():
+        if (isinstance(entry, Mapping) and entry.get("role") == role
+                and entry.get("digest") == digest):
+            declared = entry.get("declared_version")
+            return declared if isinstance(declared, str) and declared else None
+    return None
 
 
 def sources_group_html(data: Mapping[str, Any], row: Mapping[str, Any], *,

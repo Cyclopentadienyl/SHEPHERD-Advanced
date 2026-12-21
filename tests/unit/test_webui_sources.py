@@ -2627,15 +2627,20 @@ def test_release_words_are_escaped_and_release_words_read_todays_forms_as_before
 def test_a_store_with_no_release_facts_reads_its_versions_as_before(store):
     """The `store` fixture's receipts record no release and declare bare dates, which the
     release rule does not read as releases: the list's Version cells and the files' are
-    exactly today's (`renderers.source_version_html`)."""
+    exactly today's (`renderers.source_version_html`). *K01 part 2, fix round 4 (the fourth
+    probe's D; BACKLOG 123, 2026-12-21): such a declaration is said as one, "Declares 2026-09-01"
+    (`sources_view.declared_html`, D1.7's row words in their shortest form, whole in its title),
+    never as a release under an ⓘ that says the release; no mark and no "(read now)" as before.*"""
     data = sv.read_sources(operator=True)
     html = sv.roles_table_html(data, None, {}, {}, ticks_on=True)
     for role, version in (("hpo", "2026-09-01"), ("mondo", "2026-11-03"),
                           ("phenotype_hpoa", "2026-09-02")):
         cell = re.findall(r"<td[^>]*>(.*?)</td>", _row(html, role), re.S)[-1]
-        assert cell == r.source_version_html(version), role
+        assert cell == sv.declared_html(version), role
+        assert _text(cell) == f"Declares {version}", role
+        assert f'title="Declares {version}; not read as a release"' in cell, role
         files = sv.files_table_html(data, role, {}, True)
-        assert f'<td class="shep-nowrap">{r.source_version_html(version)}</td>' in files, role
+        assert f'<td class="shep-nowrap">{sv.declared_html(version)}</td>' in files, role
         assert "shep-ds-mark" not in files and "(read now)" not in files
     assert r.NO_VALUE in _row(html, "genes_to_phenotype")
 

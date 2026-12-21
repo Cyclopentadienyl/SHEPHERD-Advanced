@@ -2263,17 +2263,21 @@ def test_the_details_list_the_sources_joined_by_digest_to_the_receipts(built, tm
     # K01 part 2, fix round 2 (P2-1, 2026-12-21): the fixture's build named its files by path and
     # recorded the HPO trio it parsed, so its disease annotations read the release the build
     # parsed (2026-09-01), never the version they declare (2026-09-02).
+    # K01 part 2, fix round 4 (D2, 2026-12-21): the gene file, of which its record holds no
+    # release, says so first, then this server's receipt now (the record's words alone).
     assert rows == [f"MONDO 2026-11-03 {d['mondo'][:12]} From the import folder",
                     f"HPO 2026-09-01 {d['hpo'][:12]} From the import folder",
                     f"Disease annotations 2026-09-01 {d['phenotype_hpoa'][:12]} From the import folder",
-                    f"Gene annotations ○ Not declared {d['genes_to_phenotype'][:12]} From the import folder"]
+                    f"Gene annotations ○ {dsp.NOT_RECORDED_AT_BUILD} · {dsp.KEPT_HERE_UNDECLARED} "
+                    f"{d['genes_to_phenotype'][:12]} From the import folder"]
     assert _text(html).startswith("Sources (4)")
     # The store no longer holds the files: the record's releases, each file not kept here.
     monkeypatch.setenv("SHEPHERD_SOURCES_DIR", str(tmp_path))
     data = dsp.read_datasets()
     html = dsp.sources_group_html(data, data["rows"][0])
     rows = [_text(row) for row in re.findall(r"<tr>(.*?)</tr>", html)][1:]
-    assert rows[0] == f"MONDO 2026-11-03 {d['mondo'][:12]} ○ {r.NOT_KEPT_HERE}"
+    # K01 part 2, fix round 4 (D2, 2026-12-21): its record's release, as recorded at build.
+    assert rows[0] == f"MONDO 2026-11-03, {dsp.RECORDED_AT_BUILD} {d['mondo'][:12]} ○ {r.NOT_KEPT_HERE}"
     # KG K01 commit 6 (D1.11): the fixture's build named its files by path, as its build record
     # says, so an annotation file no longer kept reads that no receipt said its version.
     # K01 part 2, fix round 2 (P2-1, 2026-12-21): after the release its record says it had.
@@ -2431,7 +2435,9 @@ def test_a_kept_file_whose_role_folder_the_system_refuses_is_said_so_never_absen
     # cell reads the release its build record says, as recorded where it was built.
     hpo = f"HPO 2026-09-01, {dsp.RECORDED_THERE} {d['hpo'][:12]}"
     assert f"{hpo} ✕ {r.FOLDER_UNREAD}" in group, group
-    assert f"MONDO 2026-11-03 {d['mondo'][:12]} From the import folder" in group
+    # K01 part 2, fix round 4 (D2, 2026-12-21): MONDO, named by path, reads the release its
+    # record's declaration gives, as recorded where it was built, as HPO does.
+    assert f"MONDO 2026-11-03, {dsp.RECORDED_THERE} {d['mondo'][:12]} From the import folder" in group
     assert r.NOT_KEPT_HERE not in group and dsp.SOURCES_NOT_KEPT_NEXT not in group, group
     # The refusal ends the group's facts; Build from these sources… (KG K01 commit 6), locked
     # for this request's default access, closes the group after them.
@@ -4469,12 +4475,16 @@ def test_workspaces_version_reads_the_record_for_every_k01_built_file_whatever_n
     # K01 part 2, fix round 3 (the third probe's D, 2026-12-21): the two the record holds no release
     # of read as Sources reads the file kept here ("(read now)", "(asked)"), no longer the version
     # they declare alone ("2026-11-03", "○ Not declared").
+    # K01 part 2, fix round 4 (the fourth probe's D2, 2026-12-21): the record alone. MONDO by the
+    # release the version its dataset record holds gives (as the trio reads HPO's); the gene file,
+    # of which the record holds no release, says so first, then this server's receipt now.
     assert versions(dict(_named(d, by_path), hpo_trio=_record_trio())) == [
-        "2026-11-03 (read now)", "2026-09-01", "2026-09-01", "2026-09-01 (asked)"]
+        "2026-11-03", "2026-09-01", "2026-09-01",
+        f"○ {dsp.NOT_RECORDED_AT_BUILD} · kept here as 2026-09-01 (asked)"]
     # Found by the build itself (the ontologies from the roots or the cache).
     found = dict(_named(d, {**by_path, "mondo": "found", "hpo": "found"}),
                  hpo_trio=_record_trio(hpo="2026-06-01"))
-    assert versions(found)[:3] == ["2026-11-03 (read now)", "2026-06-01", "2026-09-01"]
+    assert versions(found)[:3] == ["2026-11-03", "2026-06-01", "2026-09-01"]
     # Built by --source from receipts written before K01 (no release facts): the release the
     # build parsed, the disease annotations' HPO 2026-08-01, never their own #version 2026-09-02.
     old = {"name": "receipt-20261201T000000Z-sources-x.json", "method": "download",
@@ -4514,16 +4524,19 @@ def test_workspaces_version_reads_the_record_for_every_k01_built_file_whatever_n
 
 
 
-def test_a_k01_built_file_its_record_holds_no_release_of_reads_as_sources_reads_it_kept_here(releases):
-    """**K01 part 2, fix round 3 (the third probe's D, its gene-file half; BACKLOG 123,
-    2026-12-21)**: a file of a workspace built at K01 whose build record holds no release for it
-    (named by path flags or found by the build itself, so no receipt in the record; the gene file and
-    MONDO, which the record's HPO trio does not hold) and that this store keeps reads its Version as
-    Datasets › Sources reads the same file (`sources_view.release_html` on the same listing item: the
-    release its receipts record, "(asked)", "(read now)"), never the version it declares alone. At
-    5d72071d the gene file kept with a receipt asked 2026-09-01 read "○ Not declared" where Sources
-    and the build form said "2026-09-01 (asked)" and "2026-09-01", and MONDO read "2026-11-03" where
-    Sources said "2026-11-03 (read now)"."""
+def test_a_k01_built_file_its_record_holds_no_release_of_says_so_then_what_is_kept_here(releases):
+    """**K01 part 2, fix round 4 (the fourth probe's D2; BACKLOG 123, 2026-12-21; revises fix round
+    3's D).** Workspaces details' Version reads the build record (D1.11: what was recorded at build).
+    A file of a workspace built at K01 whose record holds no release for it (named by path flags or
+    found by the build itself: no receipt in the record, and the gene file, which declares nothing,
+    is not in the record's HPO trio with a release) and that this store keeps says that first, then
+    the store's value as this server's receipt now: "○ Not recorded at build · kept here as
+    2026-09-01 (asked)", never the store's value alone, as if the build had recorded it. An ontology
+    so named reads the release the version its dataset record holds (recorded at build) gives by the
+    release rule, as the build's HPO trio reads HPO's, kept here or not. At 182beac2 the gene file
+    read "2026-09-01 (asked)", the store's receipt (asked before or after the build alike), while
+    the record's trio says release None, and MONDO read the store's "2026-11-03 (read now)" kept
+    here (a receipt written before K01) but "2026-11-03" with no word of the record not kept."""
     from src.webui.components import sources_view as sv
 
     d = releases
@@ -4531,18 +4544,73 @@ def test_a_k01_built_file_its_record_holds_no_release_of_reads_as_sources_reads_
     listed = {(f["role"], f["sha256"]): f for f in data["source_files"]}
     by_path = dict.fromkeys(("mondo", "hpo", "phenotype_hpoa", "genes_to_phenotype"), "path")
     found = {**by_path, "mondo": "found", "hpo": "found"}
-    files = {"MONDO": ("mondo", d["mondo"]), "Gene annotations": ("genes_to_phenotype", d["genes"])}
     for how in (by_path, found):
         made = _ws_row(d, section=dict(_named(d, how), hpo_trio=_record_trio()))
         html = dsp.sources_group_html({**data, "rows": [made]}, made)
         rows = [_words(y) for y in re.findall(r"<tr>(.*?)</tr>", html)[1:]]
-        for name, (role, digest) in files.items():
-            cell = next(x for x in rows if x.startswith(name + " "))
-            sources = _words(sv.release_html(role, listed[(role, digest)]))
-            assert cell.startswith(f"{name} {sources} {digest[:12]}"), (cell, sources)
-        assert next(x for x in rows if x.startswith("Gene annotations")).startswith(
-            "Gene annotations 2026-09-01 (asked)")
-        assert next(x for x in rows if x.startswith("MONDO")).startswith("MONDO 2026-11-03 (read now)")
+        gene = next(x for x in rows if x.startswith("Gene annotations "))
+        kept_now = _words(sv.release_html("genes_to_phenotype", listed[("genes_to_phenotype", d["genes"])]))
+        assert kept_now == "2026-09-01 (asked)"
+        assert gene.startswith(f"Gene annotations ○ Not recorded at build · kept here as {kept_now} "
+                               f"{d['genes'][:12]}"), gene
+        assert gene.count(" · ") == 1
+        assert next(x for x in rows if x.startswith("MONDO")).startswith(f"MONDO 2026-11-03 {d['mondo'][:12]}")
+    # MONDO and the gene file not kept here: the record's facts alone, as recorded at build.
+    gone_mondo, gone_genes = "1" * 64, "2" * 64
+    section = dict(_named(d, by_path), hpo_trio=_record_trio())
+    section["roles"]["mondo"]["sha256"] = gone_mondo
+    section["roles"]["genes_to_phenotype"]["sha256"] = gone_genes
+    made = _ws_row(d, section=section, genes=gone_genes)
+    made["facts"]["sources"][0]["digest"] = gone_mondo
+    rows = [_words(y) for y in re.findall(r"<tr>(.*?)</tr>",
+                                           dsp.sources_group_html({**data, "rows": [made]}, made))[1:]]
+    assert next(x for x in rows if x.startswith("MONDO")).startswith(
+        "MONDO 2026-11-03, recorded at build "), rows
+    assert next(x for x in rows if x.startswith("Gene annotations")).startswith(
+        f"Gene annotations ○ {dsp.BUILT_BY_PATH} {gone_genes[:12]}"), rows
+    # A declaration the release rule does not read as a release, recorded at build: said as one.
+    odd = _ws_row(d, section=dict(_named(d, by_path), hpo_trio=_record_trio()))
+    odd["facts"]["sources"][0]["declared_version"] = "v2026-11-03"
+    rows = [_words(y) for y in re.findall(r"<tr>(.*?)</tr>",
+                                           dsp.sources_group_html({**data, "rows": [odd]}, odd))[1:]]
+    assert next(x for x in rows if x.startswith("MONDO")).startswith(
+        "MONDO Declares v2026-11-03 "), rows
+    # The ⓘ says which kind of value each cell holds.
+    text = dsp.PAGE_HELP[dsp.VERSION_HELP][1]
+    assert "Not recorded at build · kept here as …: this server's receipt now" in text
+
+
+def test_a_declared_version_the_release_rule_does_not_read_is_said_as_one_in_sources(releases):
+    """**K01 part 2, fix round 4 (the fourth probe's D; BACKLOG 123, 2026-12-21).** Sources' Version
+    says a version a file declares that the release rule does not read as a release as that, in
+    D1.7's row words in the shortest form the one-line cell allows ("Declares 2026-09-02", the whole
+    "…; not read as a release" its title), never as a release: the disease
+    annotations kept from a receipt written before K01, whose release (its ``#hpo-version:``,
+    2026-08-01) the listing never reads (D1.12). At 182beac2 its cell read "2026-09-02" under an ⓘ
+    that says the release, where the build form and Workspaces said 2026-08-01. What reads releases
+    only is unchanged: the role's "+N more" counts no such file, the marks take none, its option in
+    the build form reads the release read now from its head, and the ⓘ says the cell's two kinds."""
+    from src.webui.components import sources_view as sv
+
+    d = releases
+    data = sv.read_sources(operator=True)
+    item = next(f for f in data["files"] if f["sha256"] == d["hpoa_aug"])
+    cell = sv.release_html("phenotype_hpoa", item)
+    assert _words(cell) == "Declares 2026-09-02"
+    assert 'title="Declares 2026-09-02; not read as a release"' in cell
+    files = sv.files_table_html(data, "phenotype_hpoa", {}, True)
+    row = next(x for x in re.findall(r"<tr[^>]*>.*?</tr>", files, re.S) if d["hpoa_aug"][:12] in x)
+    assert "Declares 2026-09-02" in _words(row) and "2026-08-01" not in _words(row)
+    # The role's row: the newest ready file's release; no "+1 more" for a file of no known release.
+    assert _words(sv.version_cell(data, "phenotype_hpoa")) == "2026-09-01"
+    assert sv.marks_html(data, "phenotype_hpoa", item) == ""
+    # The build form's option reads its release read now from its head, never the declaration.
+    form = bf.fresh_files({})
+    option = {value: label for label, value in bf.pick_choices(form, "phenotype_hpoa")}
+    assert option[d["hpoa_aug"]] == f"2026-08-01 · {d['hpoa_aug'][:12]}"
+    lead = sv.TOPIC_HELP["ds-src-version"][1].split("\n")[0]
+    assert lead.startswith("The release a file belongs to") and "Declares …" in lead
+
 
 def test_match_and_the_options_say_a_refused_release_read_and_pick_nothing_silently(
         release_store, monkeypatch, tmp_path):
