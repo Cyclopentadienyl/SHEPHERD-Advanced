@@ -479,6 +479,26 @@ class TestABrokenReadToday:
         assert status["progress"]["stage"] == "parsing" and status["progress"]["role"] == "phenotype_hpoa"
         assert not (root / "xcase-job").exists() and not [p for p in root.iterdir() if p.name.startswith(".")]
 
+    def test_the_case_scripts_read_says_a_readers_refusal_in_one_line(self, case, tmp_path):
+        """**K01 part 2, fix round 2 (the cross-layer step's XL-7; BACKLOG 123, 2026-12-21)**: ``run_case.py
+        read`` on a workspace whose kg.json no longer matches its manifest (cut in half, as E8's broken copy):
+        the reader's refusal is one of its problems, one line naming the read and the refusal's type and first
+        line, the JSON printed and exit 1; the store's listing still read. At ba21901c the refusal escaped as a
+        Python traceback and nothing was printed (the exit status was 1 all the same)."""
+        broken = tmp_path / "xcase-base"
+        shutil.copytree(case.workspace["base"], broken, ignore=shutil.ignore_patterns("runs"))
+        data = (broken / "kg.json").read_bytes()
+        (broken / "kg.json").write_bytes(data[:len(data) // 2])
+        done = _run(case, ["-I", str(run_case.HERE / "run_case.py"), "read", "--code", str(REPO),
+                           "--workspace", str(broken), "--store", str(case.store)])
+        assert done.returncode == 1, done.stderr[-3000:]
+        assert "Traceback (most recent call last):" not in done.stderr, done.stderr[-3000:]
+        seen = json.loads(done.stdout)["read"]
+        [problem] = seen["problems"]
+        assert problem.startswith("the workspace's reads: ArtifactRefused: ") and "\n" not in problem, problem
+        assert "kg.json" in problem and seen["relations"] is None
+        assert seen["store"] and all(entry["buildable"] for entry in seen["store"])
+
 
 # ---------------------------------------------------------------------------
 # K01's column: strict expected failures until the commit that makes each pass

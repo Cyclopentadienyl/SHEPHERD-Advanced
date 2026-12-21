@@ -24,8 +24,9 @@ child on the CPU (`scripts/setup_demo.py`'s `train_demo_model`, the demo's sizes
 target ranks 2nd or lower shown at Top-K = r - 1, its CSV and Markdown written to ``--out``, and Q1's CSV row for D1;
 with no such case ("not exercised"), or another row than E7a's, it exits 1. ``read`` is E8's reads at ``<tree>``: the workspace list, training's and measurement's
 input reads (`relations_today.read_relations`), the store (every role buildable) and the settings file (read as
-written). ``refuse-once`` runs a script with the first open of one file refused (EACCES), as the broken-read variant
-needs (it needs no product code). Each prints JSON; exit 1 when a check of its own fails.
+written), a reader that refuses one of its problems in one line (K01 part 2, fix round 2, XL-7, 2026-12-21: it escaped
+as a traceback). ``refuse-once`` runs a script with the first open of one file refused (EACCES), as the broken-read
+variant needs (it needs no product code). Each prints JSON; exit 1 when a check of its own fails.
 
 Module: tests/fixtures/cross_layer/run_case.py
 """
@@ -292,30 +293,52 @@ def rank(workspace: Path, checkpoint: Path, out: Path) -> dict[str, Any]:
     return result
 
 
+def stopped(what: str, exc: BaseException) -> str:
+    """**A reader's refusal as one of `read`'s problems, one line** (K01 part 2, fix round 2, the cross-layer
+    step's XL-7; BACKLOG 123, 2026-12-21): what was read, then the refusal's type and its first line, the
+    version's own words (an `ArtifactRefused` naming the file); a read the system refused by its type alone,
+    never the system's text. It escaped as a traceback before (the exit status was right)."""
+    if isinstance(exc, OSError):
+        return f"{what}: the system refused a read ({type(exc).__name__})"
+    first = next((line.strip() for line in str(exc).splitlines() if line.strip()), "")
+    return f"{what}: {type(exc).__name__}" + (f": {first}" if first else "")
+
+
 def read(workspace: Path, store: Path | None = None, settings: Path | None = None) -> dict[str, Any]:
     """E8's reads at the code importable here: what `relations_today.read_relations` sees (the list, training's
     and measurement's input reads, the graph view, `kg.json`), the store (each role's files, buildable or not)
-    and the settings file (read as written, or why not)."""
+    and the settings file (read as written, or why not). A reader that refuses is one of the problems
+    (`stopped`), and the other reads go on."""
     sys.path.insert(0, str(HERE.parent))
     import relations_today
 
-    seen: dict[str, Any] = {"relations": relations_today.read_relations(Path(workspace))}
-    seen["problems"] = relations_today.problems(seen["relations"],
-                                                fingerprint=relations_today.own_fingerprint(Path(workspace)))
+    seen: dict[str, Any] = {"relations": None, "problems": []}
+    try:
+        seen["relations"] = relations_today.read_relations(Path(workspace))
+        seen["problems"] += relations_today.problems(
+            seen["relations"], fingerprint=relations_today.own_fingerprint(Path(workspace)))
+    except Exception as exc:  # noqa: BLE001 - any version's refusal, said in one line
+        seen["problems"].append(stopped("the workspace's reads", exc))
     if store is not None:
-        from src.kg import source_store
+        try:
+            from src.kg import source_store
 
-        seen["store"] = [{"role": e.role, "sha256": e.sha256[:12], "buildable": e.buildable,
-                          "problem": e.problem is not None} for e in source_store.list_store(Path(store))]
-        if not all(entry["buildable"] for entry in seen["store"]):
-            seen["problems"].append("the store holds a file this version cannot build from")
+            seen["store"] = [{"role": e.role, "sha256": e.sha256[:12], "buildable": e.buildable,
+                              "problem": e.problem is not None} for e in source_store.list_store(Path(store))]
+            if not all(entry["buildable"] for entry in seen["store"]):
+                seen["problems"].append("the store holds a file this version cannot build from")
+        except Exception as exc:  # noqa: BLE001 - any version's refusal, said in one line
+            seen["problems"].append(stopped("the store's listing", exc))
     if settings is not None:
-        from src.config import deployment_settings
+        try:
+            from src.config import deployment_settings
 
-        read_file = deployment_settings.read_file(Path(settings))
-        seen["settings"] = {"problem": read_file.problem, "applied": sorted(read_file.applied)}
-        if read_file.problem:
-            seen["problems"].append("the settings file is not read")
+            read_file = deployment_settings.read_file(Path(settings))
+            seen["settings"] = {"problem": read_file.problem, "applied": sorted(read_file.applied)}
+            if read_file.problem:
+                seen["problems"].append("the settings file is not read")
+        except Exception as exc:  # noqa: BLE001 - any version's refusal, said in one line
+            seen["problems"].append(stopped("the settings file's read", exc))
     return seen
 
 
