@@ -4183,3 +4183,81 @@ def test_build_from_and_match_are_wired_in_the_selection_group():
     assert (match[0].concurrency_id, match[0].concurrency_limit) == (dsp.DATASETS_SELECTION, 1)
     assert _elem(demo, bf.pick_id("phenotype_hpoa")) in match[0].outputs
     assert "_on_build" not in [fn.name for fn in match]
+
+
+def test_through_the_served_page_k01s_three_controls_act_for_an_operator_alone(releases,
+                                                                               monkeypatch):
+    """Integration condition 5 (R14, 2026-12-21), claim (c): Get a release…'s Choose, Match the
+    HPO release and Build from these sources… through the route the page uses, Gradio's queue on
+    the served page, with the session's states as the page holds them and the page's own access
+    state saying allowed (a client that sends what a dimmed control would): for a request D8
+    refuses each changes none of the session's states; for an operator's each acts (Choose sets
+    the role's release, Build from these sources… opens New workspace, Match draws the form
+    again). Get with a release item, for a request D8 refuses, says D8's refusal and starts
+    nothing."""
+    import inspect
+
+    from src.api.services import source_acquisition
+    from src.webui.app import mount_options
+    from src.webui.components import sources_view as sv
+    from tests.fixtures.served_page import ServedSession, served
+
+    d = releases
+    started = []
+    monkeypatch.setattr(source_acquisition, "start", lambda items: started.append(items))
+    demo, _ctx, fns = _page()
+    common = {"role": "hpo", "text": "2026-09-01", "url": "", "override": {}, "choices": {},
+              "access": OPERATOR_ACCESS, "pick": None, "selected": "w-a", "touched": [],
+              "name": "", "place": bf.FORM, "num_train": 200, "num_val": 50,
+              "val_disease_fraction": 0.2, "sample_seed": 42, "feature_dim": 64,
+              "drawn": {"act": "get", "items": [{"role": "hpo", "method": "release",
+                                                 "release": "2026-09-01"}]}}
+    data = {"_on_release_choose": sv.read_sources(operator=True),
+            "_on_build_from": {**bf.fresh_files({}), "rows": [_ws_row(d)], "serving": None,
+                               "problem": None},
+            "_on_match": bf.fresh_files({}), "_on_get": {"roots": []}}
+    events = {"_on_build_from": {"act": bf.BUILD_FROM_ACT}, "_on_match": {"act": bf.MATCH_ACT}}
+
+    def act(browser, name):
+        fn = fns[name]
+        params = [p for p in inspect.signature(fn.fn).parameters if p not in ("request", "evt")]
+        values = {**common, "data": data[name]}
+        sent = []
+        for param, block in zip(params, fn.inputs, strict=True):
+            if isinstance(block, gr.State):
+                if param in values:
+                    browser.set_state(block, values[param])
+                sent.append(None)
+            else:
+                sent.append(values.get(param))
+        states = [b for b in fn.outputs if isinstance(b, gr.State)]
+        before = [json.dumps(browser.state(b), sort_keys=True, default=str) for b in states]
+        assert browser.wait(browser.join(fn, sent, events.get(name)))
+        after = [json.dumps(browser.state(b), sort_keys=True, default=str) for b in states]
+        return [i for i, (x, y) in enumerate(zip(before, after, strict=True)) if x != y], fn, states
+
+    with served(demo, **mount_options()) as base:
+        for allowed in (False, True):
+            if allowed:
+                monkeypatch.setenv("SHEPHERD_DEPLOYMENT_MODE", "M1")
+            else:
+                monkeypatch.delenv("SHEPHERD_DEPLOYMENT_MODE", raising=False)
+            browser = ServedSession(base, demo)
+            close = fns["_on_release_close"]
+            assert browser.wait(browser.join(close, [None] * len(close.inputs)))
+            changed = {name: act(browser, name)
+                       for name in ("_on_release_choose", "_on_build_from", "_on_match")}
+            if not allowed:
+                assert {name: c[0] for name, c in changed.items()} == dict.fromkeys(changed, [])
+                changed_get, fn, states = act(browser, "_on_get")
+                said = browser.state(fn.outputs[1])
+                assert said["kind"] == "error" and said["words"].startswith("Refused: ")
+                assert started == []
+            else:
+                assert all(c[0] for c in changed.values()), changed
+                _, fn, states = changed["_on_release_choose"]
+                assert browser.state(fn.outputs[0]) == {
+                    "hpo": {"method": "release", "release": "2026-09-01"}}
+                _, fn, states = changed["_on_build_from"]
+                assert browser.state(fn.outputs[0]) == bf.FORM
+            browser.close()

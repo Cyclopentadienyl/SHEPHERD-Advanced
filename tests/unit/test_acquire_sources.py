@@ -1281,3 +1281,59 @@ class TestAStoreThatCannotBeWritten:
             "mondo": NOT_RECEIVED, "hpo": NOT_RECEIVED}
         assert all("Read-only file system" in item["reason"] for item in items.values())
         assert os.listdir(root) == []
+
+    @pytest.mark.parametrize("err, at", [(errno.EACCES, "open"), (errno.EPERM, "open"),
+                                         (errno.EROFS, "open"), (errno.EMFILE, "open"),
+                                         (errno.ENOSPC, "replace"), (errno.EIO, "replace")])
+    def test_a_receipt_the_store_refuses_adds_none_and_the_same_get_keeps_it_once_restored(
+            self, root, monkeypatch, err, at):
+        """Integration condition 5 (R14, 2026-12-21; the K01-K03 design's PLAN:38, permission
+        denied: a store folder the account cannot write is refused, no receipt, no staging, old
+        receipts untouched; and recovery with no cleanup by hand). A receipt the system refuses
+        to write, at its staging name's open or at its rename, the commit point: the file is not
+        kept and no receipt, whole or half, is added; the job's staging is gone. Restored, the
+        same Get keeps the file, its one receipt added beside it (the file placed before the
+        refusal is the one kept, by its digest). Refused again, a receipt kept before is left
+        byte for byte. Its reason is `src/kg/acquire.py`'s own, which waits on the owner's
+        decision on a Get's way forward, so its words are not pinned here."""
+        real_open, real_replace = os.open, os.replace
+
+        def refuse_open(path, flags, *args, **kwargs):
+            if "receipt-" in os.fspath(path) and flags & os.O_CREAT:
+                raise OSError(err, "R14_SYSTEM_TEXT", os.fspath(path))
+            return real_open(path, flags, *args, **kwargs)
+
+        def refuse_replace(source, target, *args, **kwargs):
+            if "receipt-" in os.fspath(target):
+                raise OSError(err, "R14_SYSTEM_TEXT", os.fspath(target))
+            return real_replace(source, target, *args, **kwargs)
+
+        def refused(job):
+            with monkeypatch.context() as patched:
+                if at == "open":
+                    patched.setattr(os, "open", refuse_open)
+                else:
+                    patched.setattr(os, "replace", refuse_replace)
+                [result] = acquire(root, [item], job_id=job, policy=POLICY)
+            assert not result.kept and result.level == "buildable", result
+            assert not (root / ".incoming" / job).exists(), "the job's staging is gone"
+            return result
+
+        item = AcquireItem("hpo", "server_file", path=FIXTURE / "hp.obo")
+        digest = root / "hpo" / _sha(FIXTURE / "hp.obo")
+        refused("sources-20261221-100000-aaaaaa")
+        assert [p.name for p in digest.iterdir()] == ["hp.obo"], "no receipt, whole or half"
+        [entry] = source_store.list_store(root)
+        assert not entry.buildable and entry.receipts == ()
+
+        [again] = acquire(root, [item], job_id="sources-20261221-100100-bbbbbb", policy=POLICY)
+        assert again.kept, again
+        [entry] = source_store.list_store(root)
+        assert entry.buildable and entry.problem is None and len(entry.receipts) == 1
+        kept = {p.name: p.read_bytes() for p in digest.glob("receipt-*.json")}
+
+        refused("sources-20261221-100200-cccccc")
+        assert sorted(p.name for p in digest.iterdir()) == sorted(["hp.obo", *kept])
+        assert {p.name: p.read_bytes() for p in digest.glob("receipt-*.json")} == kept
+        [entry] = source_store.list_store(root)
+        assert entry.buildable and len(entry.receipts) == 1

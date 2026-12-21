@@ -936,3 +936,51 @@ def test_build_from_these_sources_builds_what_the_cli_builds_from_the_same_diges
     assert _record_but_the_time(root / "w-b") == _record_but_the_time(world["tmp"] / "cli" / "w-b")
     assert _contract(root / "w-b") == _contract(root / "w-a")
     assert {p.name: p.read_bytes() for p in (root / "w-a").iterdir() if p.is_file()} == bound
+
+
+def test_the_release_a_receipt_records_is_one_fact_on_each_surface_that_shows_it(world, monkeypatch):
+    """Integration condition 5 (R14, 2026-12-21), claim (d), source identity: a build that names
+    stored files (``--source``) records each role's release and its basis as its newest receipt
+    holds them, and Sources (`sources_view.file_release`), the build form (`build_form
+    .file_facts`), the build record's ``sources`` section and GET /api/v1/workspaces, for a
+    request D8 allows and for one it does not (the section carries no server path, so both
+    answers carry it whole), say the same release with the same basis for that file. The
+    Workspaces details' Version cell of a kept file shows its declared version, not its release
+    (D1.11 as built; recorded in the report, not pinned here)."""
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+
+    from src.api.routes import lists
+    from src.webui.components import build_form as bf
+    from src.webui.components import sources_view as sv
+    from tests.fixtures.operator_access import OPERATOR_BASE_URL, operator_mode
+
+    done = _cli("--workspace", "fixture", "--sources-dir", world["sources"],
+                *_by_source(world["digests"]), *BUDGET)
+    assert done.returncode == 0, done.stderr[-3000:]
+    section = json.loads((world["root"] / "fixture" / "workspace_build.json").read_text())["sources"]
+    recorded = {role: (entry["receipts"][-1]["release"], entry["receipts"][-1]["release_basis"])
+                for role, entry in section["roles"].items()}
+    assert recorded == {"mondo": ("2026-11-03", "declared"), "hpo": ("2026-09-01", "declared"),
+                        "phenotype_hpoa": ("2026-09-01", "declared"),
+                        "genes_to_phenotype": (None, "none")}
+    listed = sv.read_sources(operator=True)
+    form = bf.fresh_files({})
+
+    def said(facts):
+        return facts["release"], facts["basis"]
+
+    for role, digest in world["digests"].items():
+        item = next(f for f in listed["files"] if (f["role"], f["sha256"]) == (role, digest))
+        offered = next(f for f in form["source_files"] if (f["role"], f["sha256"]) == (role, digest))
+        assert said(sv.file_release(role, item)) == said(bf.file_facts(role, offered)) == \
+            recorded[role], role
+    app = FastAPI()
+    app.include_router(lists.router, prefix="/api/v1")
+    operator_mode(monkeypatch)
+    answers = [TestClient(app, base_url=OPERATOR_BASE_URL).get("/api/v1/workspaces").json(),
+               TestClient(app).get("/api/v1/workspaces").json()]
+    for answer in answers:
+        [item] = [i for i in answer["workspaces"] if i["name"] == "fixture"]
+        assert item["build"]["sources"] == section
+    assert str(world["tmp"]) not in json.dumps(answers[1])
