@@ -63,6 +63,14 @@ CLASSES = (OPEN_FILES, PERMISSION, OTHER_CAUSE)
 READ, WRITE, OPEN, CREATE, LIST, RENAME, CHECK, RESOLVE = (
     "read", "write", "open", "create", "list", "rename", "check", "resolve")
 
+#: **The log record attribute that marks a refusal said by its class** (``logger.warning(...,
+#: exc_info=exc, extra={SAID: True})``): a job script's logging draws that record's traceback
+#: after `src.utils.logger.SAID_MARK`, which the runner's tail keeps out, since the job's own words
+#: say the refusal (K01 part 2, fix round 2, P1-1). *Fix round 4 (the fourth probe's I; BACKLOG
+#: 123, 2026-12-21): defined here, below every layer that logs such a refusal (`src.config`'s
+#: folder checks among them), and re-exported by `src.utils.logger`, where it was defined.*
+SAID = "said_by_class"
+
 #: Each class's next step, which a refusal says after its words: for the
 #: administrator, never a setting the reader could change, which cannot
 #: correct it.
@@ -152,6 +160,7 @@ __all__ = [
     "READ",
     "RENAME",
     "RESOLVE",
+    "SAID",
     "TOO_MANY_OPEN_FILES",
     "WRITE",
     "cause_class",

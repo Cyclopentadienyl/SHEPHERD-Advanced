@@ -807,6 +807,11 @@ class TestAKeptFileWhoseReadIsRefused:
             assert (str(caught.value), caught.value.cause) == (
                 said, source_store.READ_REFUSED[refused])
             assert len(logged()) == 1, "logged once, where it was caught"
+            # K01 part 2, fix round 4 (the fourth probe's I, 2026-12-21): marked as said, so a
+            # build job's tail never calls the store's refusal "An unexpected error".
+            from src.utils.logger import SAID
+
+            assert getattr(logged()[0], SAID, False) is True, "the refusal is said by its class"
             with pytest.raises(server_lists.ServerListRefused) as build:
                 server_lists.resolve_source("hpo", stored.sha256, environ=environ)
             assert str(build.value) == said

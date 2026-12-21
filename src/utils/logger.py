@@ -46,6 +46,8 @@ from __future__ import annotations
 import logging
 from typing import IO
 
+from src.config.system_refusals import SAID
+
 #: What every line of a traceback a job script logs starts with
 #: (`JobLogFormatter`): no line a job script prints of its own starts so, so
 #: the runner's tail (`training_manager.OutputTail`) knows the traceback ends
@@ -63,9 +65,10 @@ TRACEBACK_MARK = "| "
 #: built" line showed Python's traceback. A line drawn after `TRACEBACK_MARK` never starts with it,
 #: nor it with that mark.
 SAID_MARK = "|: "
-#: The record attribute that marks such a record (``logger.warning(..., exc_info=exc,
-#: extra={SAID: True})``).
-SAID = "said_by_class"
+# `SAID`, the record attribute that marks such a record (``logger.warning(..., exc_info=exc,
+# extra={SAID: True})``), is `src.config.system_refusals.SAID`, imported above and exported from
+# here as before (K01 part 2, fix round 4, 2026-12-21: moved below `src.config`'s folder checks,
+# which log such refusals too and cannot import this module).
 
 
 def marked(text: str, mark: str = TRACEBACK_MARK) -> str:

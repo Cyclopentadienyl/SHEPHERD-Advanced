@@ -647,7 +647,7 @@ def test_a_sources_dir_whose_check_the_system_refuses_is_said_by_its_class(world
     the one refused, as when the folder is refused after the service resolved it."""
     import src.api.services.training_manager as tm
     from src.api.services.workspace_builds import start_build
-    from src.utils.logger import TRACEBACK_MARK
+    from src.utils.logger import SAID_MARK, TRACEBACK_MARK
     from src.webui.components import build_form as bf
 
     marker = "K01P13_BUILD_SOURCES_DIR_CHECK"
@@ -666,8 +666,11 @@ def test_a_sources_dir_whose_check_the_system_refuses_is_said_by_its_class(world
     assert done.returncode == 2, done.stderr[-3000:]
     lines = done.stderr.strip().splitlines()
     assert lines[-1] == said, lines[-1]
-    assert [line for line in lines if marker in line and not line.startswith(TRACEBACK_MARK)] == [], \
-        "the system's text only in the log's traceback"
+    # Fix round 4 (the fourth probe's I, 2026-12-21): the traceback is marked as said
+    # (`SAID_MARK`), so a job's tail keeps it for the service log alone.
+    assert [line for line in lines if marker in line and not line.startswith(SAID_MARK)] == [], \
+        "the system's text only in the log's traceback, marked as said"
+    assert not any(line.startswith(TRACEBACK_MARK) for line in lines)
     assert not (tmp_path / "by-hand").exists()
 
     row = tm.JOB_TYPES["build"]
@@ -687,6 +690,7 @@ def test_a_sources_dir_whose_check_the_system_refuses_is_said_by_its_class(world
     assert any(said in text for text in kept.values()), kept
     shown = json.dumps(status, default=str) + page + "".join(kept.values())
     assert marker not in shown and marker not in _log(world["manager"], started["job_id"])
+    assert "An unexpected error" not in shown + _log(world["manager"], started["job_id"]), shown
     assert not (world["root"] / "refused-check").exists() and _hidden(world["root"]) == []
 
 
@@ -766,6 +770,48 @@ def test_a_stored_file_the_store_refuses_is_said_with_each_step_once_and_no_doub
     problem = check_build_form(_form(world, name="refused-receipt"))["hpo"]
     assert problem == f"HPO: {said}", problem
     assert ".." not in problem and marker not in problem
+
+
+def test_a_store_refusal_that_begins_after_the_start_is_said_by_its_class_alone(world, monkeypatch,
+                                                                                tmp_path):
+    """**K01 part 2, fix round 4 (the fourth probe's I; BACKLOG 123, 2026-12-21)**: the service's start
+    resolved every stored file, then the child's own resolution was refused (the hpo receipt's read, as
+    a permission change made right after the start does). The build form said the store's words, but
+    the job's record, its status and its output tail held "An unexpected error, written to the service
+    log … Ref: PermissionError" beside them: the store logged the refusal with its traceback unmarked
+    (`source_store._refused`), so the runner's tail called it unexpected. It is marked as said
+    (`logger.SAID`) now: the record and status say the store's words alone, by N3's class."""
+    import src.api.services.training_manager as tm
+    from src.api.services.workspace_builds import start_build
+    from src.config.system_refusals import NEXT_STEP, words
+    from src.webui.components import build_form as bf
+
+    directory = world["sources"] / "hpo" / world["digests"]["hpo"]
+    [receipt] = sorted(directory.glob("receipt-*.json"))
+    marker = "FIX4_LATE_STORE_REFUSAL"
+    driver = tmp_path / "refusing_open.py"
+    driver.write_text(REFUSED_OPEN_DRIVER.format(repo=str(REPO), script=str(SCRIPT)))
+    monkeypatch.setenv("BUILD_TEST_REFUSED_OPENS", json.dumps({str(receipt): "EACCES"}))
+    monkeypatch.setenv("BUILD_TEST_MARKER", marker)
+    row = tm.JOB_TYPES["build"]
+    monkeypatch.setitem(tm.JOB_TYPES, "build", tm.JobType(
+        row.name, row.noun, row.none_running, str(driver), row.stopped_status, resource=row.resource))
+    records = tmp_path / "job-records"
+    world["manager"].open_records(records)
+    started = start_build(_form(world, name="late-store-refusal"))
+    assert started["success"], started
+    status = _wait(world["manager"], started["job_id"])
+    said = (f"--source hpo: the receipt {receipt.name} cannot be read ({words('permission', 'read')}). "
+            f"{NEXT_STEP['permission']} Nothing was read or written.")
+    assert (status["status"], status["exit_code"]) == ("failed", 1), status
+    assert status["error_message"].splitlines()[-1] == said, status["error_message"]
+    assert bf.build_reason(status["error_message"]) == said
+    kept = "".join(path.read_text(encoding="utf-8") for path in records.iterdir())
+    shown = (json.dumps(status, default=str) + _plain(bf.ended_html(status)) + kept
+             + _log(world["manager"], started["job_id"]))
+    assert "An unexpected error" not in shown and "Ref: PermissionError" not in shown, shown[-3000:]
+    assert marker not in shown and "Errno" not in shown
+    assert not (world["root"] / "late-store-refusal").exists() and _hidden(world["root"]) == []
 
 
 def test_a_graph_export_named_by_source_advises_the_same_form_for_its_next_build(world, tmp_path):

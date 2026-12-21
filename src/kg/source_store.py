@@ -559,9 +559,14 @@ def read_receipt(path: Path) -> Receipt:
 def _refused(exc: OSError, verb: str, what: str) -> tuple[str, str]:
     """A read of the store the system refused (N3): its class in our words for `verb`
     and its next step (`system_refusals.refused_words`); `what` (the stage and its
-    place) and the exception written to the service log here, once."""
+    place) and the exception written to the service log here, once, **marked as said**
+    (`system_refusals.SAID`; K01 part 2, fix round 4, the fourth probe's I; BACKLOG 123,
+    2026-12-21): every caller says the refusal by its class, so a job's tail keeps the
+    traceback for the service log alone. Until then a store refusal that began after the
+    service's start check put "An unexpected error … Ref: PermissionError" in the build job's
+    record, status and tail beside the store's own words."""
     said, step = system_refusals.refused_words(exc, verb)
-    logger.warning("%s (%s).", what, said, exc_info=exc)
+    logger.warning("%s (%s).", what, said, exc_info=exc, extra={system_refusals.SAID: True})
     return said, step
 
 

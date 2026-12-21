@@ -441,9 +441,13 @@ def _refused(exc: OSError, verb: str, what: str) -> tuple[str, str]:
     exception written to the service log here, once. *Until 2026-12-21 (K01-P1-3,
     after the N3 merge) this was "<ErrorType>: <strerror>" (`_error_reason`), in
     every reader's words: a command's ``--sources-dir``, every data location's
-    problem and the evidence folders' note.*"""
+    problem and the evidence folders' note.* *K01 part 2, fix round 4 (the fourth
+    probe's I; BACKLOG 123, 2026-12-21): marked as said (`system_refusals.SAID`),
+    since each caller says it by its class, so a build job whose ``--sources-dir``
+    check the system refuses keeps the traceback out of its record and status ("An
+    unexpected error … Ref: PermissionError" stood beside the refusal's words).*"""
     said, step = system_refusals.refused_words(exc, verb)
-    logger.warning("%s (%s).", what, said, exc_info=exc)
+    logger.warning("%s (%s).", what, said, exc_info=exc, extra={system_refusals.SAID: True})
     return said, step
 
 
