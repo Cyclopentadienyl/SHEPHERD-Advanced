@@ -767,6 +767,25 @@ def test_a_stored_file_the_store_refuses_is_said_with_each_step_once_and_no_doub
     assert ".." not in problem and marker not in problem
 
 
+def test_a_graph_export_named_by_source_advises_the_same_form_for_its_next_build(world, tmp_path):
+    """**OBS-1** (2026-12-21, after the N3 merge `0dee47b4`; the K01 probe's observation, before K01 too): a
+    graph export built from stored files (``--source``, ``--sources-dir``) advised, as the build that completes
+    it, the path flags with each file's path in the store: a build named by path, which the next line
+    (`NAMED_BY_PATH`) asks to name by ``--source`` instead. It advises the form it was named by now: each
+    stored file by ``--source ROLE=SHA256``, with the ``--sources-dir`` it was given; a file named by path
+    keeps its path flag (`test_workspace_producer.py`)."""
+    done = _cli("--workspace", tmp_path / "graph" / "fixture", "--sources-dir", world["sources"],
+                *_by_source(world["digests"]), "--feature-dim", "64")
+    assert done.returncode == 0, done.stderr[-3000:]
+    steps = done.stdout[done.stdout.index("Next steps:"):]
+    assert "CANNOT be trained on" in done.stdout and "--generate-samples \\" in steps
+    assert f"      --sources-dir {world['sources']} \\" in steps.splitlines(), steps
+    for role in ROLES:
+        assert f"--source {role}={world['digests'][role]}" in steps, steps
+    assert not [flag for flag in PATH_FLAGS if flag in steps], steps
+    assert str(world["sources"] / "hpo") not in steps and "Built from files named by path" not in done.stdout
+
+
 @pytest.mark.parametrize("edit", ["job-id-holds-a-slash", "a-basis-held-alone"])
 def test_a_file_the_store_lists_as_buildable_is_built_with_its_receipts_as_read(world, edit):
     """K01 fix round 3 (2026-12-21), through the service's build job and the command alike.

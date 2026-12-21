@@ -152,6 +152,7 @@ def build_knowledge_graph(
     progress: Any = None,
     named_by: Mapping[str, str] | None = None,
     receipts: Mapping[str, Any] | None = None,
+    sources_dir: Path | None = None,
 ) -> None:
     """Build a workspace from its four source files and publish it at
     `workspace`, which must not exist (`src.kg.workspace_build`).
@@ -202,7 +203,9 @@ def build_knowledge_graph(
     when its file is named here, ``external_dir`` for an annotation file taken
     from `external_dir`, and ``found`` for an ontology the build chooses. After
     the summary, a build with any file not named by ``--source`` says so
-    (`NAMED_BY_PATH`); the exit status is unchanged.
+    (`NAMED_BY_PATH`); the exit status is unchanged. A graph export's next step
+    names each file as this build named it (`_print_summary`), a stored one with
+    ``--sources-dir`` `sources_dir` when the build was given one.
 
     Order matters, and is the build's: MONDO (disease nodes), HPO (phenotype
     nodes), phenotype.hpoa (phenotype-disease edges), genes_to_phenotype.txt
@@ -258,7 +261,7 @@ def build_knowledge_graph(
             progress.refused(exc.fields)
         raise SystemExit(str(exc)) from exc
     _print_summary(result, workspace=Path(workspace), annotations=annotations,
-                   generate_samples=generate_samples)
+                   generate_samples=generate_samples, sources_dir=sources_dir)
     by_path = [role for role, entry in ((result.build_sources or {}).get("roles") or {}).items()
                if entry.get("named_by") != "store"]
     if by_path:
@@ -274,7 +277,7 @@ NAMED_BY_PATH = ("Built from files named by path ({roles}): no receipt says wher
 
 
 def _print_summary(result: Any, *, workspace: Path, annotations: Mapping[str, Path],
-                   generate_samples: bool) -> None:
+                   generate_samples: bool, sources_dir: Path | None = None) -> None:
     stats = result.statistics
     print("\n" + "=" * 60)
     print("Knowledge Graph Construction Complete")
@@ -331,16 +334,28 @@ def _print_summary(result: Any, *, workspace: Path, annotations: Mapping[str, Pa
         print("  # the tensors can vouch for their digests -- so this builds another")
         print("  # workspace (a build never replaces one):")
         print("  python scripts/build_knowledge_graph.py --workspace <new workspace> \\")
-        print(f"      --phenotype-hpoa-path {shell_word(annotations['phenotype_hpoa'])} \\")
-        print(f"      --genes-to-phenotype-path {shell_word(annotations['genes_to_phenotype'])} "
-              "\\")
+        # **Each file named as this build named it** (2026-12-21, after the N3 merge;
+        # the K01 probe's observation): a stored file by --source ROLE=SHA256, with
+        # the --sources-dir this build was given, never by its path in the store, which
+        # names it by path (`NAMED_BY_PATH`); any other by its path flag, as before.
+        roles = (getattr(result, "build_sources", None) or {}).get("roles") or {}
+        stored = {role: entry.get("sha256") for role, entry in roles.items()
+                  if entry.get("named_by") == "store"}
+        if stored and sources_dir is not None:
+            print(f"      --sources-dir {shell_word(sources_dir)} \\")
+        for role, flag in (("phenotype_hpoa", "--phenotype-hpoa-path"),
+                           ("genes_to_phenotype", "--genes-to-phenotype-path")):
+            named = (f"--source {role}={stored[role]}" if role in stored
+                     else f"{flag} {shell_word(annotations[role])}")
+            print(f"      {named} \\")
         print("      --generate-samples \\")
         # **The files this build used, named.** Without them the printed
         # command rebuilt from whatever the roots held next time, which after a
         # new release lands is a different ontology under the same command.
         paths = result.ontology_paths
-        print(f"      --mondo-path {shell_word(paths['mondo'])} "
-              f"--hpo-path {shell_word(paths['hpo'])} \\")
+        ontologies = [f"--source {role}={stored[role]}" if role in stored
+                      else f"--{role}-path {shell_word(paths[role])}" for role in ("mondo", "hpo")]
+        print(f"      {' '.join(ontologies)} \\")
         print("      --num-train <n> --num-val <n>")
     print("=" * 60)
 
@@ -679,7 +694,8 @@ def _run_build(args):
         raise SystemExit(f"--job-id {args.job_id[:80]!r} is not a plain job id. Nothing was "
                          "read or written.")
     workspace = _target(args.workspace)
-    paths, expected, named_by, receipts = _named_files(args, _sources_root(args))
+    sources_dir = _sources_root(args)
+    paths, expected, named_by, receipts = _named_files(args, sources_dir)
     build_knowledge_graph(
         external_dir=Path(args.external_dir) if args.external_dir else None,
         workspace=workspace,
@@ -702,6 +718,7 @@ def _run_build(args):
         progress=getattr(args, "progress", None),
         named_by=named_by,
         receipts=receipts,
+        sources_dir=sources_dir,
     )
 
 
