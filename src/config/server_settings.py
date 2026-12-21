@@ -433,7 +433,7 @@ def _cannot_be_a_directory(exc: OSError) -> bool:
             or getattr(exc, "winerror", None) in _NOT_A_DIRECTORY_WINERRORS)
 
 
-def _refused(exc: OSError, verb: str, what: str) -> Tuple[str, str]:
+def _refused(exc: OSError, verb: str, what: str) -> tuple[str, str]:
     """**A check of a folder an operator named, refused by the system**: its class
     in our words for `verb` and the class's next step (N3's one classification,
     `system_refusals.refused_words`), never the exception's text, which carries

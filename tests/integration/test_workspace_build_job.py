@@ -710,7 +710,7 @@ REFUSED_OPEN_DRIVER = textwrap.dedent('''
 @pytest.mark.parametrize("errnos", [("EACCES",), ("EIO", "EACCES")], ids=["one", "two-classes"])
 def test_a_stored_file_the_store_refuses_is_said_with_each_step_once_and_no_double_stop(
         world, monkeypatch, tmp_path, errnos):
-    """**P8-2** (BACKLOG 122's open list, pre-existing; 2026-12-21, after the N3 merge `0dee47b4`): the one
+    """**P8-2** (N3's probe 8, pre-existing; 2026-12-21, after the N3 merge `0dee47b4`): the one
     resolution of a stored file (`server_lists.resolve_source_entry`) kept the store's words and dropped its
     next steps (`SourceRefused.steps`), and its two readers each added a full stop of their own after the
     store's last step: the build's ``--source`` said "…then try again.. Nothing was read or written." and the
