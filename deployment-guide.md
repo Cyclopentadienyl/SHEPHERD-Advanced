@@ -1418,6 +1418,14 @@ python scripts/build_knowledge_graph.py --workspace /srv/shepherd/workspaces/hpo
   每個檔案如何被指名，以及其收據的事實，會寫進 `workspace_build.json`（§4.12「建置時間：
   `workspace_build.json`」）；`kg.provenance.json`、綁定的檔案與資料集指紋，都與 K01 之前以相同檔案建置的相同。
 
+*2026-12-21（KG K01 第二部分，BACKLOG 123；在 `wt/k` 上，位於 N3 的合併之上，未合併進 `main`，未經外部審查、未在
+GB10 上驗收、也未部署）：*儀表板現在會啟動並顯示上述內容。Datasets › Sources 的 **Get a release…**（僅限操作者）
+把指定版本的取得設為某個角色在下一次 Get 中的部分，從目前設定之來源的版本位址取得；該來源沒有版本位址時，從所給的
+位址取得；Get 旁的那一行會在擷取任何東西之前說明從哪裡取得。New workspace… 以版本指名每個檔案，對較舊收據讀出的
+版本標示「(read now)」，並在建置之前顯示 HPO 三者。workspace 的細節提供 **Build from these sources…**，它以該
+workspace 資料集紀錄所指名的四個檔案打開 New workspace…，並如上所述依 digest 建置。見 §4.14「Datasets：
+Workspaces、Sources 與 Evaluation data」。
+
 **`scripts/setup_demo.py`** 以同樣方式發布示範資料，並**拒絕已存在的示範資料**（結束碼 1，什麼都不寫出：
 「setup_demo: refused: … is already there, …」）：把它移走，或用 `--output-dir` 指名另一個資料夾。以前它會
 就地改寫沒有訓練紀錄的示範資料。
@@ -3445,6 +3453,12 @@ started（或 saved in Settings）is refused: an operator sees why in Settings �
   回答任何人。這個版本讀不懂的區段（另一個規則、格式錯誤的項目）會如實說明，紀錄仍顯示「recorded」。示範資料、
   probe 的合成建置與只建圖的建置都不寫這個區段。較舊的版本會忽略它，套件匯出會逐位元組帶著這個檔案，因此匯入
   的伺服器保有在建置處所記錄的事實。
+- *2026-12-21（KG K01 第二部分，BACKLOG 123；在 `wt/k` 上）：* **Datasets › Workspaces 的細節會讀取這個區段**，
+  用於保存處已不再保存的 Disease annotations 或 Gene annotations 檔案。此時它的 Version 欄位顯示其最新一份所記錄
+  收據宣告的版本，「2026-09-02, recorded at build」（不宣告版本的檔案為「○ Not declared, recorded at build」）；
+  由套件帶來的 workspace 則為「…, recorded where it was built」（收據的名稱屬於來源伺服器，絕不在這個保存處中查找）。
+  建置以路徑指名、或由建置自己找到的角色，顯示「○ Built from files named by path: no receipt」。K01 之前建置的
+  workspace，或這個版本不讀的區段，維持「○ Unknown」。見 §4.14「Datasets：Workspaces、Sources 與 Evaluation data」。
 
 ---
 
@@ -4011,6 +4025,36 @@ is running.」）。頁面在每次打開、切換檢視以及 shell 快速計�
   的資料夾、I/O 錯誤），會顯示在每個角色的位址："<repository>/configs/deployment.yaml could not be checked
   (permission to check it is denied). Ask the administrator to check the file's permissions, then try again"，
   Get 的拒絕訊息也一樣；之前會直接拋出例外，頁面只顯示 "Error"。
+- **版本**（*2026-12-21，KG K01 第二部分，BACKLOG 123；在 `wt/k` 上，位於 N3 的合併之上，未合併進 `main`，未經
+  外部審查、未在 GB10 上驗收、也未部署*）。**Version** 欄與每個已保存檔案的 Version 現在顯示該檔案所屬的版本
+  （§4.5，`release-of/1`），絕不顯示「latest」：收據記錄的版本為「2026-09-01」；檔案什麼都沒宣告、而指定版本的
+  取得要求了它時為「2026-09-01 (asked)」；收據來自 K01 之前、版本是現在從其所記錄的版本讀出時為「2026-09-01
+  (read now)」（HPO 與 MONDO；絕不寫入）；同一檔案的兩份收據記錄不同版本時為「▲ Receipts disagree」；其他情況
+  照舊顯示它宣告的版本（沒有宣告時為「○ Not declared」）。保存著其他版本的就緒檔案時，角色那一行會加上「+1
+  more」（「+2 more」…）。收據來自 K01 之前的 Disease annotations 檔案在這裡仍顯示它自己的 `#version:`，因為清單
+  不讀取任何檔案；New workspace… 會讀出它的 HPO 版本（見下文）。檔案的「Details ›」新增 **Release**（「2026-09-01
+  (declared)」、「2026-09-01 (asked; the file declares nothing)」、「Declares v2026-09-01; not read as a
+  release」、「2026-09-01 (read now)」、「○ Not known」、「○ Not recorded」、「○ Not readable」或「▲ Receipts
+  disagree: release 2026-09-01 and release 2026-06-01」）、**Product**（位址所指名的檔案，例如 `hp.obo`；來自匯入
+  資料夾、套件或 Check 的檔案附「(named by its file)」）與 **Declared**（宣告的原文）；有兩份以上收據時還有
+  **Acquired**，「2 times, the same bytes」，每次取得各附它對版本的說法（K01 之前的收據為「release not
+  recorded」）。**兩種標記**是檔案那一行下方、「Details ›」之前的行，依產品與版本比較同一角色保存的檔案：「▲
+  Another hp.obo file says release 2026-09-01 too: 620f4c4f08ec」（不同的位元組宣稱同一個產品與版本：建置之前請在
+  兩者的「Details ›」比較各自的來源；New workspace… 絕不替你在兩者之間挑選）與「○ Also kept as mondo.owl of this
+  release: 8a1f0c2d3e4f」（同一個版本的另一個產品）。只有收據記錄了產品的檔案才參與比較，因此 K01 之前保存的
+  檔案在重新取得之前不會有標記。
+- **Get a release…**（*2026-12-21，KG K01 第二部分；同上；僅限操作者*），在角色的檔案下方：**Release**，下方寫
+  「A release is written YYYY-MM-DD, as 2026-09-01. It is fetched from one address, never a fallback.」；只有
+  目前設定的來源沒有版本位址時才有 **Release address**。它們下方那一行說明還缺什麼（「○ Write the release to get
+  first.」、「○ Give the release's address: the configured source names no release address.」）、什麼被拒絕
+  （「✕ This is not a release: write it as YYYY-MM-DD.」、「✕ The address is refused: …」），或 Get 將會做什麼，
+  不經任何網路讀取：「HPO release 2026-09-01 from purl.obolibrary.org; kept already as 620f4c4f08ec.」。
+  **Choose** 把它設為該角色在下一次 Get 中的部分並勾選該角色，不啟動任何東西：細節顯示「Chosen for the next Get:
+  release 2026-09-01.」（給了位址時接著「, from the address given」），並附 **Use the configured source** 可以
+  取消。**Close** 收起這些欄位。Get 旁的那一行說明同樣的來源；目前設定的來源沒有版本位址時，Get 變暗，旁邊寫
+  「○ Give the address of HPO release 2026-09-01: the configured source names no release address.」。未保存的
+  版本項目會說明它自己的下一步（§4.5），頁面不再另加。唯讀的瀏覽器看到變暗的「🔒 Get a release…」，旁邊有
+  「Operator controls only」。
 - **Add a file**：標題下方是從匯入資料夾中該角色的檔案挑選（本體為 `.obo` 或 `.owl`，註解檔為 `.hpoa`、`.txt` 或
   `.tsv`；挑選欄位不畫出自己的標籤，螢幕閱讀器讀到的名稱是「File in the import folder」），再按 **Add**；下方寫「The
   import folder is on the server, set in Settings › Data locations. Up to 1 GB. Copied, never moved, and checked as
@@ -4050,6 +4094,24 @@ digest 在 source files folder 中找回（資料夾已不保存的檔案顯示�
   service log for the cause, then try again."），已選擇該檔案時也一樣；workspace 的 Sources (4) 中那個檔案顯示
   「✕ Cannot be read」，表格之後是它的說明。之前顯示「○ No HPO file is ready. Get one in Sources.」、「Get a HPO
   file in Sources first.」與「○ Unknown」。檔案所在資料夾的檢查被拒絕時，不再從表單的檢查中拋出錯誤。
+- **New workspace… 中的版本**（*2026-12-21，KG K01 第二部分，BACKLOG 123；在 `wt/k` 上，位於 N3 的合併之上，
+  未合併進 `main`，未經外部審查、未在 GB10 上驗收、也未部署*）。每個選項在版本已知時是該檔案的版本，與 Sources
+  的顯示相同（記錄的，或現在讀出的）；兩份收據記錄不同版本時為「Receipts disagree」；其他情況照舊；接著是它的
+  digest（「2026-09-01 · 620f4c4f08ec」）。已選擇的檔案在選單下方有一行事實：它的產品、版本如何得知與取得方式
+  （「hp.obo · release declared · Downloaded」、「genes_to_phenotype.txt · release asked · Downloaded」；K01 之前的
+  收據不記錄產品，為「Release read now · From the import folder」）。收據沒有記錄版本的 Disease annotations
+  檔案，表單會現在讀取它的 `#hpo-version:`，每次讀取保存處只讀一次，只讀檔案的前 64 KiB（前 64 行），絕不寫入。
+  **HPO 三者那一行**在選好 HPO 檔案與一個註解檔後出現在選單下方：「● One HPO release: 2026-09-01」（有值是現在
+  讀出時，後面加上「 (read now)」）、「▲ The disease annotations were made with HPO 2026-08-01 (read now); the
+  ontology is 2026-09-01」（gene annotations 亦同，「(asked)」）、「○ Gene annotations: release not known」、
+  「○ HPO: release not known」；系統拒絕的讀取以它的類別與步驟說明（「○ Disease annotations: release not known
+  (permission to read it is denied). Ask the administrator to check the file's permissions, then try again.」）。
+  不一致的三者只說明，絕不拒絕：Build workspace 仍可使用，建置會記錄判定（§4.12）。**Match the HPO release**（僅限
+  操作者）是三者下方的連結：每個註解檔選單選取與 HPO 檔案同一版本的唯一就緒檔案（現在讀出的版本也算）；沒有或
+  有多個時，選單保持原樣，下方那一行說明（「○ No Gene annotations file of HPO 2026-06-01 is ready.」、「○ 2
+  Disease annotations files of HPO 2026-09-01 are ready: choose one.」）。它在「○ Choose an HPO file first.」旁
+  變暗；HPO 檔案的版本未知時，在三者的「○ HPO: release not known」旁變暗（還沒選註解檔時為「○ The HPO file's
+  release is not known.」）。唯讀的瀏覽器看到「🔒 Match the HPO release」，旁邊有「Operator controls only」。
 - **Build workspace** 以所選檔案的確切 digest 啟動 runner 的建置資料工作（§4.5：再次檢查、暫存、整體檢查、以沒有
   任何東西佔用的名稱發布）。細節的位置接著顯示它的階段（Check the form、Load MONDO、Load HPO、Read the
   annotations、Build the graph、Write the files、Check the workspace、Publish）、「It runs on the server: leaving
@@ -4065,6 +4127,19 @@ digest 在 source files folder 中找回（資料夾已不保存的檔案顯示�
   以灰色顯示，附「Nothing was published.」。
 - New workspace… 與 Build workspace 需要 workspaces 資料夾與 source files folder（「Needs a workspaces folder」、
   「Needs a source files folder」），並在來源下載執行時等待。
+- **Build from these sources…**（*2026-12-21，KG K01 第二部分，BACKLOG 123；同上；僅限操作者*）位於 workspace
+  的 **Sources (4)** 末尾。它以該 workspace 資料集紀錄所指名的四個檔案（依 digest）打開 New workspace…（沒有名稱，
+  樣本為預設值），並把焦點放在 Name；接著 Build workspace 與任何建置一樣建置它們（§4.5：`--sources-dir` 與
+  `--source`），並照舊等待資料槽位。四個檔案都是這裡的就緒檔案時才可使用；否則它會變暗，那一行逐一以角色與
+  digest 說明是哪些檔案以及原因：「Not kept here: Gene annotations 64a4eda1bc53. Get it again, or import its
+  package.」（多個時為「Get them again」）、「Not ready to build here: HPO 620f4c4f08ec. Sources says why.」、
+  「Cannot be read: Gene annotations 64a4eda1bc53.」（此時那一行標為 ✕，其他情況為 ○；類別與管理員的步驟是表格
+  上方那一行），沒有 source files folder 時則為「Needs a source files folder」。紀錄沒有指名四個檔案的 workspace
+  （合成的建置）沒有它。唯讀的瀏覽器看到「🔒 Build from these sources…」，旁邊有「Operator controls only」。
+  **建置時記錄的版本：**在 Sources (4) 中，這個保存處已不再保存的 Disease 或 Gene annotations 檔案，顯示其建置所
+  記錄的版本（§4.12）：「2026-09-02, recorded at build」、由套件帶來的 workspace 為「…, recorded where it was
+  built」，或「○ Built from files named by path: no receipt」；K01 之前建置的 workspace 維持「○ Unknown」。已保存
+  檔案在 Sources (4) 中的 Version 仍是它宣告的版本，而不是它所屬的版本（release）；Sources 與 New workspace… 顯示的是所屬版本。
 
 **Evaluation data。** 「Data versions (N) · in the results registry」：**Workspace** 選單（頁面的 workspace）與其
 資料集指紋、「The versions mapped against its graph: Test measures a model on one of them.」，以及 registry 中對應

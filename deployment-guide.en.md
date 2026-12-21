@@ -1036,6 +1036,15 @@ on `wt/k`, not merged into `main`, not reviewed externally, accepted on the GB10
   time: `workspace_build.json`"); `kg.provenance.json`, the bound files and the dataset fingerprint
   are those of the same files built before K01.
 
+*2026-12-21 (KG K01 part 2, BACKLOG 123; on `wt/k`, on the N3 merge, not merged into `main`, reviewed externally,
+accepted on the GB10 or deployed):* the dashboard now starts and shows these. Datasets › Sources' **Get a release…**
+(operator only) makes a release Get a role's part of the next Get, from the configured source's release address or,
+where that source names none, from an address given, and the line beside Get says where from before anything is
+fetched. New workspace… names each file by its release, says "(read now)" for a release read for an older receipt,
+and shows the HPO trio before the build. A workspace's details offer **Build from these sources…**, which opens New
+workspace… with the four files its dataset record names, built by digest as above. See §4.14, "Datasets:
+Workspaces, Sources and Evaluation data".
+
 **`scripts/setup_demo.py`** publishes the demo the same way and **refuses an
 existing demo** (exit 1, nothing written: "setup_demo: refused: … is already
 there, …"): move it away, or name another folder with `--output-dir`. It used to
@@ -3520,6 +3529,13 @@ Since M5-1, every build through the workspace writer (`scripts/build_knowledge_g
   demo, the probe's synthetic build and a graph-only build write none. An older version ignores the
   section, and a package export carries the file byte for byte, so the importing server keeps the
   facts as recorded where the workspace was built.
+- *2026-12-21 (KG K01 part 2, BACKLOG 123; on `wt/k`):* **Datasets › Workspaces' details read this section** where
+  the store no longer keeps a Disease or Gene annotations file. Its Version cell then says the version its newest
+  recorded receipt declared, "2026-09-02, recorded at build" ("○ Not declared, recorded at build" for a file that
+  declares none), and "…, recorded where it was built" for a workspace a package brought (the receipts' names are
+  the origin's and are never looked up in this store). A role the build named by path, or found itself, reads "○
+  Built from files named by path: no receipt". A workspace built before K01, or a section this version does not
+  read, keeps "○ Unknown". §4.14, "Datasets: Workspaces, Sources and Evaluation data".
 
 ---
 
@@ -4215,6 +4231,40 @@ with no receipt); **Version**, what the newest ready file declares, or "Not decl
   deployment.yaml could not be checked (permission to check it is denied). Ask the administrator
   to check the file's permissions, then try again", and in a Get's refusal; it had raised, and
   the page said a bare "Error".
+- **Releases** *(2026-12-21, KG K01 part 2, BACKLOG 123; on `wt/k`, on the N3 merge, not merged into `main`,
+  reviewed externally, accepted on the GB10 or deployed)*. The **Version** column and each kept file's Version now
+  show the release the file belongs to (§4.5, `release-of/1`), never "latest": "2026-09-01" as its receipt records
+  it; "2026-09-01 (asked)" when the file declares nothing and a release Get asked for it; "2026-09-01 (read now)"
+  when its receipts are from before K01 and the release is read now from the version they recorded (HPO and MONDO;
+  never written); "▲ Receipts disagree" when two receipts of one file record different releases; otherwise the
+  version it declares, as before ("○ Not declared" for none). A role's row adds "+1 more" ("+2 more", …) while ready
+  files of other releases are kept. A Disease annotations file whose receipts are from before K01 still shows its
+  own `#version:` here, since the list reads no file; New workspace… reads its HPO release (below). A file's
+  "Details ›" adds **Release** ("2026-09-01 (declared)", "2026-09-01 (asked; the file declares nothing)", "Declares
+  v2026-09-01; not read as a release", "2026-09-01 (read now)", "○ Not known", "○ Not recorded", "○ Not readable",
+  or "▲ Receipts disagree: release 2026-09-01 and release 2026-06-01"), **Product** (the file the address named,
+  such as `hp.obo`, with "(named by its file)" for a file from the import folder, a package or Check) and
+  **Declared** (the declaration as written), and, with two receipts or more, **Acquired**, "2 times, the same
+  bytes", each acquisition with what it says of the release ("release not recorded" for one from before K01).
+  **Two marks**, lines under a file's row before its "Details ›", compare the kept files of a role by product and
+  release: "▲ Another hp.obo file says release 2026-09-01 too: 620f4c4f08ec" (other bytes claim the same product
+  and release: compare where each came from in their "Details ›" before building from either; New workspace…
+  never picks between them) and "○ Also kept as mondo.owl of this release: 8a1f0c2d3e4f" (the same release in
+  another product). Only files whose receipts record a product take part, so files kept before K01 show no mark
+  until they are got again.
+- **Get a release…** *(2026-12-21, KG K01 part 2; as above; operator only)*, under a role's files: **Release**,
+  with "A release is written YYYY-MM-DD, as 2026-09-01. It is fetched from one address, never a fallback." under
+  it, and **Release address** only where the configured source names no release address. The line under them says
+  what is missing ("○ Write the release to get first.", "○ Give the release's address: the configured source names
+  no release address."), what is refused ("✕ This is not a release: write it as YYYY-MM-DD.", "✕ The address is
+  refused: …") or what the Get will do, read from no network: "HPO release 2026-09-01 from purl.obolibrary.org;
+  kept already as 620f4c4f08ec." **Choose** makes it the role's part of the next Get and ticks the role, and starts
+  nothing: the details say "Chosen for the next Get: release 2026-09-01." (", from the address given" after a
+  given address), with **Use the configured source** to take it back. **Close** folds the fields. The line beside
+  Get says the same where-from; where the configured source names no release address, Get is dimmed beside "○
+  Give the address of HPO release 2026-09-01: the configured source names no release address." A release item
+  that is not kept says its own next step (§4.5), and the page adds none. A read-only browser sees "🔒 Get a
+  release…" dimmed, with "Operator controls only".
 - **Add a file**: the title over a pick among the import folder's files of that role (`.obo` or
   `.owl` for an ontology, `.hpoa`, `.txt` or `.tsv` for the annotations; the pick draws no label
   of its own, and a screen reader names it "File in the import folder"), then **Add**; "The
@@ -4267,6 +4317,27 @@ folder does not keep; a synthetic build has none).
   read" with its words after the table; they had said "○ No HPO file is ready. Get one in
   Sources.", "Get a HPO file in Sources first." and "○ Unknown". A refused check of the file's
   folder no longer raises out of the form's check.
+- **Releases in New workspace…** *(2026-12-21, KG K01 part 2, BACKLOG 123; on `wt/k`, on the N3 merge, not merged
+  into `main`, reviewed externally, accepted on the GB10 or deployed)*. Each option is the file's release when it
+  is known, as Sources shows it (recorded, or read now), "Receipts disagree" for two recorded releases, else as
+  before, then its digest ("2026-09-01 · 620f4c4f08ec"). Under a chosen file's select, one line of its facts: its
+  product, how its release is known and how it was got ("hp.obo · release declared · Downloaded",
+  "genes_to_phenotype.txt · release asked · Downloaded"; "Release read now · From the import folder" for a receipt
+  from before K01, which records no product). For a Disease annotations file whose receipts record no release, the
+  form reads its `#hpo-version:` now, once per reading of the store, from the file's first 64 KiB (64 lines), and
+  never writes it. **The HPO trio line**, under the selects once the HPO file and an annotation file are chosen: "●
+  One HPO release: 2026-09-01" (" (read now)" after it when a value was read now), "▲ The disease annotations were
+  made with HPO 2026-08-01 (read now); the ontology is 2026-09-01" (and so for the gene annotations, "(asked)"), "○
+  Gene annotations: release not known", "○ HPO: release not known"; a read the system refuses is said by its class
+  and step ("○ Disease annotations: release not known (permission to read it is denied). Ask the administrator to
+  check the file's permissions, then try again."). A mixed trio is said, never refused: Build workspace stays
+  usable, and the build records the verdict (§4.12). **Match the HPO release** (operator only), a link under the
+  trio: each annotation select takes the one ready file of the HPO file's release (a release read now counts);
+  where there is none or several, the select is left as it was and the line under it says so ("○ No Gene
+  annotations file of HPO 2026-06-01 is ready.", "○ 2 Disease annotations files of HPO 2026-09-01 are ready: choose
+  one."). It is dimmed beside "○ Choose an HPO file first.", or, while the HPO file's release is not known, beside
+  the trio's "○ HPO: release not known" ("○ The HPO file's release is not known." with no annotation file chosen).
+  A read-only browser sees "🔒 Match the HPO release" with "Operator controls only".
 - **Build workspace** starts the runner's build data job with exactly the files chosen, by their
   digests (§4.5: checked again, staged, checked whole, published under a name nothing holds). The
   details' place then shows its stages (Check the form, Load MONDO, Load HPO, Read the
@@ -4287,6 +4358,21 @@ folder does not keep; a synthetic build has none).
 - New workspace… and Build workspace need the workspaces folder and the source files folder
   ("Needs a workspaces folder", "Needs a source files folder"), and wait while a source download
   runs.
+- **Build from these sources…** *(2026-12-21, KG K01 part 2, BACKLOG 123; as above; operator only)* closes a
+  workspace's **Sources (4)**. It opens New workspace… with the four files the workspace's dataset record names, by
+  digest (no name, the samples at their defaults), and puts the focus on Name; Build workspace then builds them as
+  any build (§4.5: `--sources-dir` and `--source`), and waits for the data slot as before. It is usable while all
+  four are ready files here; otherwise it is dimmed, and its line says which and why, each file by role and digest:
+  "Not kept here: Gene annotations 64a4eda1bc53. Get it again, or import its package." ("Get them again" for
+  several), "Not ready to build here: HPO 620f4c4f08ec. Sources says why.", "Cannot be read: Gene annotations
+  64a4eda1bc53." (the line marked ✕ then, ○ otherwise; the class and the administrator's step are the table's line
+  above it), or, with no source files folder, "Needs a source files folder". A workspace whose record names no four
+  files (a synthetic build) has none. A read-only browser sees "🔒 Build from these sources…" with "Operator
+  controls only". **The version recorded at build:** in Sources (4), a Disease or Gene annotations file this store
+  no longer keeps reads the version its build recorded (§4.12): "2026-09-02, recorded at build", "…, recorded
+  where it was built" for a workspace a package brought, or "○ Built from files named by path: no receipt"; a
+  workspace built before K01 keeps "○ Unknown". A kept file's Version in Sources (4) is still the version it
+  declares, not its release (Sources and New workspace… show the release).
 
 **Evaluation data.** "Data versions (N) · in the results registry": the **Workspace** select (the
 page's workspace) with its dataset fingerprint, "The versions mapped against its graph: Test

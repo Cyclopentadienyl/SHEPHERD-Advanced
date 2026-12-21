@@ -452,3 +452,267 @@ regression test that fails at `0dee47b4` and passes at the head: `15650203`, `88
   and the stored file's path. The cross-layer case pins it as observed. It is not among N3's sources.
 - `src/kg/acquire.py`'s three Get reasons that show the system's text wait on the owner's decision about a Get's way
   forward. None of these changes shows them in a new place.
+
+## Part 2 and the N3 merge (2026-12-21)
+
+**2026-12-21. BACKLOG 123, part 2 (commits 5 and 6), the integration checks after it, and this line of commit 7.**
+Part 2 landed on `wt/k` on the merge `0dee47b4`, which brought N3 (BACKLOG 122, at `9cf04d3a`) and its shared refusal
+classes into the branch, as the owner approved (the design's G1b (a)). Not merged into `main`, not reviewed
+externally, not accepted on the GB10, not deployed; the A/B slots, real data and models were not touched. Synthetic
+data only, and every test, build, probe and served page ran with only loopback up. BACKLOG 123 stays open until the
+review. This section is the part-2 line commit 7 was written to get (§3.7); the sections above stay as written.
+
+### The commits
+
+| # | Commit | What it does |
+|---|---|---|
+| 5 | `dc3a42a0d2c7552e54cc16542a5637196abf8dc9` | Datasets › Sources: each file's release and its basis (the Version cell, "Details ›"), "+N more", "Receipts disagree", the two marks, Get a release… and its Get line |
+| 6 | `99f49cdff759b8814630ff41296b640857a393e6` | Datasets › Workspaces: New workspace…'s options by release and the chosen file's facts, the HPO trio line, Match the HPO release, a release read now for an older phenotype.hpoa (`server_lists.source_release_now`); the details' Build from these sources… and the version recorded at build |
+| condition 5, tests | `769f33f3f6c852d9f9e6362fb608e055aee4bc49` | Three behaviours that held at `99f49cdf` and that no test pinned (8 cells): a receipt the store refuses to write, one release and basis on every surface, the three part-2 controls through the served page's queue |
+| condition 5, fix | `cf2813942c2ba95de23d1b62f36bc846188857b9` | A Get whose staging the system refuses at the service's start is said by its class (below) |
+
+**Identity.** `wt/k` at `cf281394` (code) and this docs commit, which changes no code. `combined_src_py` of
+`cf281394`'s `src` (209 files): `264f4489cd71f4f65e2abc2fe09755b480541e681418e8f2b55a440d377ad4e7` (computed from the
+commit's objects by the definition in design §2.5 I5; the same method gives part 1's `e8ca3fd4…` at `567fe414`).
+
+### As built: the surfaces of §3.4
+
+| Surface | Commit | What it shows and does |
+|---|---|---|
+| Datasets › Sources | 5 | Version cell, release and basis in the files' details, the two marks, receipts disagreeing, Get a release… and the Get line (below). Never "latest" |
+| Datasets › Workspaces › New workspace… | 6 | Release in each option, the chosen file's facts under its select, the HPO trio line, Match the HPO release |
+| Datasets › Workspaces details | 6 | Build from these sources… under the Sources table; the version recorded at build for an annotation file no longer kept; the path-built label |
+| `acquire_sources.py`, `build_knowledge_graph.py`, the service and the probe | part 1 | Unchanged by part 2. The pages start part 1's Get (`source_acquisition.start` with `RequestItem(role, "release", url=…, release=…)`) and part 1's build (`BuildForm` with the four digests, `build_job_args`); `cf281394` changes only how the service's start says a staging the system refuses |
+| HTTP | — | Nothing new. `GET /api/v1/workspaces` carries `workspace_build.sources` as part 1 made it; the pages read the store in process |
+
+**Sources (commit 5; D1.7, D1.12, P2-3, P2-13, P3-11).**
+
+- **A kept file's release** (`sources_view.file_release`) comes from its receipts as the listing read them; the
+  listing reads no file. One recorded release: that release, with the basis of the newest receipt recording it. Two
+  different recorded releases: "Receipts disagree" (a missing or null fact is "not recorded", never a
+  disagreement). None recorded: "Not readable" for facts this version cannot read or a read the system refused,
+  else the newest receipt's own basis (`unreadable`, `none`), else, for receipts from before K01, the release read
+  now from their declared version (HPO and MONDO, `kg_sources.release_now`, never written), nothing for the gene
+  file, and "not recorded" for phenotype.hpoa (its head is read only where the trio is shown).
+- **The Version cell** (the role row and the files table) is that release, "(asked)" after a requested one,
+  "(read now)" after one read now, "▲ Receipts disagree", else `renderers.source_version_html` as before, so a store
+  with no release facts reads exactly as it did (a test pins it). The role row adds "+N more" while ready files of
+  other releases are kept. Its ⓘ says what "(read now)" and "(asked)" mean.
+- **"Details ›"** adds the rows Release (the basis words: "2026-09-01 (declared)", "2026-09-01 (asked; the file
+  declares nothing)", "Declares v2026-09-01; not read as a release", "2026-09-01 (read now)", "Not known", "Not
+  recorded", "Not readable", "▲ Receipts disagree: release A and release B"), Product (with "(named by its file)"
+  for a product a file's own name gave), Declared (the declaration as written, a token) and, with two receipts or
+  more, each acquisition's own release ("release not recorded" for one from before K01).
+- **The two marks** (`marks_html`), lines under a file's row before its "Details ›", keyed on (role, product,
+  release), recorded products only: "▲ Another <product> file says release R too: <12-hex>" (other bytes, the same
+  product and release) and "○ Also kept as <product> of this release: <12-hex>"; "(named by its file)" after a
+  digest whose product is its file's name (the method is not `download`).
+- **Get a release…** (operator only), between a role's files and Add a file: the field Release, and Release address
+  only where the configured source names no release address; the format line at all times ("A release is written
+  YYYY-MM-DD, as 2026-09-01. It is fetched from one address, never a fallback."); then a need, a refusal ("This is
+  not a release: write it as YYYY-MM-DD.", "The address is refused: …" by `check_source_url`) or the preview.
+  Choose sets the role's part of the next Get, `{"method": "release", "release": R[, "url": U]}`, ticks the role,
+  folds the fields and gives the focus back to the opener; Close folds them. Starts nothing.
+- **The Get line** (`release_line`), from the address the Get would use now and no network read: "HPO release
+  2026-09-01 from purl.obolibrary.org; kept already as 620f4c4f08ec."; where the configured source names no release
+  address, Get is dimmed beside "Give the address of HPO release 2026-09-01: the configured source names no release
+  address." (P2-3). A failed release item gets no generic step from the page (K probe 2's R4): its reason carries its
+  own wherever its one address answered.
+
+**The build form and Workspaces (commit 6; D1.8–D1.12; the two Workspaces rows of §3.4).**
+
+- **Options and facts** (D1.8): each ready file by its release when known (recorded, or read now), "Receipts
+  disagree" for two recorded releases, else today's words, then its 12-hex. Under a chosen select, one line: the
+  product its newest receipt recorded, how its release is known and how it was got ("hp.obo · release declared ·
+  Downloaded", "genes_to_phenotype.txt · release asked · Downloaded", "Release read now · Downloaded" for a receipt
+  from before K01, which records no product), or "▲ Receipts disagree: …". `fresh_values` still chooses only a role's
+  one ready file.
+- **The trio line** (D1.9; `trio_html`, its verdict by `artifacts.hpo_trio_verdict`, the definition the build
+  records): "● One HPO release: 2026-09-01" (" (read now)" after it when a value was read now); "▲ The disease
+  annotations were made with HPO 2026-08-01 (read now); the ontology is 2026-09-01" (and the gene annotations,
+  "(asked)"); "○ Gene annotations: release not known"; "○ HPO: release not known". A mixed trio is said, never
+  refused.
+- **The release read now** (D1.12; `server_lists.source_release_now(role, sha256)`): resolved as a build resolves
+  it; HPO and MONDO from the receipt's declared version, no file opened; phenotype.hpoa by one bounded read of its
+  first 64 KiB and 64 lines (`hpo_annotations.head_lines_of`, through the parser's one head reader); never written.
+  The form reads it once per reading of the store, for ready phenotype.hpoa files whose receipts record no release.
+  A read the system refuses returns `not_readable` with N3's class words and step, logged once; the trio says "○
+  Disease annotations: release not known (permission to read it is denied). Ask the administrator to check the
+  file's permissions, then try again."
+- **Match the HPO release** (operator only; a link under the trio): each annotation select takes the one ready file
+  of the HPO file's release; where there is none or several it is left as it was and the line says "No Gene
+  annotations file of HPO 2026-06-01 is ready." or "2 Disease annotations files of HPO 2026-09-01 are ready: choose
+  one.". Dimmed beside "Choose an HPO file first." or the trio's "HPO: release not known".
+- **Build from these sources…** (D1.10; operator only), closing a workspace's Sources table: usable while the four
+  digests of the dataset record are ready files here; it opens New workspace… with them (no name, the service's
+  defaults; a digest no longer ready is left unchosen, never another picked) and puts the focus on Name. No new
+  service: Build submits `BuildForm` with the digests. Otherwise dimmed, its line saying which and why: "Not kept
+  here: Gene annotations 64a4eda1bc53. Get it again, or import its package.", "Not ready to build here: HPO
+  620f4c4f08ec. Sources says why.", "Cannot be read: Gene annotations 64a4eda1bc53." (N3's word; the class and step
+  are the group's line above it), or the folder's phrase with no source files folder.
+- **The version recorded at build** (D1.11; `datasets_page.recorded_version_html`): an annotation file the store no
+  longer keeps reads, from the build record's `sources` section, the declared version of its newest recorded receipt,
+  "2026-09-02, recorded at build", or "…, recorded where it was built" for a workspace a package brought (the
+  receipt names are never joined to this store); a role named by path, or found by the build, reads "○ Built from
+  files named by path: no receipt"; no section, another digest or no receipts keep today's "○ Unknown".
+
+**The operator gate (D8).** Get a release…, Match the HPO release and Build from these sources… are operator
+controls: for a request D8 refuses they are drawn with the lock and "Operator controls only" beside them, and
+every handler asks `operator_access` first and changes nothing when refused (pinned in the handlers, and through the
+served page's queue by `769f33f3`).
+
+### Design against code, part 2 (the code's facts kept, the design's intent kept)
+
+1. The Details key is "Release" and its value the basis words without a second "Release" (the design writes
+   "Release 2026-09-01 (declared)"; key and value read the same).
+2. **Marks need a recorded product.** Receipts written before K01 record none, so a store from before K01 (the GB10's)
+   shows no mark until a file is got again. A product read now from an older receipt's locator was not built: it
+   would be a second reading of `acquire._product`'s rule. For the coordinator and the owner.
+3. phenotype.hpoa's Version cell shows its HPO release where a K01 receipt records it (2026-09-01), not its own
+   `#version:` (2026-09-02), which stays in Details › Declared. Receipts from before K01 read as before.
+4. The Release address field is shown only where the configured source names no release address (D1.7): with a
+   built-in source no other address can be given from the page.
+5. Get a release… is a button over a fields group (Gradio fields keep typed text across the view's redraws; an HTML
+   field inside the details would not).
+6. Option labels carry the release and the 12-hex only; "(read now)" and "(asked)" are said in the chosen file's
+   facts line and the trio line (the mockup's "2026-11-03 (read now) · 15e5afbbe9…" was cut in the select at
+   1850 × 960, the digest hidden).
+7. The facts line leaves out the product for a receipt that records none and uses Sources' short basis words.
+8. Match fills **each** annotation select that has exactly one ready file of the ontology's release and gives the
+   count for the other (a reading of "when exactly one of each exists … otherwise says how many").
+9. Match is a line under the trio, not a button row: with a row the form ran past its body at 1850 × 960; with the
+   line, and the facts and trio lines at the skill's compact line height, it fits, with 0 px to spare in the test
+   world.
+10. Build from these sources… is not tied to the data slot (New workspace… dims while a data job runs, A09): it
+    opens the form, whose Build waits beside the slot's need. For the coordinator, if New workspace…'s rule should
+    extend to it.
+11. For an operator, Build from these sources…'s "Get it again, or import its package." stands in for
+    `SOURCES_NOT_KEPT_NEXT` (said once); a read-only browser keeps today's line.
+12. D1.11 reads the recorded **declared version** (the column the Workspaces table shows for kept files: the design's
+    "2026-09-02"), not the release; the path label is in a not-kept annotation file's Version cell only.
+13. The trio's warning keeps the design's semicolon (the skill's copy review asks for none: reported, not changed).
+
+### The tests run, part 2
+
+| Commit | Run | Result |
+|---|---|---|
+| 5 | The 11 new tests (test_webui_sources 10, test_webui_datasets 1; the cross-layer case's E1 strict xfail removed) on an archive of the parent `c4c1b37c` | 10 failed, 1 passed (the "reads as before" pin); at `dc3a42a0`, 11 passed |
+| 5 | The related files once, one process: test_webui_sources, test_webui_datasets, test_webui_renderers, test_server_lists, test_source_store, test_cross_layer_case | 572: 568 passed, 4 failed, all in test_webui_sources (positional reads of the view's outputs, the listing's declared version two old tests set), fixed in the code; the two files whose code changed again: 210: 209 passed, 1 failed (a new test's helper), fixed in the test; the lint-only edits, the 13 new and nearby tests: 13 passed. The cross-layer case: 21 passed, no xfail left in it |
+| 6 | The 8 new tests (test_webui_datasets 6, test_server_lists 1, test_workspace_build_job 1) on an archive of the parent `dc3a42a0` | 8 failed; at `99f49cdf`, 8 passed |
+| 6 | The related files once, one process: test_webui_datasets, test_webui_renderers, test_server_lists, test_workspace_build_job, test_job_start_one_reading, test_cross_layer_case, test_webui_datasets_packages, test_webui_sources, test_annotation_format, test_operator_access, test_answers_hold_plain_data | 780: 748 passed, 32 failed: 31 old pins of what the commit changes on purpose (updated, each with a comment) and the browser fit test (the form 8 px past its body at 1850 × 960, fixed in the code); those 38 rerun: 38 passed; test_webui_datasets whole once more: 126 passed; the lint-only edits: 11 passed |
+| 5, 6 | The skill's §12 in the real app, Chromium, before and after, 1850 × 960 and 1280 × 720, operator and read-only (a static mockup first for each) | Every stop: no sideways page scroll; at most one scroll region per panel; smallest text 14 px; nothing sticky or fixed over a control or a row at rest; Tab walks (45 stops on Sources; 30, 25 and 12 on Workspaces) with no focus under anything sticky or fixed, also after 1100 × 720 and back; the focus in Release after Get a release…, on its opener after Choose, in Name after Build from these sources…, on Match after Match; read-only: the three controls locked with their phrase |
+| condition 5 | The next section | — |
+| each | lint-imports (`--config .import-linter.ini`) on the archives of `dc3a42a0`, `99f49cdf` and `cf281394` | 5 kept, 0 broken |
+| each | ruff, counts per file and rule on full archives against `0dee47b4` | `dc3a42a0`, `99f49cdf`, `cf281394`: 0 new (9069 → 9067) |
+
+### Integration condition 5: N3 × K01 at the head
+
+Checked at `99f49cdf`, with the expected outcome of each case written before it ran. Read refusals were made by a
+patched open (root ignores modes), in process and in children; write refusals by a real `EPERM` (`chattr +i` on store
+folders, removed afterwards).
+
+| Claim | Result |
+|---|---|
+| (a) Every refusal K01 adds or changes is said by N3's class words with its step, at every exit and both access levels; the one exception is `src/kg/acquire.py`'s three reasons | Holds for the `--sources-dir` folder check, a `--source` receipt read, the read now, Build from these sources…'s refused role, the Sources listing, and the export of a K01 build record, at the commands' last words, the service's answers, the job records and the pages. **One defect, fixed in `cf281394`:** a Get whose staging (`<store>/.incoming/<job>`) the system refuses at the service's start raised an `OSError` out of `source_acquisition._start`, and the page said only the guard's "Unexpected error while processing. Check the job state or refresh the page to confirm the result."; it now says "The source files' staging could not be made (permission to create it is denied). Ask the administrator to check the file's permissions, then try again. Nothing was started.", logged once, nothing started or left (6 errnos: 6 failed before, 6 passed after; a real `EPERM` before and after). Pre-existing since the Get service. Outside N3's words, recorded (F1–F3 below): a job record whose read is refused, the build record's refused read in the API, a package member's refused read at import. Known and unchanged: the build's own refused read of a data file ends with Python's traceback |
+| (b) Recovery: once the cause is gone, the same act works and nothing is left | Holds: a release Get, its Retry (from the recorded address), a refused receipt write (a second receipt, the first untouched, no half receipt), a refused staging, builds by folder, receipt and data file, the read now, Build from, the listing, export and import |
+| (c) Permissions (D8 and a store the account cannot write) | Holds: read-only, Get a release…, Match and Build from are locked with "Operator controls only", and through the served page's queue change nothing (Get answers "Refused: Operator controls are off, …", no job); for an operator they act. A store folder the account cannot write: refused with `acquire.py`'s reason, no receipt, no staging, older receipts byte for byte; the store's root: refused by class since `cf281394` |
+| (d) One source identity | Holds: the service build, the probe's argument list and a CLI `--source` build record equal `sources` sections (whole records equal but `built_at`; the eight bound files equal); the release and basis a Get recorded are the same on Sources, the build form, the build record and `GET /api/v1/workspaces` at both levels. **Except Workspaces details** (F4): a kept file's Version cell shows its declared version, not its release |
+| (e) Older versions (the ORC, §2.3) | Holds at all three versions: the table below |
+
+**The item acceptances at the head** (run once): Codex's `sources_probe` (its R9 SHA-256): viewer and operator,
+marker in the row and in the HTML false, the root in the HTML false, usable false, 3 other files ready, usable again
+after the restore; R8's N4_O1: false, false, false, true; `reproduce.py --check` (the S7 package): exit 0, its stdout
+byte for byte `768e217f.json`; Codex's six S7 checks: 6 passed. **K01's acceptance**, §3.6's 14 test files in one
+process on an archive of `99f49cdf`: 1218 passed, 0 failed, skipped or xfailed. **The cross-layer case at the head**
+(`run_case.py`): E6 exercised (Q1's target D1 at served rank 6, shown at K = 5), E7a's CSV row as before; E8 is the
+ORC. **The two commits' own checks:** `769f33f3`'s 8 cells pass at `99f49cdf`; the related files at `cf281394`
+(test_acquire_sources, test_acquire_http, test_webui_sources, test_job_start_one_reading,
+test_workspace_build_job, test_webui_datasets), one process: 426 passed, 0 failed.
+
+**Where `acquire.py`'s three reasons show** (unchanged; none in a new place): the Get child's last words, the job's
+error message and record, each progress item's reason, and Sources' failure lead and its Details › Why, at both
+levels. A release Get chosen by Get a release… reaches the same places a latest Get does.
+
+### Older versions (§2.3, §3.5): part 2's artefacts
+
+Commits 5 and 6 add no file format and write no file themselves: the pages start part 1's Get and build, Choose and
+Match change only the page's state, and the release read now is never written. So part 2's artefacts are part 1's
+shapes, made through new entries. The ORC ran once, on `99f49cdf`'s output, at `4f634d2`, `232fa6be` (the slot on
+trial) and `768e217f`, each line's outcome written first. The head's commands and service wrote, from synthetic files
+and a loopback server: the settings file (Save, Apply, an unknown sibling key), a store of 12 receipts (bases
+`declared`, `requested`, `unreadable`, `none` and receipts shaped as before K01; release Gets, imports, a latest Get of
+an unreadable declaration, a release Get refused at `format_ok`), five workspaces (by `--source`, by path flags, mixed,
+found by the cache and `--external-dir`, and brought by the head's own package), a package and job records.
+`cf281394` changes no artefact, so the ORC was not run again on it.
+
+| Artefact (§3.5) | At `4f634d2`, `232fa6be` and `768e217f` | Checked by |
+|---|---|---|
+| A receipt with the five fields, of any basis | Every one of the 12 read with the 13 fields equal to the head's; the store's 8 digest folders buildable and resolving | O1, O2: pass at all three |
+| A job record with the choice `release` | The older Retry of the head's job fetches only its `configured` item (`/latest/mondo.obo`); the release item is skipped; nothing else fetched | O9: pass at all three |
+| `workspace_build.json` with `sources` (store, path, mixed, found, package-brought) | Read `recorded`, the section ignored; listed trainable, record verified, its own fingerprint; training and measurement reads with no problem | O3, O4, O5: pass at all three |
+| A workspace built through `--source`, as Build from these sources… builds | The older version's own build of the same four digests is a new workspace whose eight bound files equal the head's; the head's workspace unchanged | O6: pass at all three |
+| The settings file after the head's Save and Apply, the older version's Save and Apply (an HPO address moved) and a cleared role, alternating, 12 steps | Read as written at every step; the unknown key kept at every step; the head's Retry of a release Get after the move uses the recorded address (`…/2026-06-01/hp.obo`), never the moved one | O8, O8e: pass at all three |
+| A package exported at the head | The older `import_package.py` into an empty server: exit 0, `workspace_build.json` byte for byte with its section, four sources added | O7: pass at all three |
+| Receipts after every step, `derived/` | Unchanged; none written or opened | pass at all three |
+
+### What part 2 states (§2.7)
+
+- **Identity:** above (`cf281394`, `combined_src_py` `264f4489…`).
+- **Passed:** the tests above, K01's acceptance (1218), the item acceptances, the ORC at the three versions, the
+  cross-layer case (no strict xfail left; E1 and E7b K01's column; E6 and E7a at the head), the skill's §12 checks;
+  claims (a)–(e) of condition 5 with the one defect fixed and F1–F4 recorded.
+- **Not checked:** Firefox, the skill's standard conditions (zoom 110–200 %, 200 % text, 320 px reflow, WCAG 1.4.12
+  spacing, Chinese stand-ins) and the shared walk at every layout size, axe-core (not installed); a Get started from
+  Get a release… and a build started from Build from these sources… end to end in the browser (each is tested to the
+  service's request and through the service in process); "recorded where it was built" in a browser; Match through
+  the served route with chosen selects; the new staging words on the page in a browser; a real permission refusal of
+  a read (root ignores modes) and a real `EROFS`; a Retry after a real service restart from the page; the
+  screenshots were taken before the commits' lint-only and output-order edits; real releases and their addresses
+  (no network, design §7 R2); the GB10, the A/B slots, real data and models; the whole suite; Windows; an external
+  review.
+- **The first place a source qualifier is still lost after K01** is the parse: a `phenotype.hpoa` row's qualifier
+  (`NOT`), its frequency (a 0/n, a 0 %, Excluded `HP:0040285`) and the gene file's rows become edges of `kg.json` with
+  a weight and no qualifier, then the tensors (which carry no weight), the synthesis pool and the display (design
+  §2.6, X1–X9). K01 records which files and releases a build used and keeps releases side by side; it changes no
+  exclusion and no byte of `kg.json` or the tensors (a `--source` build's eight bound files equal a path build's,
+  and the older versions' own builds of the same digests equal the head's, O6). **Who it affects:** whoever trains
+  on, samples from or reads a workspace built from the four source files: training reads a NOT or Excluded pair, a
+  zero frequency or a phenotype a gene brings from another disease as an ordinary positive edge (X1–X6); the
+  synthesis pool takes them in; the diagnosis display shows them as "Direct Evidence" or a path ("Strong path
+  support", the cross-layer case's E7a row). The owner's GB10 workspaces, and the models the A/B slots serve, were
+  built and trained this way. **Existing artefacts that still read under
+  the old rule:** every workspace (`kg.json`, the tensors, the samples, `kg.provenance.json`, the dataset fingerprint),
+  those built with K01 included, and every model trained on them, the served ones included; every receipt written
+  before K01 (no release facts: the pages read a release now and never write it, and they show no mark for it); every
+  build record without a `sources` section, written before K01 (no trio recorded; a not-kept annotation file stays
+  "Unknown"); every package exported before K01. After K02 the first loss is still the parse; after K03 none is lost
+  in the record, while the positive graph, the pool and the display still lose it until K06 and D2b change them.
+
+### Findings outside the task (recorded, not fixed)
+
+- **F1 (pre-existing, every job kind).** A job record whose read the system refuses is read as no record
+  (`job_progress.read_record` returns None on any `OSError`): a release Retry after a restart says "No job <id> is
+  known to this service; nothing was started.", and Sources no longer shows that job. No system text, but not N3's
+  words. For N3's open list or the coordinator.
+- **F2 (pre-existing since M5-1).** `artifacts.read_workspace_build` says a refused read of `workspace_build.json` as
+  "workspace_build.json could not be read (PermissionError)": the exception's type name in `GET /api/v1/workspaces`'
+  `build.reason` at both levels; the details say "Built (UTC) not recorded" with no class, and the `sources` section
+  is then null with no word why.
+- **F3 (packages).** The import says a refused read of a package member as the drive's ("the drive could not be read
+  at workspace/workspace_build.json. Plug it in and import again."), so a permission refusal reads as a removed drive.
+  No system text.
+- **F4 (claim (d)).** Workspaces details show a kept file's declared version, not its release (design-against-code
+  12): disease annotations "2026-09-02" against release 2026-09-01, the gene file "○ Not declared" against 2026-09-01
+  (asked). Commit 5's shared ⓘ ("The release a file belongs to, else the version it declares") is on that column too.
+  Everywhere else the release and its basis are one fact. A UI decision for the coordinator or the owner.
+- A path-built workspace whose files are all kept says nowhere that it was named by path (D1.11 puts the label in a
+  not-kept annotation file's cell only; P3-7 asked for it in the details).
+- The build form fits its body at 1850 × 960 in the test world with 0 px to spare: another font or a longer product
+  name would make its body scroll and its fit test fail.
+- A release item whose transfer fails without an HTTP status (a time-out, a refused host, a cut transfer, the size
+  limit, a full disk) names no step (part 1); the page now adds none either (R4), so only the footer's Retry stands
+  beside it.
+- The help bubble closes 250 ms after its focus leaves (`help.py`): a Tab walk faster than that saw the larger
+  "Version" bubble over the list's rows while it closed; at 300 ms per Tab nothing covers the focus.
+- `src/kg/acquire.py`'s three reasons that show the system's text still wait on the owner's decision about a Get's
+  way forward; part 2 shows them in no new place (above).
