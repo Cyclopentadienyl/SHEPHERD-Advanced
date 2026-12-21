@@ -209,15 +209,16 @@ class Listing:
     rest are `skipped` less those), and counts the packages past its cap,
     never judged (`more`); the source files' list (`list_sources`) names each
     role whose folder the system refused to list or check, with why
-    (`unread`: ``(role, problem)`` pairs; N3 fix round 1, F2, 2026-12-20); every
-    other list leaves them 0 and empty."""
+    (`unread`: ``(role, problem, steps)``, N3 fix round 1, F2, 2026-12-20; its
+    next steps apart since fix round 7, `StoredSource.steps`); every other list
+    leaves them 0 and empty."""
 
     items: Tuple[Any, ...]
     problem: Optional[str] = None
     skipped: int = 0
     more: int = 0
     not_packages: Tuple[str, ...] = ()
-    unread: tuple[tuple[str, str], ...] = ()
+    unread: tuple[tuple[str, str, tuple[str, ...]], ...] = ()
 
     @property
     def available(self) -> bool:
@@ -1915,7 +1916,10 @@ class SourceItem:
     read, its digest folder's listing or check, its file's check) leaves its class
     in `refused` (`system_refusals.CLASSES`; `StoredSource.refused`), None when
     none was, so a reader tells a file it cannot read now from one not kept (N3
-    fix round 3, 2026-12-20). The WebUI's readers only: no route sends this list."""
+    fix round 3, 2026-12-20), and each distinct next step of those reads in `steps`
+    (`StoredSource.steps`), which `problem` says after its facts, for a reader that
+    says the steps apart (N3 fix round 7, 2026-12-21). The WebUI's readers only: no
+    route sends this list."""
 
     role: str
     sha256: str
@@ -1926,6 +1930,7 @@ class SourceItem:
     receipts: Tuple[Dict[str, Any], ...]
     problem: Optional[str]
     refused: str | None = None
+    steps: tuple[str, ...] = ()
 
 
 def _sources_directory(environ: Optional[Mapping[str, str]]) -> Path:
@@ -1962,9 +1967,10 @@ def list_sources(environ: Optional[Mapping[str, str]] = None) -> Listing:
                    filename=entry.filename, declared_version=entry.declared_version,
                    buildable=entry.buildable,
                    receipts=tuple(receipt.as_json() for receipt in entry.receipts),
-                   problem=entry.problem, refused=entry.refused)
+                   problem=entry.problem, refused=entry.refused, steps=entry.steps)
         for entry in stored if entry.sha256),
-        unread=tuple((entry.role, str(entry.problem)) for entry in stored if not entry.sha256))
+        unread=tuple((entry.role, str(entry.problem), entry.steps)
+                     for entry in stored if not entry.sha256))
 
 
 def resolve_source(role: Any, sha256: Any, environ: Optional[Mapping[str, str]] = None) -> Path:

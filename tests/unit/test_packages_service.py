@@ -1195,6 +1195,120 @@ def test_a_source_kept_here_whose_read_the_system_refuses_is_never_to_add(
     assert dict(again.sources_causes) == {}
 
 
+def _two_receipts_refused(monkeypatch, sources, digests, faults, marker):
+    """Each role's kept file in `faults` with a second receipt beside its first (a copy, named
+    after it), and both receipts' reads refused by the system, each with its errno's name in
+    `faults[role]` (a role with one name: its one receipt): the refused receipts by role, in
+    the order the store reads them, and their classes."""
+    import errno
+
+    from tests.fixtures.refused_reads import CLASSES
+
+    refused, by_path = {}, {}
+    for role, names in faults.items():
+        directory = sources / role / digests[role]
+        [first] = directory.glob("receipt-*.json")
+        receipts = [first]
+        if len(names) == 2:
+            second = first.with_name(first.name.replace("receipt-2", "receipt-3", 1))
+            assert second != first
+            shutil.copyfile(first, second)
+            receipts.append(second)
+        refused[role] = [(receipt, CLASSES[name])
+                       for receipt, name in zip(receipts, names, strict=True)]
+        by_path.update((receipt, getattr(errno, name))
+                       for receipt, name in zip(receipts, names, strict=True))
+    armed = {"on": True}
+    real_open = Path.open
+
+    def opened(path, *args, **kwargs):
+        if armed["on"] and path in by_path:
+            raise OSError(by_path[path], marker, str(path))
+        return real_open(path, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "open", opened)
+    return armed, refused
+
+
+def _store_words(refused):
+    """The store's words for one kept file's refused receipts: the facts, then each distinct
+    step once, its own sentence (N3 fix round 7)."""
+    from src.config import system_refusals
+
+    facts = "; ".join(f"the receipt {receipt.name} cannot be read "
+                      f"({system_refusals.words(cls, 'read')})" for receipt, cls in refused)
+    steps = dict.fromkeys(system_refusals.next_step(cls) for _receipt, cls in refused)
+    return facts, tuple(steps)
+
+
+@pytest.mark.parametrize("pair", [("EIO", "EACCES"), ("EMFILE", "EACCES"), ("EIO", "EIO")],
+                         ids="+".join)
+def test_a_kept_source_with_two_receipts_refused_by_two_classes_is_previewed_each_step_once(
+        world, made, drive, b, manager, monkeypatch, pair):
+    """**N3 fix round 7, P7-1** (BACKLOG 122; probe 7 of wt/n3's head 89c0f6fe, 2026-12-21):
+    the import's preview says a source kept here whose read the system refused in the store's
+    words (`ImportPreview.sources_causes`), which joined two receipts' refusals by two classes
+    and their steps with "; ": "…then try again.; Ask the administrator …", in the service's
+    reply and the form's Source files line. Now the facts, then each distinct step once, its
+    own sentence; the form's line says each step once; never the system's text; the next
+    preview, the fault gone, reads it as already kept here."""
+    import re
+    from html import unescape
+
+    from src.api.services import packages
+    from src.webui.components import datasets_packages as dp
+
+    root, sources = b
+    shutil.rmtree(sources)
+    shutil.copytree(world.sources, sources)
+    package = _on(drive, made["model"])
+    marker = "N3_FIX7_PREVIEW_" + "_".join(pair)
+    armed, refused = _two_receipts_refused(monkeypatch, sources, world.digests, {"hpo": pair},
+                                           marker)
+    facts, steps = _store_words(refused["hpo"])
+    preview = packages.preview_import(package.name)
+    assert dict(preview.sources)["hpo"] == "not_added"
+    assert dict(preview.sources_causes) == {"hpo": f"{facts}; {' '.join(steps)}"}, \
+        preview.sources_causes
+    line = " ".join(re.sub(r"<[^>]+>", " ", unescape(dp.sources_words(preview))).split())
+    shown = json.dumps(dict(preview.sources_causes)) + line
+    assert ".;" not in shown and "again.." not in shown, shown
+    assert [line.count(step) for step in steps] == [1] * len(steps), line
+    assert [text for text in (marker, "Errno", "OSError") if text in shown] == []
+    armed["on"] = False
+    assert {state for _role, state in packages.preview_import(package.name).sources} == \
+        {"already_kept"}
+
+
+def test_an_export_plan_says_two_roles_one_with_two_refused_receipts_each_step_once(
+        at_a, drive, manager, monkeypatch, tmp_path):
+    """**N3 fix round 7, the sweep: the export plan's box** (`packages._sources_part`, P4-2's
+    reader): the HPO file's two receipts refused by two classes (EIO, EACCES) and the MONDO
+    file's one receipt by the first (EIO). The box said the roles together by splitting each
+    store's words at "; "; the store's words now say their steps after the facts as
+    sentences, so the box takes each role's facts and steps from the refusal's fields
+    (`SourceRefused.steps`): the roles' facts, then each distinct step once."""
+    from src.api.services import packages
+
+    world = at_a
+    sources = tmp_path / "sources"
+    shutil.copytree(world.sources, sources)
+    _serve(monkeypatch, root=world.root, sources=sources, transfer=drive)
+    marker = "N3_FIX7_PLAN"
+    _armed, refused = _two_receipts_refused(
+        monkeypatch, sources, world.digests, {"mondo": ("EIO",), "hpo": ("EIO", "EACCES")},
+        marker)
+    said = {role: _store_words(refused[role]) for role in refused}
+    steps = dict.fromkeys(step for _facts, role_steps in said.values() for step in role_steps)
+    cause = (f"MONDO: {said['mondo'][0]}; HPO: {said['hpo'][0]}; " + " ".join(steps))
+    form = _form(world, name="ok")
+    plan = packages.plan_export(form)
+    assert plan.sources_cause == cause, plan.sources_cause
+    assert len(steps) == 2 and [cause.count(step) for step in steps] == [1, 1]
+    assert ".;" not in cause and marker not in cause
+    assert packages.check_export(form) == {packages.SOURCES: cause}
+
+
 def _refusing(monkeypatch, read, root, here, code, marker):
     """The read of a dataset here that tells whether it is the package's, refused by the
     system with ``OSError(code, marker)`` while `armed`: the workspaces root's listing

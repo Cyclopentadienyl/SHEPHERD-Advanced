@@ -2548,6 +2548,62 @@ def test_a_kept_file_whose_own_read_the_system_refuses_is_said_so_never_absent(
     assert logged == 0
 
 
+def test_a_role_with_two_unread_files_one_with_two_refused_receipts_says_each_step_once(
+        tmp_path, monkeypatch):
+    """**N3 fix round 7, the sweep: the build form's note for a role** (BACKLOG 122,
+    2026-12-21; `build_form.unread_words`): two kept HPO files, no ready one; the first has two
+    receipts whose reads the system refuses by two classes (EIO, EACCES), the second one
+    refused by the first class (EIO). The note said each file's words without its last step,
+    found by the end of its words, so the first file's other step stayed inside its facts and
+    the second file's step came again ("… service log … The receipt … service log …"). Now
+    each file's facts and steps come from the store's field (`SourceItem.steps`): the facts,
+    then each distinct step once."""
+    import errno
+    import hashlib
+    from html import unescape
+
+    from src.config.system_refusals import NEXT_STEP, words
+    from src.kg import source_store
+
+    fixtures = Path(__file__).resolve().parents[1] / "fixtures" / "sources"
+    sources = tmp_path / "sources"
+    sources.mkdir()
+    data = (fixtures / "hp.obo").read_bytes()
+    for number, content in enumerate((data, data + b"\n! another release\n")):
+        staged = sources / f".stage-{number}"
+        staged.write_bytes(content)
+        source_store.publish(sources, "hpo", staged, source_store.Receipt(
+            role="hpo", sha256=hashlib.sha256(content).hexdigest(), size_bytes=len(content),
+            filename="hp.obo", declared_version=None, verification="buildable",
+            method="server_file", locator="hp.obo", resolved=(), counts={"rows": 1},
+            acquired_at="2026-12-20T00:00:00Z", job_id="sources-20261220-000000-abcdef"))
+    monkeypatch.setenv("SHEPHERD_SOURCES_DIR", str(sources))
+    two, one = sorted((sources / "hpo").iterdir())
+    [first] = two.glob("receipt-*.json")
+    second = first.with_name(first.name.replace("receipt-2", "receipt-3", 1))
+    shutil.copyfile(first, second)
+    [only] = one.glob("receipt-*.json")
+    faults = {first: errno.EIO, second: errno.EACCES, only: errno.EIO}
+    real_open = Path.open
+
+    def opened(path, *args, **kwargs):
+        if path in faults:
+            raise OSError(faults[path], "N3_FIX7_FORM", str(path))
+        return real_open(path, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "open", opened)
+    files, _notice, unread = bf.read_source_files()
+    form = {"source_files": files, "sources_unread": unread}
+    other, denied = words("other", "read"), words("permission", "read")
+    expected = (f"The receipt {first.name} cannot be read ({other}). The receipt {second.name} "
+                f"cannot be read ({denied}). The receipt {only.name} cannot be read ({other}). "
+                f"{NEXT_STEP['other']} {NEXT_STEP['permission']}")
+    assert bf.unread_words(form, "hpo") == expected, bf.unread_words(form, "hpo")
+    note = unescape(_text(bf.pick_note_html("hpo", bf.fresh_values(form), {}, [], form)))
+    assert note == f"✕ {expected}", note
+    assert "N3_FIX7_FORM" not in json.dumps(files) + note
+
+
 @pytest.mark.parametrize("read", ["record", "manifest"])
 @pytest.mark.parametrize("errno_name", sorted(["EMFILE", "ENFILE", "EIO", "EACCES", "EPERM"]))
 def test_export_s_source_files_box_says_a_refused_record_read_never_names_none(

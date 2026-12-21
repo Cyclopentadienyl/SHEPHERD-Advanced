@@ -270,8 +270,12 @@ def read_source_files() -> tuple[list[dict[str, Any]], Any, dict[str, str]]:
         found = asdict(item)
         found["problem"] = bool(found.get("problem"))
         found["unread"] = server_words(item.problem, roots) if item.refused else None
+        # Its facts apart from its steps (``steps``, the store's field; N3 fix round 7), for
+        # a role whose several files say their steps once (`unread_words`).
+        found["unread_facts"] = (server_words(system_refusals.facts_of(
+            str(item.problem), item.steps), roots) if item.refused else None)
         files.append(found)
-    unread = {role: server_words(words, roots) for role, words in listing.unread}
+    unread = {role: server_words(words, roots) for role, words, _steps in listing.unread}
     if listing.problem and not listing.items:
         unread = {role: server_words(listing.problem, roots) for role in SOURCE_ROLES}
     return files, None, unread
@@ -316,22 +320,24 @@ def unread_words(data: Mapping[str, Any], role: str) -> str | None:
     N2), else the files of it whose own read the system refused (their ``unread``; N3 fix
     round 3, 2026-12-20), each said once, and each class's next step once after them all
     (`system_refusals.NEXT_STEP`). A role with a ready file is offered as ever: this is
-    said where none is."""
+    said where none is. **Each file's facts and steps are the store's** (its
+    ``unread_facts`` and ``steps``, `SourceItem.steps`; N3 fix round 7, 2026-12-21): a
+    file's last step had been found by the end of its words, so a file whose two receipts
+    were refused by two classes kept its other step inside its facts, and the next file's
+    step came again."""
     folder = (data.get("sources_unread") or {}).get(role)
     if folder:
         return str(folder)
-    files = [str(f["unread"]) for f in data.get("source_files") or []
+    files = [f for f in data.get("source_files") or []
              if f.get("role") == role and f.get("unread")]
     if not files:
         return None
     if len(files) == 1:
-        return files[0]
-    # Each "<stage> (<class>). <step>" (`server_words`' sentences): the steps once, after all.
-    steps = {f" {step}" for step in system_refusals.NEXT_STEP.values()}
-    said = [next((words[:-len(step)] for step in steps if words.endswith(step)), words)
-            for words in dict.fromkeys(files)]
-    after = [step.strip() for step in dict.fromkeys(
-        step for words in files for step in steps if words.endswith(step))]
+        return str(files[0]["unread"])
+    known = set(system_refusals.NEXT_STEP.values())
+    said = list(dict.fromkeys(str(f.get("unread_facts") or f["unread"]) for f in files))
+    after = list(dict.fromkeys(step for f in files for step in f.get("steps") or ()
+                               if step in known))
     return " ".join(said + after)
 
 

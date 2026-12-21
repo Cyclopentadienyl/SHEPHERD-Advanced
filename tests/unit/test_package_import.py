@@ -494,6 +494,89 @@ def test_a_kept_source_whose_read_the_system_refuses_is_not_added_in_the_store_s
     assert {role: state for role, state, _why in again.sources}["hpo"] == "already_kept"
 
 
+@pytest.mark.parametrize("pair", [("EIO", "EACCES"), ("EMFILE", "EACCES"), ("EIO", "EIO")],
+                         ids="+".join)
+def test_a_kept_source_with_two_receipts_refused_by_two_classes_says_each_step_once(
+        world, pkg, b, monkeypatch, caplog, pair):
+    """**N3 fix round 7, P7-1** (BACKLOG 122; probe 7 of wt/n3's head 89c0f6fe, 2026-12-21):
+    the kept HPO file has two receipts whose reads the system refuses by two classes. The
+    store joined its facts and their steps with "; ", so the import's result row, its
+    progress item (which the job's status returns), its last words and its preview said
+    "…then try again.; Ask the administrator …". Now the store's words say the facts, then
+    each distinct step once, its own sentence (`system_refusals.said_together`): the row,
+    the item, the last words ("HPO: not added. <words>") and the end card's ✕ line carry no
+    ".;" and each step once; the item's cause stays the first read's class; each read is
+    logged once; the next import, the fault gone, finds it kept."""
+    import importlib.util
+    import logging
+
+    from src.config import system_refusals
+    from src.kg import source_store
+    from src.webui.components import package_panel as pp
+    from tests.fixtures.refused_reads import CLASSES
+
+    root, sources = b
+    shutil.rmtree(sources)
+    shutil.copytree(world.sources, sources)
+    package = pkg()
+    digest = world.digests["hpo"]
+    directory = sources / "hpo" / digest
+    [first] = directory.glob("receipt-*.json")
+    second = first.with_name(first.name.replace("receipt-2", "receipt-3", 1))
+    assert second != first
+    shutil.copyfile(first, second)
+    marker = "N3_FIX7_IMPORT_" + "_".join(pair)
+    faults = {first: getattr(errno, pair[0]), second: getattr(errno, pair[1])}
+    armed, refused = {"on": True}, []
+    real_open = Path.open
+
+    def opened(path, *args, **kwargs):
+        if armed["on"] and path in faults:
+            refused.append(path)
+            raise OSError(faults[path], marker, str(path))
+        return real_open(path, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "open", opened)
+    classes = [CLASSES[name] for name in pair]
+    steps = list(dict.fromkeys(system_refusals.next_step(refused) for refused in classes))
+    words = "; ".join(f"the receipt {receipt.name} cannot be read "
+                      f"({system_refusals.words(refused, 'read')})"
+                      for receipt, refused in zip((first, second), classes, strict=True)) + \
+        "; " + " ".join(steps)
+    progress = _Said()
+    with caplog.at_level(logging.WARNING):
+        result = _import(package, b, progress=progress)
+    states = {role: (state, why) for role, state, why in result.sources}
+    assert states["hpo"] == ("not_added", words), states["hpo"]
+    assert progress.said["hpo"] == {"reason": words, "sha256": digest,
+                                    "cause": source_store.READ_REFUSED[classes[0]]}
+    spec = importlib.util.spec_from_file_location("import_package_cli", SCRIPT)
+    cli = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(cli)
+    lines = cli._said(result)
+    assert f"HPO: not added. {words}" in lines, lines
+    job = {"job_id": JOB, "kind": "package_import", "status": "completed",
+           "started": "2026-12-21T07:40:00Z", "ended": "2026-12-21T07:45:00Z",
+           "error_message": None, "after_publish": True,
+           "inputs": {"package": package.name, "transfer_dir": str(package.parent),
+                      "sources_dir": str(sources), "workspaces_root": str(root),
+                      "workspace": {"action": "new", "name": "fixture"}},
+           "progress": {"stage": "published", "items": {
+               key: {"level": level, **progress.said[key]}
+               for key, level in progress.items.items()}}}
+    card = _plain(pp.import_done_html(pp._with_roots(job)))
+    shown = json.dumps([states, lines, progress.said]) + card
+    assert ".;" not in shown and "again.." not in shown, shown
+    assert [card.count(step) for step in steps] == [1] * len(steps), card
+    assert [text for text in (marker, "Errno", "OSError") if text in shown] == []
+    logged = [rec for rec in caplog.records if rec.exc_info and marker in str(rec.exc_info[1])]
+    assert refused and len(logged) == len(refused), "each refused read logged once"
+
+    armed["on"] = False
+    again = _import(package, b, name=None, into="fixture", job_id=JOB.replace("f0f0f0", "f1f1f1"))
+    assert {role: state for role, state, _why in again.sources}["hpo"] == "already_kept"
+
+
 # ---------------------------------------------------------------------------
 # Into a workspace already here
 # ---------------------------------------------------------------------------

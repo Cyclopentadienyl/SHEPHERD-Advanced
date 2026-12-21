@@ -29,7 +29,8 @@ open, a folder made, a listing, a rename, a check, a link resolved): "the
 server has too many open files", "permission to <verb> it is denied" or "the
 system could not <verb> it"; `NEXT_STEP` gives the class's next step for the
 administrator, and `refused_words` both for an exception; `said_together` joins
-several refusals with each next step said once (N3 fix round 3). The caller says the
+several refusals with each next step said once (N3 fix round 3), and `facts_of` gives
+such words' facts without the steps a caller holds as a field (N3 fix round 7). The caller says the
 stage that failed in its own subject ("The dataset's split_manifest.json
 cannot be read now (…)", "A package export could not be recorded (…)"), so a
 manifest read, a record write, a receipt read, a lock open and a module load
@@ -44,7 +45,7 @@ Module: src/config/system_refusals.py
 from __future__ import annotations
 
 import errno
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 
 #: The system's refusals that say the server has too many files open: the
 #: process's own (EMFILE) or the whole system's (ENFILE).
@@ -110,7 +111,9 @@ def said_together(parts: Iterable[str]) -> str:
     never once a part: an export's source files, several roles refused alike. The
     steps follow the parts after one "; ", as the store's own form has it, each its
     own sentence (N3 fix round 5, P4-2: two steps were joined by "; " after their
-    full stops, "…then try again.; Ask the administrator …")."""
+    full stops, "…then try again.; Ask the administrator …"). Words this gave for several
+    steps (the source store's for one kept file, since N3 fix round 7) are a part no more:
+    its caller passes their facts (`facts_of`) and their steps, each a part of its own."""
     steps = set(NEXT_STEP.values())
     said: list[str] = []
     after: list[str] = []
@@ -119,6 +122,20 @@ def said_together(parts: Iterable[str]) -> str:
         said += ["; ".join(piece for piece in pieces if piece not in steps)]
         after += [piece for piece in pieces if piece in steps and piece not in after]
     return "; ".join([words for words in said if words] + ([" ".join(after)] if after else []))
+
+
+def facts_of(words: str, steps: Sequence[str]) -> str:
+    """**The facts of refusals said with their next steps, without them** (N3 fix round 7,
+    P7-1 and P6-4, 2026-12-21): `words` as `said_together` gave them for the facts and
+    `steps`, the distinct next steps the caller holds as a field
+    (`source_store.StoredSource.steps`, `SourceRefused.steps`), which they end with after one
+    "; ", each its own sentence; for a reader that says the steps apart from the facts (a
+    Check's step line, a package job's card, the export plan's box with other roles), so a
+    step is never said inside the facts, and never found by a split of the words (the last
+    "; " piece of two steps is not one step). The words as they are when they do not end
+    with those steps."""
+    tail = "; " + " ".join(steps)
+    return words[:-len(tail)] if steps and words.endswith(tail) else words
 
 
 __all__ = [
@@ -138,6 +155,7 @@ __all__ = [
     "TOO_MANY_OPEN_FILES",
     "WRITE",
     "cause_class",
+    "facts_of",
     "next_step",
     "refused_words",
     "said_together",

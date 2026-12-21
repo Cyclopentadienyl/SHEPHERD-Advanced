@@ -1170,6 +1170,107 @@ def test_a_checked_source_files_folder_with_no_free_descriptor_says_so_never_no_
     assert dl.holds_words("sources_dir", root) == ("Holds 3 source files.", None)
 
 
+@pytest.mark.parametrize("pair, folder", [(("EIO", "EACCES"), None),
+                                           (("EMFILE", "EACCES"), None),
+                                           (("EIO", "EIO"), None),
+                                           (("EIO", "EACCES"), "EACCES")],
+                         ids=["EIO+EACCES", "EMFILE+EACCES", "EIO+EIO", "mondo-folder+EIO+EACCES"])
+def test_a_checked_source_files_folder_says_two_refused_receipts_of_one_file_each_step_once(
+        dl, monkeypatch, tmp_path, caplog, pair, folder):
+    """**N3 fix round 7, P6-4** (BACKLOG 122; probes 6 and 7 of wt/n3, 2026-12-21): a kept HPO
+    file with two receipts whose reads the system refuses by two classes. Check's Holds line
+    (`_unread_words`) took the last "; " piece of the store's words as the step, so it ended
+    "…then try again.." with one step inside the facts and the other as the step. Now it reads
+    each refusal's steps from its field (`SourceItem.steps`, `Listing.unread`'s third), the
+    facts without them (`system_refusals.facts_of`): "Holds at least 3 source files: <the
+    facts>." and each distinct step once, its own sentence, as the step; with a role folder
+    refused too (MONDO's listing), its words first; never the system's text; the next Check,
+    the fault gone, says "Holds 3 source files."."""
+    import errno
+    import logging
+    import shutil
+    from html import unescape
+    from pathlib import Path
+
+    from src.config.system_refusals import NEXT_STEP, words
+    from tests.fixtures.refused_reads import CLASSES
+
+    root = tmp_path / "sources"
+    _kept_sources(root)
+    directory = next((root / "hpo").iterdir())
+    [first] = directory.glob("receipt-*.json")
+    second = first.with_name(first.name.replace("receipt-2", "receipt-3", 1))
+    assert second != first
+    shutil.copyfile(first, second)
+    mondo = root / "mondo"
+    marker = "N3R7_HOLDS_" + "_".join(pair)
+    faults = {first: getattr(errno, pair[0]), second: getattr(errno, pair[1])}
+    armed = {"on": True}
+    real_open, real_iterdir = Path.open, Path.iterdir
+
+    def opened(path, *args, **kwargs):
+        if armed["on"] and path in faults:
+            raise OSError(faults[path], marker, str(path))
+        return real_open(path, *args, **kwargs)
+
+    def listed(path):
+        if armed["on"] and folder and path == mondo:
+            raise OSError(getattr(errno, folder), marker, str(path))
+        return real_iterdir(path)
+
+    monkeypatch.setattr(Path, "open", opened)
+    monkeypatch.setattr(Path, "iterdir", listed)
+    classes = [CLASSES[name] for name in pair]
+    facts = [f"the receipt {receipt.name} cannot be read ({words(refused, 'read')})"
+             for receipt, refused in zip((first, second), classes, strict=True)]
+    steps = [NEXT_STEP[refused] for refused in classes]
+    if folder:
+        facts.insert(0, f"{mondo} cannot be listed ({words(CLASSES[folder], 'list')})")
+        steps.insert(0, NEXT_STEP[CLASSES[folder]])
+    step = " ".join(dict.fromkeys(steps))
+    state = f"Holds at least {2 if folder else 3} source files: {'; '.join(facts)}."
+    with caplog.at_level(logging.WARNING):
+        assert dl.holds_words("sources_dir", root) == (state, step)
+        answer = dl.check_words("sources_dir", str(root))
+    [line] = re.findall(r'<p class="shep-dl-holds">(.*?)</p>', answer)
+    assert unescape(" ".join(line.split())) == f"{state} {step}", line
+    assert ".." not in unescape(line) and ".;" not in unescape(line), line
+    assert [text for text in (marker, "Errno", "OSError") if text in answer] == [], answer
+    armed["on"] = False
+    assert dl.holds_words("sources_dir", root) == ("Holds 3 source files.", None)
+
+
+@pytest.mark.parametrize("errno_name", ["EMFILE", "EIO", "EACCES"])
+def test_a_checked_workspaces_folder_counts_a_workspace_whose_dataset_read_is_refused(
+        dl, monkeypatch, tmp_path, errno_name):
+    """**N3 fix round 7, found beside P6-4** (BACKLOG 122, 2026-12-21): fix round 6 gave a
+    workspace whose split_manifest.json read the system refused its class
+    (`WorkspaceItem.refused`), and Check's Holds line took every item with that field for a
+    refused source file (fix round 5, P4-4: `item.role`, `item.problem`), so Check of the
+    workspaces folder raised `AttributeError` and said nothing. The folder holds that
+    workspace (its own row says its read): "Holds 1 workspace.", never the system's text."""
+    import errno
+    from pathlib import Path
+
+    root = tmp_path / "ws"
+    (root / "demo").mkdir(parents=True)
+    manifest = root / "demo" / "split_manifest.json"
+    manifest.write_text("{}")
+    marker = f"N3R7_WS_{errno_name}"
+    real_open = Path.open
+
+    def opened(path, *args, **kwargs):
+        if path == manifest:
+            raise OSError(getattr(errno, errno_name), marker, str(path))
+        return real_open(path, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "open", opened)
+    assert dl.holds_words("workspaces_root", root) == ("Holds 1 workspace.", None)
+    answer = dl.check_words("workspaces_root", str(root))
+    assert re.findall(r'<p class="shep-dl-holds">(.*?)</p>', answer) == ["Holds 1 workspace."]
+    assert [text for text in (marker, "Errno", "OSError") if text in answer] == [], answer
+
+
 def test_every_value_the_panel_shows_is_escaped(dl, monkeypatch, tmp_path):
     hostile = "<img src=x onerror=alert(1)>"
     folder = tmp_path / hostile.replace("/", "")

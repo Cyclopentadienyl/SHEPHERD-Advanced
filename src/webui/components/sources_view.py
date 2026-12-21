@@ -325,7 +325,7 @@ def _read_sources(*, operator: bool, environ: Mapping[str, str] | None) -> dict[
             item["problem"] = _said(item["problem"], roots) if item.get("problem") else None
         problem = _said(listing.problem, roots) if listing.problem else None
         # A role whose folder the system refused, by role (N3 fix round 1, F2).
-        unread = {role: _said(words, roots) for role, words in listing.unread}
+        unread = {role: _said(words, roots) for role, words, _steps in listing.unread}
     sources = {}
     for role, setting_ in locations.source_settings_view().items():
         found = setting_._asdict()

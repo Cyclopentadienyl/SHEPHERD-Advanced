@@ -53,6 +53,7 @@ from src.api.services import packages
 from src.api.services.training_manager import INPUTS_WORKSPACES_ROOT, training_manager
 from src.config import server_settings
 from src.config.kg_sources import ROLE_NAMES, SOURCE_ROLES
+from src.config.system_refusals import NEXT_STEP
 from src.evaluation.caveats import TASK_NAMES
 from src.evaluation.package_transfer import REFUSAL_ITEM
 from src.kg.package_format import package_name_problem
@@ -689,16 +690,32 @@ NEXT_PLACES: Dict[str, str] = {"not_writable": server_settings.DATA_LOCATIONS,
                                "kept_source": "Datasets › Sources"}
 
 
-def next_step(steps: Mapping[str, str], cause: str | None) -> str:
+def next_step(steps: Mapping[str, str], cause: str | None, held: Sequence[str] = ()) -> str:
     """**A failed package job's next step, by its recorded reason**: the job's own
     (`EXPORT_NEXT`, `IMPORT_NEXT`), else, for a step the system refused (its class's code,
     `source_store.READ_REFUSED`; N3 fix round 5, P5-1 and P5-2, 2026-12-20), the class's
     step for the administrator (`source_store.way_forward`), the only one; "" for none. An
     export's kept source whose read was refused had said "Get that source again …" after
-    the store's own step."""
+    the store's own step. **Reads refused by several classes** (a kept source's two
+    receipts) say each of the refusal's own steps once instead (`held`, `refusal_steps`;
+    N3 fix round 7, P7-1, 2026-12-21: the first read's class gave the only step)."""
     if cause in steps:
         return steps[str(cause)]
-    return (way_forward(cause) or "") if cause in READ_REFUSED.values() else ""
+    if cause not in READ_REFUSED.values():
+        return ""
+    return " ".join(held) if held else (way_forward(cause) or "")
+
+
+def refusal_steps(job: Mapping[str, Any] | None) -> tuple[str, ...]:
+    """**The next steps a package job's refusal recorded with its reason** (the refusal
+    item's ``steps``, `package_transfer.record_refusal`: reads refused by several classes; N3
+    fix round 7), each once, and only one of the classes' own (`system_refusals.NEXT_STEP`):
+    the record is a file, so nothing else it holds is said; () for none."""
+    held = (_items(job).get(REFUSAL_ITEM) or {}).get("steps")
+    known = set(NEXT_STEP.values())
+    if not isinstance(held, (list, tuple)):
+        return ()
+    return tuple(dict.fromkeys(step for step in held if isinstance(step, str) and step in known))
 
 
 def place_words(words: str, place: Optional[str] = None) -> str:
@@ -840,7 +857,8 @@ def export_ended_html(job: Mapping[str, Any]) -> str:
                                       then=NO_PACKAGE_WRITTEN))
     cause, words = refusal(job)
     lead = _lead("Not exported", words)
-    then = _then(NO_PACKAGE_WRITTEN, next_step(EXPORT_NEXT, cause), NEXT_PLACES.get(cause or ""))
+    then = _then(NO_PACKAGE_WRITTEN, next_step(EXPORT_NEXT, cause, refusal_steps(job)),
+                 NEXT_PLACES.get(cause or ""))
     rows = _ended_rows(job, words)
     if cause == "drive_gone":
         rows.insert(-1, ("Left on the drive", r.e(LEFT_ON_DRIVE)))
@@ -978,7 +996,7 @@ def import_ended_html(job: Mapping[str, Any]) -> str:
     # The child's own words count what it added (a received source of other bytes, Q3-R1).
     if "Added before it stopped" in words or "No source file was added" in words:
         consequence = ""
-    then = _then(consequence, next_step(IMPORT_NEXT, cause))
+    then = _then(consequence, next_step(IMPORT_NEXT, cause, refusal_steps(job)))
     return _wrap(r.job_state_html("failed", r.e(lead), then=then,
                                   rows=_ended_rows(job, words),
                                   keep=str(job.get("job_id") or ""), words_html=True))

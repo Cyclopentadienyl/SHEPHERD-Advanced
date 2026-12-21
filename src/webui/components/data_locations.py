@@ -666,9 +666,13 @@ def holds_words(key: str, resolved: Any) -> Tuple[Optional[str], Optional[str]]:
     listing = getattr(server_lists, reader)(environ=environ)
     # A kept file whose own read the system refused (`SourceItem.refused`: its receipt's
     # read, its digest folder's listing or check, its file's check; N3 fix round 5, P4-4)
-    # is said as a refused role folder is: the count of files was said alone.
-    unread = (*listing.unread, *((item.role, str(item.problem)) for item in listing.items
-                                 if getattr(item, "refused", None) is not None))
+    # is said as a refused role folder is: the count of files was said alone. Each with its
+    # steps, the store's field (N3 fix round 7, P6-4). The source files' items only: a
+    # workspace whose dataset read was refused (`WorkspaceItem.refused`, fix round 6) is
+    # one the folder holds, said on its own row, and has no such words (it raised here).
+    unread = (*listing.unread, *((item.role, str(item.problem), item.steps)
+                                 for item in listing.items
+                                 if key == KEY_SOURCES_DIR and item.refused is not None))
     if unread:
         return _unread_words(listing, unread, one, many)
     if listing.items:
@@ -681,27 +685,25 @@ def holds_words(key: str, resolved: Any) -> Tuple[Optional[str], Optional[str]]:
 def _unread_words(listing: Any, unread: Any, one: str, many: str) -> tuple[str, str | None]:
     """**What a checked folder holds while the system refused a read inside it**
     (`unread`: `Listing.unread`, N3 fix round 2, N1; and each listed file whose own read
-    was refused, fix round 5, P4-4): "Holds at least <n> …" while the list gives items,
-    else "Its contents cannot be listed", then each refused read at its stage in the
-    class's words (the store's own: "<folder> cannot be listed (permission to list it is
-    denied)", `source_store._unlisted`; "the receipt <name> cannot be read (…)"), and as
-    the step, each class's next step for the administrator once
-    (`system_refusals.NEXT_STEP`), never a count of the folder alone, "no … yet" or where
-    its contents will appear. An operator's line, so the folders are named (the Usable
-    line above names the folder checked)."""
-    from src.config.system_refusals import NEXT_STEP
+    was refused, fix round 5, P4-4; each ``(role, words, steps)``): "Holds at least <n> …"
+    while the list gives items, else "Its contents cannot be listed", then each refused
+    read at its stage in the class's words (the store's own: "<folder> cannot be listed
+    (permission to list it is denied)", `source_store._unlisted`; "the receipt <name>
+    cannot be read (…)"), and as the step, each class's next step for the administrator
+    once (`system_refusals.NEXT_STEP`), never a count of the folder alone, "no … yet" or
+    where its contents will appear. An operator's line, so the folders are named (the
+    Usable line above names the folder checked). **The steps are the store's field**
+    (`StoredSource.steps`), the words' facts taken by them (`system_refusals.facts_of`;
+    N3 fix round 7, P6-4, 2026-12-21): the last "; " piece of the words had been taken
+    for the step, so a kept file whose two receipts were refused by two classes ended
+    "…then try again.." with one step inside the facts and the other as the step."""
+    from src.config.system_refusals import facts_of
 
-    steps = set(NEXT_STEP.values())
     said: list[str] = []
     after: list[str] = []
-    for _role, words in unread:
-        # The store says each "<stage> (<class>); <step>": the step said once, after them all.
-        head, joined, step = str(words).rpartition("; ")
-        if joined and step in steps:
-            said.append(head)
-            after += [step] if step not in after else []
-        else:
-            said.append(str(words).rstrip("."))
+    for _role, words, steps in unread:
+        said.append(facts_of(str(words), steps).rstrip("."))
+        after += [step for step in steps if step not in after]
     lead = (f"Holds at least {_count(len(listing.items) + listing.more, one, many)}"
             if listing.items else "Its contents cannot be listed")
     return f"{lead}: {'; '.join(said)}.", " ".join(after) or None

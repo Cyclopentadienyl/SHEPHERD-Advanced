@@ -723,7 +723,9 @@ def _sources_part(named: Mapping[str, str], environ: Optional[Mapping[str, str]]
     `source_store.READ_REFUSED`): its role is said in the store's words (its
     stage, the class) after its name, each class's next step once after them
     all (`system_refusals.said_together`). It had been "Not all 4 are kept
-    here: HPO.", which sends the operator to a Get the store refuses too."""
+    here: HPO.", which sends the operator to a Get the store refuses too. The
+    store's steps are its refusal's field (`SourceRefused.steps`), its facts taken
+    by them (`system_refusals.facts_of`; N3 fix round 7, 2026-12-21)."""
     from src.kg import source_store
 
     if not named:
@@ -734,6 +736,7 @@ def _sources_part(named: Mapping[str, str], environ: Optional[Mapping[str, str]]
     root = Path(setting.value)
     total, missing = 0, []
     unread: dict[str, str] = {}
+    steps: list[str] = []
     refused_causes = set(source_store.READ_REFUSED.values())
     for role in SOURCE_ROLES:
         if role not in named:
@@ -742,7 +745,10 @@ def _sources_part(named: Mapping[str, str], environ: Optional[Mapping[str, str]]
             entry = source_store.resolve_entry(root, role, named[role])
         except source_store.SourceRefused as exc:
             if exc.cause in refused_causes:
-                unread[role] = str(exc)
+                # The store's facts, its steps from its field (N3 fix round 7): its words say
+                # them after the facts as sentences, which no split of the words tells apart.
+                unread[role] = system_refusals.facts_of(str(exc), exc.steps)
+                steps += exc.steps
             else:
                 missing.append(ROLE_NAMES[role])
             continue
@@ -750,7 +756,7 @@ def _sources_part(named: Mapping[str, str], environ: Optional[Mapping[str, str]]
     if unread:
         absent = [f"Not all {len(named)} are kept here: {', '.join(missing)}"] if missing else []
         return root, None, system_refusals.said_together(
-            absent + [f"{ROLE_NAMES[role]}: {words}" for role, words in unread.items()]
+            absent + [f"{ROLE_NAMES[role]}: {words}" for role, words in unread.items()] + steps
         ), tuple(unread)
     if missing:
         return root, None, f"Not all {len(named)} are kept here: {', '.join(missing)}.", ()

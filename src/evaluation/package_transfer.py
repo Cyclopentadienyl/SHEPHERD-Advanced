@@ -330,15 +330,22 @@ class TransferRefused(Exception):
     """A package export or import that will not go on: `words` for an
     operator, said after "Not exported: " or "Not imported: " (never a value
     read from a package); `reason`, one of `REFUSAL_REASONS`; `stage`, the
-    stage it stopped in."""
+    stage it stopped in; and, for reads the system refused by more than one
+    class (a kept source's two receipts, `SourceRefused.steps`), each distinct
+    next step for the administrator (`steps`, N3 fix round 7, 2026-12-21), which
+    the last words and the end card say after the words, each once, in place of
+    the one the reason's class gives (`refusal_words`, `record_refusal`); () for
+    the reason's own."""
 
-    def __init__(self, words: str, *, reason: str, stage: str) -> None:
+    def __init__(self, words: str, *, reason: str, stage: str,
+                 steps: tuple[str, ...] = ()) -> None:
         if reason not in REFUSAL_REASONS:
             raise ValueError(f"{reason!r} is not a package refusal reason")
         super().__init__(words)
         self.words = words
         self.reason = reason
         self.stage = stage
+        self.steps = tuple(steps)
 
 
 #: **The progress item a package job's refusal is said under** (`record_refusal`): level
@@ -350,15 +357,17 @@ REFUSAL_ITEM = "refusal"
 
 def record_refusal(progress: Any, exc: TransferRefused) -> None:
     """**Say `exc` in the job's progress** (`REFUSAL_ITEM`, through `JobProgress.item`, whose
-    ``cause`` is a code a page chooses its way forward by), for the scripts' refusal branch.
-    Nothing with no progress (a run by hand); a parent gone meanwhile (`JobOrphaned`) leaves
-    it unsaid, so the script still ends as refused."""
+    ``cause`` is a code a page chooses its way forward by, and, for a refusal with its own
+    steps, ``steps``, which a page says in place of the cause's one: N3 fix round 7), for the
+    scripts' refusal branch. Nothing with no progress (a run by hand); a parent gone
+    meanwhile (`JobOrphaned`) leaves it unsaid, so the script still ends as refused."""
     if progress is None:
         return
     from src.utils.job_progress import JobOrphaned
 
+    steps = {"steps": exc.steps} if exc.steps else {}
     try:
-        progress.item(REFUSAL_ITEM, "refused", reason=exc.words, cause=exc.reason)
+        progress.item(REFUSAL_ITEM, "refused", reason=exc.words, cause=exc.reason, **steps)
     except JobOrphaned:
         return
 
@@ -411,7 +420,10 @@ def refusal_words(exc: TransferRefused) -> str:
     """**A refusal as a package job's last words say it**, after "Not exported: " or "Not
     imported: ": its words, then, for a step the system refused (`refused_by_system`), the
     class's next step for the administrator (`source_store.way_forward`), which a page says
-    by the recorded reason instead."""
+    by the recorded reason instead; for reads refused by several classes, each of its own
+    `steps` once (N3 fix round 7)."""
+    if exc.steps:
+        return f"{exc.words} {' '.join(exc.steps)}"
     step = source_store.way_forward(exc.reason) if exc.reason in _READ_REFUSED else None
     return f"{exc.words} {step}" if step else exc.words
 
@@ -1009,11 +1021,12 @@ def _checked_sources(request: ExportRequest, record: Any, copies: List[_Copy]
                 # A read the system refused (N3 fix round 5, P5-1): its class's code, whose
                 # step is the administrator's, said once by it (`refusal_words`), never the
                 # Get that ``kept_source`` leads to; the store's words, the fact alone (the
-                # store logged the read).
-                facts = "; ".join(part for part in str(exc).split("; ")
-                                  if part not in system_refusals.NEXT_STEP.values())
-                raise _export_refused(f"the kept {ROLE_WORDS[role]} file cannot be used: "
-                                      f"{_said(facts)}.", exc.cause, "checking") from None
+                # store logged the read). Its steps are the store's field, each said once
+                # (N3 fix round 7, P7-1: the first read's class gave the only step).
+                facts = system_refusals.facts_of(str(exc), exc.steps)
+                raise TransferRefused(f"the kept {ROLE_WORDS[role]} file cannot be used: "
+                                      f"{_said(facts)}.", reason=exc.cause, stage="checking",
+                                      steps=exc.steps) from None
             raise _export_refused(f"the kept {ROLE_WORDS[role]} file cannot be used: "
                                   f"{_said(exc)}", "kept_source", "checking") from None
         receipt = entry.receipts[-1] if entry.receipts else None
