@@ -1837,7 +1837,7 @@ def acquired_words(receipts: Any) -> Optional[str]:
 
 
 def source_row_html(role: Any, digest: Any, version_html: str, acquired: Optional[str], *,
-                    kept: bool = True, unread: bool = False) -> str:
+                    kept: bool = True, unread: bool = False, wrap: bool = False) -> str:
     """**One source file as a table row** (a workspace's Sources (n), each file joined by its
     digest to the source store's receipts, INTERFACE_SPEC §2.6): the role by its GUI name
     (`SOURCE_ROLE_NAMES`), its declared version (`source_version_html`), its 12-hex digest
@@ -1845,12 +1845,15 @@ def source_row_html(role: Any, digest: Any, version_html: str, acquired: Optiona
     receipt (`acquired_words`), "○ Not kept here" for a file the store does not keep
     (`kept` False, `NOT_KEPT_HERE`: absent, not unknown), "✕ Cannot be read" while the
     system refuses to list its role's folder (`unread`, `FOLDER_UNREAD`; N3 fix round 2,
-    N2: whether it is kept is not known), or to read the kept file itself (N3 fix round 3)."""
+    N2: whether it is kept is not known), or to read the kept file itself (N3 fix round 3).
+    `wrap`: the version is words that may wrap in their cell (a version recorded at build, KG
+    K01 commit 6), not a release kept on one line."""
     name = SOURCE_ROLE_NAMES.get(str(role), str(role))
     how = (status_mark("error", FOLDER_UNREAD) if unread
            else status_mark("neutral", NOT_KEPT_HERE) if not kept
            else e(acquired) if acquired else status_mark("neutral", UNKNOWN))
-    return (f'<tr><td class="shep-w600">{e(name)}</td><td class="shep-nowrap">{version_html}</td>'
+    cell = "" if wrap else ' class="shep-nowrap"'
+    return (f'<tr><td class="shep-w600">{e(name)}</td><td{cell}>{version_html}</td>'
             f'<td class="shep-nowrap">{fingerprint_value(digest, what=f"{name} digest", copy=False)}'
             f"</td><td>{how}</td></tr>")
 

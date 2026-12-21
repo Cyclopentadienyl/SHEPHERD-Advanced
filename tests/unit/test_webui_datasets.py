@@ -1855,7 +1855,7 @@ def _text(markup) -> str:
 #: `build_form.draw`'s components by name, in its order.
 _DRAWN = ("head", "lead", "fields", *bf.FIELDS, "name_note",
           *[f"note_{role}" for role in ("mondo", "hpo", "phenotype_hpoa", "genes_to_phenotype")],
-          "samples_note", "build", "cancel", "close", "foot", "drawn")
+          "trio", "samples_note", "build", "cancel", "close", "foot", "drawn")
 assert len(_DRAWN) == bf.DRAWN
 #: `datasets_page.column_updates`' components by name, in its order: which panel shows and the
 #: list's openers, the page's one step from the place (checkpoint B's B1).
@@ -2034,9 +2034,9 @@ def test_every_build_handler_that_acts_refuses_a_request_d8_refuses(built, monke
     refused = gradio_request(server=("192.0.2.10", 8264))
     data = dsp.read_datasets()
     fields = [None] * len(bf.FIELDS)
-    assert bf._on_new(dsp.WORKSPACES, data, OPERATOR_ACCESS, refused) == [gr.update()] * (4 + bf.DRAWN)
+    assert bf._on_new(dsp.WORKSPACES, data, OPERATOR_ACCESS, refused) == [gr.update()] * (5 + bf.DRAWN)
     assert bf._on_field(dsp.WORKSPACES, data, bf.FORM, [], {}, OPERATOR_ACCESS, *fields,
-                        refused) == [gr.update()] * (2 + bf.DRAWN)
+                        refused) == [gr.update()] * (3 + bf.DRAWN)
     from src.webui.operator_access import operator_access
 
     said = {"kind": "error", "words": operator_access(refused).refusal}
@@ -2192,7 +2192,8 @@ def test_a_failed_build_leads_with_its_reason_and_the_form_is_refilled_once(buil
     opening = fns["_opening"]
     data = dsp.read_datasets()
     values = list(bf.values_of([None] * len(bf.FIELDS)).values())
-    inputs = [dsp.WORKSPACES, data, bf.DETAILS, None, None, [], OPERATOR_ACCESS, None, {}, *values]
+    inputs = [dsp.WORKSPACES, data, bf.DETAILS, None, None, [], OPERATOR_ACCESS, None, {}, None,
+              *values]
     out = opening.fn(*inputs)
     place, closed, touched, seen, done, *rest = out
     drawn = dict(zip(_DRAWN, rest))
@@ -2208,7 +2209,8 @@ def test_a_failed_build_leads_with_its_reason_and_the_form_is_refilled_once(buil
     assert drawn["build"]["value"] == bf.BUILD_AGAIN and drawn["close"]["visible"] is True
     # The next tick: the reader has changed the name meanwhile; the record is not written back.
     again = opening.fn(dsp.WORKSPACES, data, place, None, closed, touched, OPERATOR_ACCESS,
-                       None, drawn["drawn"], *[("mine" if k == "name" else None) for k in bf.FIELDS])
+                       None, drawn["drawn"], None,
+                       *[("mine" if k == "name" else None) for k in bf.FIELDS])
     assert dict(zip(_DRAWN, again[5:]))["name"] == gr.update(interactive=True)
     # Cancelled and interrupted: a grey lead, nothing published, the form kept.
     for status, words in (("cancelled", "○ Cancelled at"), ("interrupted",
@@ -2269,7 +2271,9 @@ def test_the_details_list_the_sources_joined_by_digest_to_the_receipts(built, tm
     html = dsp.sources_group_html(data, data["rows"][0])
     rows = [_text(row) for row in re.findall(r"<tr>(.*?)</tr>", html)][1:]
     assert rows[0] == f"MONDO 2026-11-03 {d['mondo'][:12]} ○ {r.NOT_KEPT_HERE}"
-    assert rows[2] == (f"Disease annotations ○ Unknown {d['phenotype_hpoa'][:12]} "
+    # KG K01 commit 6 (D1.11): the fixture's build named its files by path, as its build record
+    # says, so an annotation file no longer kept reads that no receipt said its version.
+    assert rows[2] == (f"Disease annotations ○ {dsp.BUILT_BY_PATH} {d['phenotype_hpoa'][:12]} "
                        f"○ {r.NOT_KEPT_HERE}")
     write_demo_workspace(tmp_path / "ws" / "demo")
     monkeypatch.setenv("SHEPHERD_WORKSPACES_ROOT", str(tmp_path / "ws"))
@@ -2422,12 +2426,16 @@ def test_a_kept_file_whose_role_folder_the_system_refuses_is_said_so_never_absen
     assert f"HPO 2026-09-01 {d['hpo'][:12]} ✕ {r.FOLDER_UNREAD}" in group, group
     assert f"MONDO 2026-11-03 {d['mondo'][:12]} From the import folder" in group
     assert r.NOT_KEPT_HERE not in group and dsp.SOURCES_NOT_KEPT_NEXT not in group, group
-    assert group.endswith(f"✕ {said}"), group
+    # The refusal ends the group's facts; Build from these sources… (KG K01 commit 6), locked
+    # for this request's default access, closes the group after them.
+    assert group.endswith(f"✕ {said} 🔒 {bf.BUILD_FROM} Operator controls only"), group
     assert [f["role"] for f in data["source_files"]].count("hpo") == 0
     assert logged == 1
     armed["on"] = False
     parts, data, logged = drawn()
-    assert parts["hpo"] == "" and parts["build"] == ""
+    # KG K01 commit 6 (D1.8): the chosen file's facts under its select, once it is read.
+    assert parts["hpo"] == "hp.obo · release declared · From the import folder"
+    assert parts["build"] == ""
     assert f"HPO 2026-09-01 {d['hpo'][:12]} From the import folder" in parts["group"]
     assert not data.get("sources_unread") and logged == 0
 
@@ -2537,12 +2545,16 @@ def test_a_kept_file_whose_own_read_the_system_refuses_is_said_so_never_absent(
     group = parts["group"]
     assert f"HPO 2026-09-01 {d['hpo'][:12]} ✕ {r.FOLDER_UNREAD}" in group, group
     assert r.NOT_KEPT_HERE not in group and dsp.SOURCES_NOT_KEPT_NEXT not in group, group
-    assert group.endswith(f"✕ {said}"), group
+    # The refusal ends the group's facts; Build from these sources… (KG K01 commit 6), locked
+    # for this request's default access, closes the group after them.
+    assert group.endswith(f"✕ {said} 🔒 {bf.BUILD_FROM} Operator controls only"), group
     assert not box.interactive and parts["export"] == f"✕ {named}", parts["export"]
     assert logged == 1
     armed["on"] = False
     parts, data, logged, problems, box = drawn()
-    assert parts["hpo"] == "" and parts["build"] == "" and "hpo" not in problems
+    # KG K01 commit 6 (D1.8): the chosen file's facts under its select, once it is read.
+    assert parts["hpo"] == "hp.obo · release declared · From the import folder"
+    assert parts["build"] == "" and "hpo" not in problems
     assert f"HPO 2026-09-01 {d['hpo'][:12]} From the import folder" in parts["group"]
     assert box.interactive and parts["export"].startswith("The 4 files it was built from")
     assert logged == 0
@@ -3457,7 +3469,7 @@ def test_new_workspace_offers_a_file_kept_while_the_page_stays_open(built, tmp_p
     assert stale["source_files"] == []
     monkeypatch.setenv("SHEPHERD_SOURCES_DIR", str(built["sources"]))      # now kept
     out = bf._on_new(dsp.WORKSPACES, stale, OPERATOR_ACCESS, operator_request(monkeypatch))
-    drawn = dict(zip(_DRAWN, out[3:3 + bf.DRAWN]))
+    drawn = dict(zip(_DRAWN, out[4:4 + bf.DRAWN]))
     digests = built["digests"]
     assert drawn["hpo"]["value"] == digests["hpo"], drawn["hpo"]
     assert sorted(v for _l, v in drawn["mondo"]["choices"]) == sorted([digests["mondo"],
@@ -3468,7 +3480,7 @@ def test_new_workspace_offers_a_file_kept_while_the_page_stays_open(built, tmp_p
     opening = fns["_opening"]
     values = list(bf.values_of([None] * len(bf.FIELDS)).values())
     shown = opening.fn(dsp.WORKSPACES, stale, bf.DETAILS, None, None, [], OPERATOR_ACCESS, None,
-                       {}, *values)
+                       {}, None, *values)
     assert {f["sha256"] for f in shown[-1]["source_files"]} >= set(digests.values())
     assert opening.outputs[-1] is fns["_refresh"].outputs[0]      # the page's data, written last
 
@@ -3731,3 +3743,443 @@ def test_sources_get_a_release_is_wired_in_the_selection_group_and_writes_only_w
     # The draw's three new outputs are the group's box, its opener and the opener's phrase.
     box, opener = _elem(demo, "shep-ds-src-relbox"), _elem(demo, sv.REL_OPEN_ID)
     assert box in fns["_on_add"].outputs and opener in fns["_on_add"].outputs
+
+
+# --------------------------------------------------------------------------- releases (K01 commit 6)
+# KG K01 commit 6 (BACKLOG 123, 2026-12-21; the K01-K03 design, revision 3, D1.8-D1.12, §3.4's
+# Workspaces rows, §3.6's PLAN:38 cases the build form and the details reach): a store of the
+# synthetic fixtures whose receipts are written by the store's own publish, some with K01's
+# release facts and some as receipts written before K01 (the 13 fields only).
+ODD_MARKUP = "<img src=x onerror=alert(1)>"
+
+
+def _keep(store, role, data, *, version, at, job, method="download", locator=None, form=None,
+          release=None, basis=None, request=None, product=None, k01=True):
+    import hashlib
+
+    from src.kg import source_store
+
+    sha = hashlib.sha256(data).hexdigest()
+    staged = store / f".stage-{role}-{sha[:8]}-{job[-6:]}"
+    staged.write_bytes(data)
+    facts = {"release": release, "release_basis": basis, "release_request": request,
+             "product": product, "release_rule": "release-of/1"} if k01 else {}
+    source_store.publish(store, role, staged, source_store.Receipt(
+        role=role, sha256=sha, size_bytes=len(data),
+        filename=source_store.canonical_name(role, form or ("obo" if role in ("hpo", "mondo") else None)),
+        declared_version=version, verification="buildable", method=method, locator=locator,
+        resolved=(), counts={"rows": 12} if role in ("phenotype_hpoa", "genes_to_phenotype")
+        else {"terms": 15}, acquired_at=at, job_id=job, **facts))
+    return sha
+
+
+@pytest.fixture(scope="module")
+def release_store(tmp_path_factory):
+    """Two HPO releases side by side, an obo and an owl of one release, a disease annotations
+    file got twice (a release Get and the import folder: one digest folder, two receipts), one
+    got before K01 whose head says HPO 2026-08-01, MONDO got before K01, and two gene files
+    (one a release Get kept as asked, one from before K01)."""
+    store = tmp_path_factory.mktemp("k01c6") / "sources"
+    store.mkdir()
+    fix = SOURCE_FIXTURE
+    hp = (fix / "hp.obo").read_bytes()
+    hpoa = (fix / "phenotype.hpoa").read_bytes()
+    genes = (fix / "genes_to_phenotype.txt").read_bytes()
+    url = "https://purl.obolibrary.org/obo"
+    d = {}
+    d["hp"] = _keep(store, "hpo", hp, version="hp/releases/2026-09-01", at="2026-12-21T07:40:00Z",
+                    job="sources-20261221-074000-d4d4d4", locator=f"{url}/hp/releases/2026-09-01/hp.obo",
+                    release="2026-09-01", basis="declared", request="2026-09-01", product="hp.obo")
+    d["hp_june"] = _keep(store, "hpo", hp.replace(b"2026-09-01", b"2026-06-01"),
+                         version="hp/releases/2026-06-01", at="2026-12-10T08:00:00Z",
+                         job="sources-20261210-080000-a1a1a1", release="2026-06-01", basis="declared",
+                         request="2026-06-01", product="hp.obo",
+                         locator=f"{url}/hp/releases/2026-06-01/hp.obo")
+    d["hp_owl"] = _keep(store, "hpo", hp + b"! the owl form, synthetic\n", form="owl",
+                        version="hp/releases/2026-09-01", at="2026-12-19T08:00:00Z",
+                        job="sources-20261219-080000-b2b2b2", locator=f"{url}/hp.owl",
+                        release="2026-09-01", basis="declared", product="hp.owl")
+    d["mondo"] = _keep(store, "mondo", (fix / "mondo.obo").read_bytes(), version="releases/2026-11-03",
+                       at="2026-11-29T07:44:00Z", job="sources-20261129-074400-e5e5e5",
+                       locator=f"{url}/mondo.obo", k01=False)
+    d["hpoa"] = _keep(store, "phenotype_hpoa", hpoa, version="2026-09-02", at="2026-12-20T07:41:00Z",
+                      job="sources-20261220-074100-a7a7a7",
+                      locator=f"{url}/hp/releases/2026-09-01/phenotype.hpoa", release="2026-09-01",
+                      basis="declared", request="2026-09-01", product="phenotype.hpoa")
+    assert _keep(store, "phenotype_hpoa", hpoa, version="2026-09-02", at="2026-12-21T07:41:00Z",
+                 job="sources-20261221-074100-c9c9c9", method="server_file", locator="phenotype.hpoa",
+                 release="2026-09-01", basis="declared", product="phenotype.hpoa") == d["hpoa"]
+    d["hpoa_aug"] = _keep(store, "phenotype_hpoa",
+                          hpoa.replace(b"releases/2026-09-01/hp.json", b"releases/2026-08-01/hp.json"),
+                          version="2026-09-02", at="2026-11-29T07:45:00Z",
+                          job="sources-20261129-074500-f6f6f6", locator=f"{url}/hp/hpoa/phenotype.hpoa",
+                          k01=False)
+    d["genes"] = _keep(store, "genes_to_phenotype", genes, version=None, at="2026-12-21T07:42:00Z",
+                       job="sources-20261221-074200-b8b8b8", release="2026-09-01", basis="requested",
+                       request="2026-09-01", product="genes_to_phenotype.txt",
+                       locator=f"{url}/hp/releases/2026-09-01/genes_to_phenotype.txt")
+    d["genes_old"] = _keep(store, "genes_to_phenotype", genes.replace(b"\tSeizure\t", b"\tSeizures\t", 1),
+                           version=None, at="2026-11-29T07:46:00Z", job="sources-20261129-074600-b1b1b1",
+                           locator=f"{url}/hp/hpoa/genes_to_phenotype.txt", k01=False)
+    return {"store": store, "d": d}
+
+
+@pytest.fixture
+def releases(release_store, monkeypatch, tmp_path):
+    """The release store in effect, a workspaces folder that lists none, nothing running."""
+    monkeypatch.setenv("SHEPHERD_SOURCES_DIR", str(release_store["store"]))
+    (tmp_path / "ws").mkdir()
+    monkeypatch.setenv("SHEPHERD_WORKSPACES_ROOT", str(tmp_path / "ws"))
+    monkeypatch.setattr(dsp, "read_status", lambda: (None, "x"))
+    _no_build(monkeypatch)
+    return release_store["d"]
+
+
+def _trio(markup) -> str:
+    """The trio's lines, without the Match line under them."""
+    return _text(str(markup).split('<p class="shep-ds-matchline">')[0])
+
+
+def _match(markup) -> str:
+    """Match the HPO release's line and the words under it."""
+    parts = str(markup).split('<p class="shep-ds-matchline">')
+    return _text('<p class="shep-ds-matchline">' + parts[1]) if len(parts) > 1 else ""
+
+
+def _values(**chosen):
+    values = {"name": "", "mondo": None, "hpo": None, "phenotype_hpoa": None,
+              "genes_to_phenotype": None, "num_train": 200, "num_val": 50,
+              "val_disease_fraction": 0.2, "sample_seed": 42, "feature_dim": 64}
+    values.update(chosen)
+    return values
+
+
+def test_the_build_form_names_each_file_by_its_release_and_says_the_chosen_files_facts(releases):
+    """**D1.8**: a select's option is the file's release when one is known (recorded, or read
+    now from a receipt written before K01, D1.12), else its declared version as before, with
+    its 12-hex; the chosen file's product, how its release is known and how it was got stand
+    under the select, never in its option; a role with one ready file is still the only one
+    chosen for the reader. PLAN:38: two releases of HPO side by side are two options, neither
+    chosen; an obo and an owl of one release are two options told apart by their digests and
+    products; one file got twice (a release Get, then the import folder) is one option with
+    one release. Fails at dc3a42a0: the disease annotations read their own "#version:"
+    (2026-09-02) and nothing stood under a chosen select."""
+    d = releases
+    data = bf.fresh_files({})
+    labels = {role: {value: label for label, value in bf.pick_choices(data, role)}
+              for role in ("mondo", "hpo", "phenotype_hpoa", "genes_to_phenotype")}
+    assert labels["hpo"] == {d["hp"]: f"2026-09-01 · {d['hp'][:12]}",
+                             d["hp_owl"]: f"2026-09-01 · {d['hp_owl'][:12]}",
+                             d["hp_june"]: f"2026-06-01 · {d['hp_june'][:12]}"}
+    assert labels["phenotype_hpoa"] == {d["hpoa"]: f"2026-09-01 · {d['hpoa'][:12]}",
+                                        d["hpoa_aug"]: f"2026-08-01 · {d['hpoa_aug'][:12]}"}
+    assert labels["mondo"] == {d["mondo"]: f"2026-11-03 · {d['mondo'][:12]}"}
+    assert labels["genes_to_phenotype"] == {d["genes"]: f"2026-09-01 · {d['genes'][:12]}",
+                                            d["genes_old"]: f"{r.NOT_DECLARED} · {d['genes_old'][:12]}"}
+    assert all("latest" not in label.lower() for found in labels.values() for label in found.values())
+    fresh = bf.fresh_values(data)
+    assert fresh["mondo"] == d["mondo"]
+    assert [fresh[role] for role in ("hpo", "phenotype_hpoa", "genes_to_phenotype")] == [None] * 3
+    values = _values(mondo=d["mondo"], hpo=d["hp_owl"], phenotype_hpoa=d["hpoa"],
+                     genes_to_phenotype=d["genes"])
+    drawn = _draw(data, values=values)
+    assert _text(drawn["note_mondo"]) == "Release read now · Downloaded"
+    assert _text(drawn["note_hpo"]) == "hp.owl · release declared · Downloaded"
+    assert _text(drawn["note_phenotype_hpoa"]) == "phenotype.hpoa · release declared · From the import folder"
+    assert _text(drawn["note_genes_to_phenotype"]) == "genes_to_phenotype.txt · release asked · Downloaded"
+    old = _draw(data, values=_values(hpo=d["hp"], phenotype_hpoa=d["hpoa_aug"],
+                                     genes_to_phenotype=d["genes_old"]))
+    assert _text(old["note_hpo"]) == "hp.obo · release declared · Downloaded"
+    assert _text(old["note_phenotype_hpoa"]) == "Release read now · Downloaded"
+    assert _text(old["note_genes_to_phenotype"]) == "Release not known · Downloaded"
+    # Every value escaped: a product recorded with markup reads as its literal text.
+    item = dict(next(f for f in data["source_files"] if f["sha256"] == d["hp"]))
+    item["receipts"] = [dict(x, product=ODD_MARKUP) for x in item["receipts"]]
+    said = bf.chosen_facts_html("hpo", item)
+    assert "<img" not in said and "&lt;img src=x onerror=alert" in said
+
+
+def test_the_hpo_trio_line_says_one_release_a_mixed_trio_and_what_is_not_known(releases,
+                                                                              monkeypatch):
+    """**D1.9, D1.12**: under the selects, "● One HPO release: 2026-09-01" when the ontology and
+    the annotation files name one release (the gene file's asked release among them); "▲ The
+    disease annotations were made with HPO 2026-08-01 (read now); the ontology is 2026-09-01"
+    for a file of another release, which the form never refuses (Build waits only on what the
+    service checks); "○ Gene annotations: release not known". A disease annotations file whose
+    receipts record no release is read now by one bounded head read of the stored file, once a
+    fresh read and only for such a file; a read the system refuses reads "release not known"
+    by its class and step, never the system's text. Fails at dc3a42a0: no trio line."""
+    from src.data_sources import hpo_annotations
+
+    d = releases
+    reads = []
+    real = hpo_annotations.head_lines_of
+    monkeypatch.setattr(hpo_annotations, "head_lines_of",
+                        lambda path: reads.append(Path(path).parent.name) or real(path))
+    data = bf.fresh_files({})
+    assert reads == [d["hpoa_aug"]], "one head read, of the one file whose receipts record none"
+    one = _draw(data, values=_values(name="w", mondo=d["mondo"], hpo=d["hp"],
+                                     phenotype_hpoa=d["hpoa"], genes_to_phenotype=d["genes"]))
+    assert _trio(one["trio"]) == "● One HPO release: 2026-09-01"
+    assert reads == [d["hpoa_aug"]], "drawing reads no file"
+    mixed = _draw(data, values=_values(name="w", mondo=d["mondo"], hpo=d["hp"],
+                                       phenotype_hpoa=d["hpoa_aug"],
+                                       genes_to_phenotype=d["genes_old"]))
+    assert _trio(mixed["trio"]) == ("▲ The disease annotations were made with HPO 2026-08-01 (read "
+                                   "now); the ontology is 2026-09-01 ○ Gene annotations: release "
+                                   "not known")
+    assert "shep-st-warn" in mixed["trio"] and "shep-st-neutral" in mixed["trio"]
+    assert mixed["build"]["interactive"] is True, "a mixed trio is said, never refused"
+    june = _draw(data, values=_values(hpo=d["hp_june"], phenotype_hpoa=d["hpoa"]))
+    assert _trio(june["trio"]) == ("▲ The disease annotations were made with HPO 2026-09-01; the "
+                                  "ontology is 2026-06-01")
+    assert _trio(_draw(data, values=_values(hpo=d["hp"]))["trio"]) == ""
+    # A read the system refuses: its class and step, the exception logged, never its text.
+    monkeypatch.setattr(hpo_annotations, "head_lines_of", lambda path: (_ for _ in ()).throw(
+        PermissionError(13, "Permission denied", "/srv/secret/sources/phenotype.hpoa")))
+    refused = bf.fresh_files({})
+    line = _draw(refused, values=_values(hpo=d["hp"], phenotype_hpoa=d["hpoa_aug"]))
+    assert _trio(line["trio"]) == (
+        "○ Disease annotations: release not known (permission to read it is denied). Ask the "
+        "administrator to check the file's permissions, then try again.")
+    assert _text(line["note_phenotype_hpoa"]) == "Release not known · Downloaded"
+    for words in (line["trio"], line["note_phenotype_hpoa"]):
+        assert "Permission denied" not in words and "/srv" not in words and "Errno" not in words
+    assert "2026-08-01" not in str(bf.pick_choices(refused, "phenotype_hpoa"))
+
+
+def test_match_the_hpo_release_fills_the_one_file_of_each_and_otherwise_says_how_many(
+        releases, monkeypatch):
+    """**D1.9**: Match the HPO release (operator only) sets each annotation select to the one
+    ready file of the ontology's release (a release read now counts), and where there is none
+    or several leaves the select as it is and says how many: no silent pick. It is dimmed
+    beside its need while no HPO file of a known release is chosen, locked with D8's phrase
+    for a request D8 refuses, whose handler changes nothing. Fails at dc3a42a0: no Match."""
+    import types
+
+    from tests.fixtures.operator_access import gradio_request, operator_request
+
+    d = releases
+    data = bf.fresh_files({})
+    allowed = operator_request(monkeypatch)
+    act = types.SimpleNamespace(_data={"act": bf.MATCH_ACT})
+    mixed = _values(name="w", mondo=d["mondo"], hpo=d["hp"], phenotype_hpoa=d["hpoa_aug"],
+                    genes_to_phenotype=d["genes_old"])
+    fields = [mixed[key] for key in bf.FIELDS]
+    out = bf._on_match(dsp.WORKSPACES, data, bf.FORM, [], OPERATOR_ACCESS, *fields, act, allowed)
+    touched, matched, *drawn = out
+    drawn = dict(zip(_DRAWN, drawn, strict=True))
+    assert drawn["phenotype_hpoa"]["value"] == d["hpoa"]
+    assert drawn["genes_to_phenotype"]["value"] == d["genes"]
+    assert drawn["hpo"]["value"] == d["hp"] and drawn["mondo"]["value"] == d["mondo"]
+    assert touched == ["phenotype_hpoa", "genes_to_phenotype"] and matched is None
+    assert _trio(drawn["trio"]) == "● One HPO release: 2026-09-01"
+    assert _match(drawn["trio"]) == bf.MATCH
+    # No file of the ontology's release: each select stays as it was, and the words say so.
+    june = _values(hpo=d["hp_june"], phenotype_hpoa=d["hpoa_aug"])
+    _t, said, *drawn = bf._on_match(dsp.WORKSPACES, data, bf.FORM, [], OPERATOR_ACCESS,
+                                    *[june[key] for key in bf.FIELDS], act, allowed)
+    drawn = dict(zip(_DRAWN, drawn, strict=True))
+    assert drawn["phenotype_hpoa"]["value"] == d["hpoa_aug"] and drawn["genes_to_phenotype"]["value"] is None
+    assert said == ("No Disease annotations file of HPO 2026-06-01 is ready. No Gene annotations file "
+                    "of HPO 2026-06-01 is ready.")
+    assert _match(drawn["trio"]) == f"{bf.MATCH} ○ {said}"
+    # Two of one release: how many, never a pick.
+    twin = dict(next(f for f in data["source_files"] if f["sha256"] == d["hpoa"]),
+                sha256="a" * 64)
+    two = {**data, "source_files": [*data["source_files"], twin]}
+    values, filled, words = bf.match_values(_values(hpo=d["hp"]), two)
+    assert filled == ["genes_to_phenotype"] and values["phenotype_hpoa"] is None
+    assert words == "2 Disease annotations files of HPO 2026-09-01 are ready: choose one."
+    # An ontology whose release is not known: the trio's line says it, tied to the dimmed Match,
+    # and is not said again under it.
+    odd_hp = dict(next(f for f in data["source_files"] if f["sha256"] == d["hp"]), sha256="b" * 64,
+                  declared_version="v2026-09-01")
+    odd_hp["receipts"] = [dict(x, release=None, release_basis="unreadable",
+                               declared_version="v2026-09-01") for x in odd_hp["receipts"]]
+    unknown = _draw({**data, "source_files": [*data["source_files"], odd_hp]},
+                    values=_values(hpo="b" * 64, phenotype_hpoa=d["hpoa"]))
+    assert _trio(unknown["trio"]) == "○ HPO: release not known"
+    assert f'data-for="{bf.MATCH_ID}"' in unknown["trio"].split("shep-ds-matchline")[0]
+    assert _match(unknown["trio"]) == bf.MATCH
+    # Dimmed beside its need; locked for a request D8 refuses, its handler changing nothing.
+    none = _draw(data, values=_values())
+    assert re.search(rf'<button[^>]*id="{bf.MATCH_ID}"[^>]*disabled', none["trio"])
+    assert _match(none["trio"]) == f"{bf.MATCH} ○ Choose an HPO file first."
+    assert f'data-for="{bf.MATCH_ID}"' in none["trio"]
+    locked = _draw(data, values=mixed, access=READ_ONLY_ACCESS)
+    assert re.search(rf'<button[^>]*id="{bf.MATCH_ID}"[^>]*disabled', locked["trio"])
+    assert _match(locked["trio"]) == f"🔒 {bf.MATCH} Operator controls only"
+    refused = gradio_request(server=("192.0.2.10", 8264))
+    assert bf._on_match(dsp.WORKSPACES, data, bf.FORM, [], OPERATOR_ACCESS, *fields, act,
+                        refused) == [gr.update()] * (2 + bf.DRAWN)
+    other = types.SimpleNamespace(_data={"act": "show"})
+    assert bf._on_match(dsp.WORKSPACES, data, bf.FORM, [], OPERATOR_ACCESS, *fields, other,
+                        allowed) == [gr.update()] * (2 + bf.DRAWN)
+
+
+def _words(markup) -> str:
+    """`_text` with no space before a closing mark (a digest's markup ends before its full stop)."""
+    return re.sub(r"\s+([.,:;)])", r"\1", _text(markup))
+
+
+def _ws_row(d, *, name="w-a", genes=None, section=None, imported=None):
+    """A listed workspace as `read_datasets` gives it: its dataset record's four sources, its
+    build record's ``sources`` section (None: built before K01) and its newest import."""
+    digests = {"mondo": d["mondo"], "hpo": d["hp"], "phenotype_hpoa": d["hpoa"],
+               "genes_to_phenotype": genes or d["genes"]}
+    return {"name": name, "trainable": True,
+            "facts": {"sources": [{"role": role, "digest": sha,
+                                   "declared_version": "hp/releases/2026-09-01" if role == "hpo"
+                                   else "releases/2026-11-03" if role == "mondo" else None}
+                                  for role, sha in digests.items()]},
+            "build": {"state": "recorded", "sources": section}, "imported": imported}
+
+
+def test_build_from_these_sources_opens_new_workspace_with_the_four_digests(releases,
+                                                                           monkeypatch):
+    """**D1.10**: a workspace's details close its Sources group with "Build from these
+    sources…" (operator only): it opens New workspace with the four digests its dataset record
+    names, while each is a ready file here (no new service: the form is the build's, and Build
+    submits it as any other); otherwise it is dimmed beside which are not and why: "Not kept
+    here: Gene annotations 64a4eda1bc53. Get it again, or import its package.", a file kept
+    but not ready to build, and a role whose read the system refused by N3's "Cannot be read"
+    (its class and step said by the group, once). Locked with D8's phrase for a request D8
+    refuses, whose handler opens nothing. Fails at dc3a42a0: no such control."""
+    import types
+
+    from tests.fixtures.operator_access import gradio_request, operator_request
+
+    d = releases
+    data = {**dsp.read_datasets(), "rows": [_ws_row(d)]}
+    row = data["rows"][0]
+    html = dsp.sources_group_html(data, row, allowed=True)
+    usable = re.search(rf'<button[^>]*id="{bf.BUILD_FROM_ID}"[^>]*>', html).group(0)
+    assert "disabled" not in usable and f'data-act="{bf.BUILD_FROM_ACT}"' in usable
+    assert _text(html).endswith(bf.BUILD_FROM)
+    allowed = operator_request(monkeypatch)
+    act = types.SimpleNamespace(_data={"act": bf.BUILD_FROM_ACT})
+    out = bf._on_build_from(dsp.WORKSPACES, data, "w-a", OPERATOR_ACCESS, act, allowed)
+    place, touched, said, matched, *drawn, data_out = out
+    drawn = dict(zip(_DRAWN, drawn, strict=True))
+    assert (place, touched, said, matched) == (bf.FORM, [], None, None)
+    assert {role: drawn[role]["value"] for role in ("mondo", "hpo", "phenotype_hpoa",
+                                                    "genes_to_phenotype")} == {
+        "mondo": d["mondo"], "hpo": d["hp"], "phenotype_hpoa": d["hpoa"],
+        "genes_to_phenotype": d["genes"]}
+    assert drawn["name"]["value"] == "" and drawn["drawn"]["values"]["hpo"] == d["hp"]
+    assert data_out["source_files"], "the store read again"
+    # Another act of the details' clicks is not this one's; a request D8 refuses opens nothing.
+    other = types.SimpleNamespace(_data={"act": "show-models"})
+    assert bf._on_build_from(dsp.WORKSPACES, data, "w-a", OPERATOR_ACCESS, other,
+                             allowed) == [gr.update()] * (5 + bf.DRAWN)
+    refused = gradio_request(server=("192.0.2.10", 8264))
+    assert bf._on_build_from(dsp.WORKSPACES, data, "w-a", OPERATOR_ACCESS, act,
+                             refused) == [gr.update()] * (5 + bf.DRAWN)
+    locked = dsp.sources_group_html(data, row, allowed=False)
+    button = re.search(rf'<button[^>]*id="{bf.BUILD_FROM_ID}"[^>]*>(.*?)</button>', locked)
+    assert "disabled" in button.group(0) and _text(button.group(1)) == f"🔒 {bf.BUILD_FROM}"
+    assert _text(locked).endswith(f"🔒 {bf.BUILD_FROM} Operator controls only")
+    # A file not kept here: which, and the two ways to keep it.
+    gone = "64a4eda1bc53" + "0" * 52
+    data_gone = {**data, "rows": [_ws_row(d, genes=gone)]}
+    html = dsp.sources_group_html(data_gone, data_gone["rows"][0], allowed=True)
+    assert re.search(rf'<button[^>]*id="{bf.BUILD_FROM_ID}"[^>]*disabled', html)
+    assert _words(html).endswith(f"{bf.BUILD_FROM} ○ Not kept here: Gene annotations 64a4eda1bc53. "
+                                 "Get it again, or import its package.")
+    assert f'data-for="{bf.BUILD_FROM_ID}"' in html
+    out = bf._on_build_from(dsp.WORKSPACES, data_gone, "w-a", OPERATOR_ACCESS, act, allowed)
+    assert dict(zip(_DRAWN, out[4:-1], strict=True))["genes_to_phenotype"]["value"] is None, \
+        "a file gone is left unchosen, never another picked"
+    # A file kept but not ready to build, and a role whose folder the system refused.
+    data_bad = {**data, "source_files": [dict(f, buildable=False) if f["sha256"] == d["hp"] else f
+                                         for f in data["source_files"]],
+                "sources_unread": {"genes_to_phenotype": "the gene folder cannot be listed "
+                                                         "(permission to list it is denied); Ask the "
+                                                         "administrator to check the file's "
+                                                         "permissions, then try again."}}
+    data_bad["source_files"] = [f for f in data_bad["source_files"]
+                                if f["role"] != "genes_to_phenotype"]
+    said = _words(bf.build_from_html(data_bad, row, allowed=True))
+    assert said == (f"{bf.BUILD_FROM} ✕ Cannot be read: Gene annotations {d['genes'][:12]}. "
+                    f"Not ready to build here: HPO {d['hp'][:12]}. Sources says why.")
+    group = _text(dsp.sources_group_html(data_bad, row, allowed=True))
+    assert group.count("permission to list it is denied") == 1
+    assert bf.build_from_html(data, {"name": "s", "facts": {"sources": []}}, allowed=True) == ""
+
+
+def test_an_annotation_file_no_longer_kept_reads_its_version_as_its_build_recorded_it(releases):
+    """**D1.11**: an annotation file the store no longer keeps reads the version its build
+    record's receipts said: "2026-09-02, recorded at build", "…, recorded where it was built"
+    for a workspace a package brought (those receipts are the origin's, never joined to this
+    store); a role the build named by path reads "Built from files named by path: no receipt";
+    a workspace built before K01 (no ``sources`` section) keeps today's "○ Unknown", and so
+    does a file the store keeps (its receipts as before). The list item's releases are
+    unchanged. Every value escaped. Fails at dc3a42a0: "○ Unknown" in every case."""
+    d = releases
+    gone = "7574949228b2" + "0" * 52
+    data = {**dsp.read_datasets()}
+
+    def section(named_by="store", declared="2026-09-02", sha=gone):
+        receipts = (None if named_by != "store" else
+                    [{"name": "receipt-20261220T074100Z-sources-x.json", "method": "download",
+                      "acquired_at": "2026-12-20T07:41:00Z", "declared_version": declared,
+                      "release": "2026-09-01", "release_basis": "declared",
+                      "release_request": None, "product": "phenotype.hpoa",
+                      "release_rule": "release-of/1"}])
+        return {"rule": "build-sources/1",
+                "roles": {"phenotype_hpoa": {"sha256": sha, "filename": "phenotype.hpoa",
+                                             "named_by": named_by, "receipts": receipts}}}
+
+    def cell(row):
+        html = dsp.sources_group_html({**data, "rows": [row]}, row)
+        rows = [_text(x) for x in re.findall(r"<tr>(.*?)</tr>", html)][1:]
+        return next(x for x in rows if x.startswith("Disease annotations"))
+
+    def row(**kwargs):
+        made = _ws_row(d, **{k: v for k, v in kwargs.items() if k != "hpoa"})
+        made["facts"]["sources"][2]["digest"] = kwargs.get("hpoa", gone)
+        return made
+
+    assert cell(row(section=section())) == (f"Disease annotations 2026-09-02, recorded at build "
+                                            f"{gone[:12]} ○ {r.NOT_KEPT_HERE}")
+    brought = {"imported_at": "2026-12-21T08:00:00Z", "package": "pkg"}
+    assert cell(row(section=section(), imported=brought)).startswith(
+        "Disease annotations 2026-09-02, recorded where it was built")
+    assert cell(row(section=section(named_by="path"))).startswith(
+        "Disease annotations ○ Built from files named by path: no receipt")
+    assert cell(row(section=None)).startswith("Disease annotations ○ Unknown")
+    assert cell(row(section=section(sha="f" * 64))).startswith("Disease annotations ○ Unknown")
+    kept = row(section=section(sha=d["hpoa"]), hpoa=d["hpoa"])
+    assert cell(kept) == f"Disease annotations 2026-09-02 {d['hpoa'][:12]} From the import folder"
+    odd = dsp.sources_group_html({**data}, row(section=section(declared=ODD_MARKUP)))
+    assert "<img" not in odd and "&lt;img src=x onerror=alert" in odd
+    assert "recorded at build" in _text(odd)
+    listed = {"declared_releases": ({"role": "mondo", "declared_version": "releases/2026-11-03"},
+                                    {"role": "hpo", "declared_version": "hp/releases/2026-09-01"})}
+    assert _text(r.sources_html(listed)) == "MONDO 2026-11-03 · HPO 2026-09-01"
+
+
+def test_build_from_and_match_are_wired_in_the_selection_group():
+    """KG K01 commit 6: Build from these sources… is the details' click (their one click
+    script, `SHOW_JS`) answered by the build's own listener in the Datasets selection group,
+    which writes the place, the form and the page's data, then puts the focus on the form's
+    first field; Match the HPO release, the trio block's click (the same script), writes the
+    form in the same group, starts nothing and gives the focus back to Match."""
+    from tests.fixtures.datasets_states import clicked
+
+    demo, _ctx, fns = _page()
+    details = _elem(demo, "shep-ds-details")
+    on_details = [fn for fn in demo.fns.values() if fn.fn is not None
+                  and any(t == (details._id, "click") for t in fn.targets)]
+    assert sorted(fn.name for fn in on_details) == ["_on_build_from", "_show_models"]
+    build_from = next(fn for fn in on_details if fn.name == "_on_build_from")
+    assert (build_from.concurrency_id, build_from.concurrency_limit) == (dsp.DATASETS_SELECTION, 1)
+    assert _elem(demo, bf.NAME_ID) in build_from.outputs
+    after = [fn for fn in demo.fns.values() if fn.trigger_after == build_from._id]
+    assert after and after[0].fn is None and after[0].js == bf.FOCUS_FORM_JS
+    match = clicked(demo, bf.TRIO_ID)
+    assert [fn.name for fn in match][0] == "_on_match" and match[1].js == bf.FOCUS_MATCH_JS
+    assert (match[0].concurrency_id, match[0].concurrency_limit) == (dsp.DATASETS_SELECTION, 1)
+    assert _elem(demo, bf.pick_id("phenotype_hpoa")) in match[0].outputs
+    assert "_on_build" not in [fn.name for fn in match]

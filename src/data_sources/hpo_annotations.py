@@ -149,8 +149,27 @@ def _markup(data: bytes) -> Optional[str]:
 def _head_lines(data: bytes, limit: int = 64) -> List[str]:
     """The file's first lines, decoded leniently: the header and the comment
     block above it, for the version and the header checks only."""
-    text = data[:65536].decode("utf-8", errors="replace")
+    text = data[:HEAD_BYTES].decode("utf-8", errors="replace")
     return text.splitlines()[:limit]
+
+
+#: The most bytes the head reader reads its lines from (`_head_lines`, `head_lines_of`).
+HEAD_BYTES = 65536
+
+
+def head_lines_of(path: Path | str) -> list[str]:
+    """**A stored annotation file's first lines, read now** (KG K01 commit 6, BACKLOG 123,
+    2026-12-21; the K01-K03 design, D1.12): one bounded read of the file's first
+    `HEAD_BYTES` (64 KiB), its first 64 lines as the one head reader gives them
+    (`_head_lines`), never the whole file: phenotype.hpoa's ``#hpo-version:`` for a release
+    read now (`src.config.kg_sources.release_now`) where the HPO trio is shown.
+
+    Raises:
+        OSError: the file cannot be opened or read (its caller says it by its class).
+    """
+    with open(path, "rb") as handle:
+        data = handle.read(HEAD_BYTES)
+    return _head_lines(data)
 
 
 def _declared_version(data: bytes) -> Optional[str]:

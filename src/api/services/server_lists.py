@@ -123,6 +123,7 @@ __all__ = [
     "PackageItem",
     "ParentLookup",
     "RecordedIndex",
+    "ReleaseNow",
     "ReportItem",
     "ServerListRefused",
     "SourceItem",
@@ -154,6 +155,7 @@ __all__ = [
     "resolve_source_entry",
     "resolve_workspace",
     "resolve_workspaces",
+    "source_release_now",
     "stored_report_state",
     "task_readiness",
     "version_item",
@@ -2022,6 +2024,58 @@ def resolve_source_entry(role: Any, sha256: Any, *, root: Path | None = None,
         return source_store.resolve_entry(folder, role, sha256)
     except source_store.SourceRefused as exc:
         raise ServerListRefused(str(exc), steps=exc.steps) from None
+
+
+@dataclass(frozen=True)
+class ReleaseNow:
+    """**A stored file's release read now** (`source_release_now`; KG K01 commit 6, BACKLOG
+    123, 2026-12-21; the K01-K03 design, D1.12): `release` and `basis` as
+    `kg_sources.release_now` gives them (the release and ``read_now``; None and
+    ``unreadable`` or ``none``), never written anywhere. **A read the system refused**:
+    None and ``not_readable``, its class (`refused`, `system_refusals.CLASSES`) and what a
+    page says of it, the class in our words (`said`) and its next step (`step`), never the
+    exception's text."""
+
+    release: str | None
+    basis: str
+    refused: str | None = None
+    said: str | None = None
+    step: str | None = None
+
+
+def source_release_now(role: Any, sha256: Any, *,
+                       environ: Mapping[str, str] | None = None) -> ReleaseNow:
+    """**The release of a stored file whose receipts record none, read now** (KG K01 commit
+    6, BACKLOG 123, 2026-12-21; the K01-K03 design, D1.9, D1.12): the file resolved as a
+    build resolves it (`resolve_source_entry`), then `kg_sources.release_now`: HPO and MONDO
+    from the newest receipt's declared version, no file read; phenotype.hpoa from **one
+    bounded head read** of the stored file (its first 64 lines of its first 64 KiB,
+    `hpo_annotations.head_lines_of`: its ``#hpo-version:``), the declarations as written;
+    the gene file declares nothing. Only the build form's HPO trio reads it (D1.12: never
+    the Sources listing, which reads no file); nothing is written. A read the system
+    refuses is said by its class (`ReleaseNow`), the exception logged here once.
+
+    Raises:
+        ServerListRefused: no folder set, or no usable file of that role and digest
+            (`resolve_source_entry`'s words and steps).
+    """
+    from src.config.kg_sources import release_now
+    from src.data_sources.hpo_annotations import head_lines_of
+
+    entry = resolve_source_entry(role, sha256, environ=environ)
+    if role != "phenotype_hpoa":
+        release, basis = release_now(str(role), declared_version=entry.declared_version)
+        return ReleaseNow(release, basis)
+    try:
+        lines = head_lines_of(entry.path)
+    except OSError as exc:
+        said, step = system_refusals.refused_words(exc, system_refusals.READ)
+        logger.warning("The %s file %s cannot be read for its release (%s).", role, entry.path,
+                       said, exc_info=exc)
+        return ReleaseNow(None, "not_readable", refused=system_refusals.cause_class(exc),
+                          said=said, step=step)
+    release, basis = release_now("phenotype_hpoa", head_lines=lines)
+    return ReleaseNow(release, basis)
 
 
 # ---------------------------------------------------------------------------

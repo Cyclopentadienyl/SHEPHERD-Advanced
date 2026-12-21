@@ -149,6 +149,39 @@ NEW_LINE = "New: your build published it."
 #: The need lines beside a dimmed New workspace… or Build (`renderers.need_words`).
 BUILD_RUNNING = r.need_words("a workspace build is running")
 
+#: **Releases in the form** (KG K01 commit 6, BACKLOG 123, 2026-12-21; the K01-K03 design,
+#: revision 3, D1.8, D1.9, D1.12). Under a chosen file's select, its product, how its release
+#: is known and how it was got (`chosen_facts_html`), the release itself being the option's
+#: words: each basis in Sources' short words (`sources_view.SHORT_BASIS`).
+BASIS_FACTS = {"declared": "release declared", "requested": "release asked",
+               "read_now": "release read now", "none": "release not known",
+               "refused": "release not known", "not_recorded": "release not recorded",
+               "not_readable": "release not readable"}
+#: **The HPO trio line** under the selects (D1.9): one release, an annotation file of another
+#: release (a warning: a mixed trio is said, never refused), a part whose release is not known.
+ONE_RELEASE = "One HPO release: {release}"
+MADE_WITH = "The {part} were made with HPO {release}; the ontology is {ontology}"
+NOT_KNOWN = "{name}: release not known"
+#: The trio's two annotation parts, as the warning names them.
+TRIO_PARTS = (("phenotype_hpoa", "disease annotations"), ("genes_to_phenotype", "gene annotations"))
+#: **Match the HPO release** (D1.9; operator only): each annotation select takes the one ready
+#: file of the ontology's release; where there is none or several, how many, and no pick.
+MATCH = "Match the HPO release"
+MATCH_ID = "shep-ds-build-match"
+MATCH_ACT = "match"
+TRIO_ID = "shep-ds-build-trio"
+MATCH_NONE = "No {name} file of HPO {release} is ready."
+MATCH_MANY = "{n} {name} files of HPO {release} are ready: choose one."
+#: **Build from these sources…** (D1.10; operator only), in a workspace's details: New
+#: workspace with the four digests its dataset record names, while each is kept and ready to
+#: build here; otherwise which are not, and why.
+BUILD_FROM = "Build from these sources…"
+BUILD_FROM_ID = "shep-ds-build-from"
+BUILD_FROM_ACT = "build-from"
+NOT_KEPT_FILES = "Not kept here: {files}. Get {it} again, or import its package."
+NOT_READY_FILES = "Not ready to build here: {files}. Sources says why."
+UNREAD_FILES = r.FOLDER_UNREAD + ": {files}."
+
 #: **The build's stages, as the build lane reports them** (`workspace_build.build_workspace`
 #: through its job's progress file): ``(stage, role, words)``, a stage with a role matched
 #: by both. The two annotation files are one stage here, "Read the annotations".
@@ -288,8 +321,49 @@ def fresh_files(data: Mapping[str, Any]) -> Dict[str, Any]:
     files got while Datasets stayed open were offered by no select ("No MONDO file is
     ready.") until a reload (the fix stage's F5, 2026-11-29)."""
     files, notice, unread = read_source_files()
+    for item in files:
+        # A disease annotations file whose receipts record no release (every receipt from
+        # before K01): its release read now from its head, once a fresh read (KG K01 commit 6,
+        # D1.12: only where the trio is shown, never written; `file_facts`).
+        if (item.get("role") == "phenotype_hpoa" and item.get("buildable")
+                and not item.get("problem")
+                and sv.file_release("phenotype_hpoa", item)["basis"] == "not_recorded"):
+            item["read_now"] = read_now("phenotype_hpoa", item)
     return {**dict(data or {}), "source_files": files, "sources_notice": notice,
             "sources_unread": unread}
+
+
+def read_now(role: str, item: Mapping[str, Any]) -> dict[str, Any]:
+    """**A kept file's release read now** (`server_lists.source_release_now`: one bounded
+    head read of a stored phenotype.hpoa; KG K01 commit 6, BACKLOG 123, 2026-12-21; D1.12),
+    as plain data: ``release``, ``basis``, and for a read the system refused its class's
+    words and step (``said``, ``step``); a file the store no longer resolves, the store's
+    words without a server path (``words``)."""
+    from src.api.services.server_lists import ServerListRefused, source_release_now
+
+    try:
+        return asdict(source_release_now(role, item.get("sha256")))
+    except ServerListRefused as exc:
+        return {"release": None, "basis": "not_readable", "refused": None, "said": None,
+                "step": None, "words": server_words(exc.sentences(), form_roots())}
+
+
+def file_facts(role: str, item: Mapping[str, Any]) -> dict[str, Any]:
+    """**A ready file's release, as the form says it** (KG K01 commit 6; D1.8, D1.9, D1.12):
+    Sources' reading of its receipts (`sources_view.file_release`: recorded, else read now
+    from an older receipt's declared version, never written), and for a disease annotations
+    file whose receipts record none its head read now (`read_now`, kept by the fresh read,
+    `fresh_files`): basis ``read_now``, ``unreadable`` or ``none``, or ``refused`` (a read the
+    system refused: "Not known", by its class's words, ``said`` and ``step``)."""
+    facts = dict(sv.file_release(role, item))
+    if role == "phenotype_hpoa" and facts["basis"] == "not_recorded":
+        now = item.get("read_now")
+        now = dict(now) if isinstance(now, Mapping) else read_now(role, item)
+        basis = now.get("basis")
+        facts.update(release=now.get("release"),
+                     basis="refused" if basis == "not_readable" else basis,
+                     said=now.get("said"), step=now.get("step"), words=now.get("words"))
+    return facts
 
 
 def form_roots() -> List[Tuple[str, str]]:
@@ -341,13 +415,258 @@ def unread_words(data: Mapping[str, Any], role: str) -> str | None:
     return " ".join(said + after)
 
 
+def option_words(role: str, item: Mapping[str, Any]) -> str:
+    """**A ready file's words in its role's select** (KG K01 commit 6, D1.8): its release
+    when known (`file_facts`: recorded, or read now), "Receipts disagree" for two recorded
+    releases, else as before, the version it declares (`renderers.release_words`) or "Not
+    declared". How the release is known is said under the select once it is chosen
+    (`chosen_facts_html`), never in the option, whose 12-hex must stay in view (the mockup:
+    "2026-11-03 (read now) · 15e5afbbe9…" was cut in the select at the owner's window)."""
+    facts = file_facts(role, item)
+    if facts["basis"] == "disagree":
+        return sv.RECEIPTS_DISAGREE
+    if facts["release"]:
+        return str(facts["release"])
+    return r.release_words(item.get("declared_version")) or r.NOT_DECLARED
+
+
 def pick_choices(data: Mapping[str, Any], role: str) -> List[Tuple[str, str]]:
-    """A role's select: each ready file by its declared version and its 12-hex digest (one
-    separator, `renderers.fit_options`), its value the full digest (a label never changes
-    what is chosen)."""
-    return r.fit_options([(r.release_words(f.get("declared_version")) or r.NOT_DECLARED,
-                           r.short_hex(f.get("sha256")), str(f.get("sha256")))
-                          for f in ready_files(data, role)])
+    """A role's select: each ready file by its release (`option_words`; as before, by its
+    declared version, where no release is known) and its 12-hex digest (one separator,
+    `renderers.fit_options`), its value the full digest (a label never changes what is
+    chosen)."""
+    return r.fit_options([(option_words(role, f), r.short_hex(f.get("sha256")),
+                           str(f.get("sha256"))) for f in ready_files(data, role)])
+
+
+def chosen_file(data: Mapping[str, Any], values: Mapping[str, Any],
+                role: str) -> dict[str, Any] | None:
+    """The ready file of `role` the form has chosen, or None."""
+    return next((f for f in ready_files(data, role) if f.get("sha256") == values.get(role)), None)
+
+
+def chosen_facts_html(role: str, item: Mapping[str, Any]) -> str:
+    """**The chosen file's facts, under its select** (KG K01 commit 6, D1.8; the skill's §8:
+    a choice's details beside it, never in its option): the product its newest receipt
+    recorded (none for a receipt from before K01), how its release is known (`BASIS_FACTS`;
+    a declaration the rule cannot read as it is written; "▲ Receipts disagree" with their
+    releases) and how it was got (`renderers.acquired_words`), one line of facts."""
+    facts = file_facts(role, item)
+    products = list(facts.get("products") or ())
+    product = products[-1] if products else ""
+    got = r.acquired_words(item.get("receipts")) or ""
+    if facts["basis"] == "disagree":
+        words, _kind = sv.release_words(facts)
+        return (r.marked_line("warn", words)
+                + f'<p class="shep-ds-sub2 shep-ds-pickfacts">{r.chain_html(product, got)}</p>')
+    if facts["basis"] == "unreadable":
+        basis = sv.NOT_A_RELEASE.format(declared=facts.get("declared") or "a version")
+        basis = basis[:1].lower() + basis[1:]
+    else:
+        basis = BASIS_FACTS.get(str(facts["basis"]), BASIS_FACTS["none"])
+    if not product:
+        basis = basis[:1].upper() + basis[1:]
+    return f'<p class="shep-ds-sub2 shep-ds-pickfacts">{r.chain_html(product, basis, got)}</p>'
+
+
+def _release_tail(facts: Mapping[str, Any]) -> str:
+    """A release with how it is known, where it is weaker than declared: "2026-09-01 (read
+    now)", "2026-09-01 (asked)" (`sources_view.SHORT_BASIS`)."""
+    tail = sv.SHORT_BASIS.get(str(facts.get("basis")), "")
+    return f"{facts['release']} {tail}".strip()
+
+
+def _not_known_line(name: str, facts: Mapping[str, Any], control: str | None = None) -> str:
+    """A trio part whose release is not known, neutral; for a read the system refused, by its
+    class's words and its step (N3's classes, D1.12), never the system's text. `control`: the
+    dimmed Match the HPO release it says the cause of (the ontology's line)."""
+    words = NOT_KNOWN.format(name=name)
+    if facts.get("said"):
+        words += f" ({facts['said']}). {facts.get('step') or ''}".rstrip()
+    elif facts.get("words"):
+        words += f". {facts['words']}"
+    return r.marked_line("neutral", words, control=control)
+
+
+def trio_html(values: Mapping[str, Any], data: Mapping[str, Any], *,
+              tie: str | None = None) -> str:
+    """**The HPO trio line** under the selects (KG K01 commit 6, BACKLOG 123; the K01-K03
+    design, D1.9), once the HPO file and an annotation file are chosen, from the releases
+    the form knows (`file_facts`) and the verdict the build records
+    (`artifacts.hpo_trio_verdict`, the one definition): "● One HPO release: 2026-09-01"; "▲
+    The disease annotations were made with HPO 2026-08-01 (read now); the ontology is
+    2026-09-01" for each part of another release (a mixed trio is said, never refused);
+    "○ Gene annotations: release not known" for each part whose release is not known, a read
+    the system refused said by its class. A value read now says so, "(read now)". `tie`: the
+    control the ontology's "release not known" line is the cause of (Match the HPO release,
+    dimmed by it: said once, `match_html`)."""
+    from src.kg.artifacts import hpo_trio_verdict
+
+    ontology = chosen_file(data, values, "hpo")
+    parts = [(role, words, item) for role, words in TRIO_PARTS
+             if (item := chosen_file(data, values, role)) is not None]
+    if ontology is None or not parts:
+        return ""
+    known = file_facts("hpo", ontology)
+    if not known["release"]:
+        return (f'<div class="shep-ds-trio">'
+                f'{_not_known_line(r.SOURCE_ROLE_NAMES["hpo"], known, tie)}</div>')
+    facts = {role: file_facts(role, item) for role, _words, item in parts}
+    warn, plain = [], []
+    for role, words, _item in parts:
+        mine = facts[role]
+        if not mine["release"]:
+            plain.append(_not_known_line(r.SOURCE_ROLE_NAMES[role], mine))
+        elif mine["release"] != known["release"]:
+            warn.append(r.marked_line("warn", MADE_WITH.format(
+                part=words, release=_release_tail(mine), ontology=_release_tail(known))))
+    verdict = hpo_trio_verdict(known["release"],
+                               (facts.get("phenotype_hpoa") or {}).get("release"),
+                               (facts.get("genes_to_phenotype") or {}).get("release"))
+    ok = []
+    if verdict == "same":
+        read = any(f.get("basis") == "read_now" for f in (known, *facts.values()) if f["release"])
+        ok.append(r.marked_line("ok", ONE_RELEASE.format(release=known["release"])
+                                + (f" {sv.SHORT_BASIS['read_now']}" if read else "")))
+    return f'<div class="shep-ds-trio">{"".join(warn + ok + plain)}</div>'
+
+
+def match_values(values: Mapping[str, Any], data: Mapping[str, Any]
+                 ) -> tuple[dict[str, Any], list[str], str]:
+    """**Match the HPO release** (KG K01 commit 6; D1.9): each annotation select takes the
+    one ready file of the chosen ontology's release (`file_facts`, a release read now among
+    them); where there is none or several, the select is left as it is and the words say how
+    many (no silent pick). Returns the values, the roles filled and the words ("" for
+    none)."""
+    out = dict(values)
+    ontology = chosen_file(data, values, "hpo")
+    release = file_facts("hpo", ontology)["release"] if ontology is not None else None
+    if not release:
+        return out, [], ""
+    filled, said = [], []
+    for role, _words in TRIO_PARTS:
+        name = r.SOURCE_ROLE_NAMES[role]
+        same = [f for f in ready_files(data, role) if file_facts(role, f)["release"] == release]
+        if len(same) == 1:
+            out[role] = same[0]["sha256"]
+            filled.append(role)
+        elif not same:
+            said.append(MATCH_NONE.format(name=name, release=release))
+        else:
+            said.append(MATCH_MANY.format(n=len(same), name=name, release=release))
+    return out, filled, " ".join(said)
+
+
+def match_html(values: Mapping[str, Any], data: Mapping[str, Any], access: Mapping[str, Any],
+               matched: str | None) -> str:
+    """**Match the HPO release, a line under the trio's** (KG K01 commit 6, D1.9; operator
+    only), a link-styled button (``data-act="match"``, the trio's click event, `SHOW_JS`): for
+    a request D8 refuses, locked with D8's phrase beside it; dimmed with its need under it
+    while no HPO file of a known release is chosen; else usable, with what the last Match
+    left unpicked under it (`match_values`' words). A line, not a bar of its own: the form
+    keeps to its body at the owner's window (the first look at the change: a button's row
+    ran its last line under the edge)."""
+    def button(usable: bool, *, lock: bool = False) -> str:
+        words = gated(MATCH, not lock)["value"]
+        return (f'<button type="button" class="shep-link" data-act="{MATCH_ACT}" id="{MATCH_ID}"'
+                f'{"" if usable else " disabled"}>{r.e(words)}</button>')
+
+    if not access.get("allowed"):
+        return (f'<p class="shep-ds-matchline">{button(False, lock=True)} '
+                f'{r.reason_phrase("d8", control=MATCH_ID)}</p>')
+    ontology = chosen_file(data, values, "hpo")
+    if ontology is None:
+        need = r.need_words("choose an HPO file first")
+    elif not file_facts("hpo", ontology)["release"]:
+        if any(chosen_file(data, values, role) is not None for role, _words in TRIO_PARTS):
+            # The trio's "HPO: release not known" says it, tied to this (`trio_html`'s `tie`).
+            return f'<p class="shep-ds-matchline">{button(False)}</p>'
+        need = r.need_words("the HPO file's release is not known")
+    else:
+        return (f'<p class="shep-ds-matchline">{button(True)}</p>'
+                + (r.marked_line("neutral", matched) if matched else ""))
+    return (f'<p class="shep-ds-matchline">{button(False)}</p>'
+            + r.marked_line("neutral", need, control=MATCH_ID))
+
+
+def record_digests(row: Mapping[str, Any]) -> dict[str, str]:
+    """The source files a workspace's dataset record names, by role (`workspaces
+    .record_sources`, as the details' Sources group joins them); {} for a synthetic build
+    or a record not verified."""
+    entries = ((row or {}).get("facts") or {}).get("sources") or []
+    return {str(x.get("role")): str(x.get("digest")) for x in entries
+            if isinstance(x, Mapping) and x.get("role") in SOURCE_ROLES and r.is_digest(x.get("digest"))}
+
+
+def build_from_html(data: Mapping[str, Any], row: Mapping[str, Any], *, allowed: bool) -> str:
+    """**Build from these sources…** in a workspace's details (KG K01 commit 6, BACKLOG 123;
+    the K01-K03 design, D1.10; operator only): New workspace with the four digests its
+    dataset record names (`record_digests`), usable while each is a ready file here. For a
+    request D8 refuses, locked with D8's phrase beside it; with no source files folder, its
+    phrase; otherwise, dimmed, which files are not ready and why, each by its role and
+    12-hex: not kept ("Not kept here: Gene annotations 64a4eda1bc53. Get it again, or
+    import its package."), kept but not ready to build, or not readable (N3's "Cannot be
+    read", whose class and step the group says after its table). "" for a workspace whose
+    record names no four files."""
+    digests = record_digests(row)
+    if set(digests) != set(SOURCE_ROLES):
+        return ""
+
+    def button(usable: bool, *, lock: bool = False) -> str:
+        words = gated(BUILD_FROM, not lock)["value"]
+        return (f'<button type="button" class="shep-link" data-act="{BUILD_FROM_ACT}" '
+                f'id="{BUILD_FROM_ID}"{"" if usable else " disabled"}>{r.e(words)}</button>')
+
+    if not allowed:
+        return (f'<p class="shep-ds-buildfrom">{button(False, lock=True)} '
+                f'{r.reason_phrase("d8", control=BUILD_FROM_ID)}</p>')
+    if data.get("sources_notice"):
+        return (f'<p class="shep-ds-buildfrom">{button(False)}</p>'
+                + r.phrase_line(data["sources_notice"], control=BUILD_FROM_ID))
+    listed = {(f.get("role"), f.get("sha256")): f for f in data.get("source_files") or []}
+    unread_roles = data.get("sources_unread") or {}
+    causes: dict[str, list[str]] = {"unread": [], "kept": [], "ready": []}
+    for role in SOURCE_ROLES:
+        digest = digests[role]
+        if any(f.get("sha256") == digest for f in ready_files(data, role)):
+            continue
+        name = r.SOURCE_ROLE_NAMES[role]
+        named = f'{r.e(name)} {r.fingerprint_value(digest, what=f"{name} digest", copy=False)}'
+        kept = listed.get((role, digest))
+        if (kept is None and role in unread_roles) or (kept is not None and kept.get("unread")):
+            causes["unread"].append(named)
+        elif kept is None:
+            causes["kept"].append(named)
+        else:
+            causes["ready"].append(named)
+    if not any(causes.values()):
+        return f'<p class="shep-ds-buildfrom">{button(True)}</p>'
+    said = []
+    if causes["unread"]:
+        said.append(r.e(UNREAD_FILES).replace("{files}", ", ".join(causes["unread"])))
+    if causes["kept"]:
+        it = "it" if len(causes["kept"]) == 1 else "them"
+        said.append(r.e(NOT_KEPT_FILES.replace("{it}", it)).replace(
+            "{files}", ", ".join(causes["kept"])))
+    if causes["ready"]:
+        said.append(r.e(NOT_READY_FILES).replace("{files}", ", ".join(causes["ready"])))
+    kind = "error" if causes["unread"] else "neutral"
+    return (f'<p class="shep-ds-buildfrom">{button(False)}</p>'
+            + r.marked_line(kind, " ".join(said), words_html=True, control=BUILD_FROM_ID))
+
+
+def build_from_values(data: Mapping[str, Any], row: Mapping[str, Any]) -> dict[str, Any]:
+    """**The form Build from these sources… opens** (D1.10: no new service, `BuildForm`
+    takes the digests): no name, the service's defaults (`fresh_values`), and each role the
+    digest the workspace's dataset record names while it is a ready file here (a file gone
+    since the details were drawn is left unchosen: its select and Build's need say so)."""
+    values = fresh_values(data)
+    digests = record_digests(row)
+    for role in SOURCE_ROLES:
+        wanted = digests.get(role)
+        ready = {f.get("sha256") for f in ready_files(data, role)}
+        values[role] = wanted if wanted in ready else None
+    return values
 
 
 def fresh_values(data: Mapping[str, Any]) -> Dict[str, Any]:
@@ -429,7 +748,9 @@ def pick_note_html(role: str, values: Mapping[str, Any], problems: Mapping[str, 
     several are and the reader chooses, or, once chosen, why the service refuses it. **A
     role whose files are not known** (`read_source_files`: its folder the system refused;
     N3 fix round 2, N2, 2026-12-20) says why with the administrator's step, never "No …
-    file is ready. Get one in Sources.", where a Get of it is refused too."""
+    file is ready. Get one in Sources.", where a Get of it is refused too. **The chosen file's
+    facts** close it (`chosen_facts_html`: its product, how its release is known and how it
+    was got; KG K01 commit 6, D1.8)."""
     name = r.SOURCE_ROLE_NAMES[role]
     ready = ready_files(data, role)
     # Its folder, or its files' own reads, the system refused (N2; fix round 3).
@@ -438,12 +759,15 @@ def pick_note_html(role: str, values: Mapping[str, Any], problems: Mapping[str, 
         return r.marked_line("error", unread)
     if not ready:
         return r.marked_line("neutral", f"No {name} file is ready. Get one in Sources.")
+    # The chosen file's facts under its select (KG K01 commit 6, D1.8), after any problem.
+    chosen = chosen_file(data, values, role)
+    facts = chosen_facts_html(role, chosen) if chosen is not None else ""
     if role in problems and role in touched and values.get(role):
-        return r.marked_line("error", problems[role])
+        return r.marked_line("error", problems[role]) + facts
     if len(ready) > 1 and not values.get(role):
         return (f'<p class="shep-ds-sub2">{len(ready)} files are ready: choose one. A build never '
                 "picks for you.</p>")
-    return ""
+    return facts
 
 
 def samples_note_html(problems: Mapping[str, str], touched: Sequence[str]) -> str:
@@ -770,11 +1094,12 @@ class Drawn(NamedTuple):
 def draw(view: Any, data: Mapping[str, Any], job: Optional[Mapping[str, Any]],
          slot: Optional[Mapping[str, Any]], place: str, values: Mapping[str, Any],
          touched: Sequence[str], access: Mapping[str, Any], said: Optional[Mapping[str, Any]],
-         *, fill: bool) -> List[Any]:
+         *, fill: bool, matched: str | None = None) -> List[Any]:
     """**What the build's panel holds**, in `DRAWN`'s order, from the data read: its header
     and lead, the form (its fields written only when `fill`: a fresh form or a record's;
-    otherwise only their choices and whether they can change), each field's note, Build,
-    Cancel build, Close and the footer's line, and what was drawn (`Drawn`). Written only
+    otherwise only their choices and whether they can change), each field's note, the HPO
+    trio line and Match the HPO release with its line (`trio_html`, `match_html`; `matched`:
+    what the last Match left unpicked; KG K01 commit 6), Build, Cancel build, Close and the footer's line, and what was drawn (`Drawn`). Written only
     while the Workspaces view is shown and its place is the form or the build: an answer for
     another place leaves the panel as it is (an answer that arrives after the place changed
     must not clear what a newer one drew, the checkpoint B review's B1). Which panel shows
@@ -829,6 +1154,8 @@ def draw(view: Any, data: Mapping[str, Any], job: Optional[Mapping[str, Any]],
         name_note_html(values, problems, touched, data) if form_shown else "",
         *[pick_note_html(role, values, problems, touched, data) if form_shown else ""
           for role in SOURCE_ROLES],
+        (trio_html(values, data, tie=MATCH_ID if allowed else None)
+         + match_html(values, data, access, matched)) if form_shown else "",
         samples_note_html(problems, touched) if form_shown else "",
         gr.update(**build_update),
         gr.update(**cancel),
@@ -839,7 +1166,7 @@ def draw(view: Any, data: Mapping[str, Any], job: Optional[Mapping[str, Any]],
 
 
 #: How many components `draw` writes.
-DRAWN = 3 + len(FIELDS) + 1 + len(SOURCE_ROLES) + 1 + 4 + 1
+DRAWN = 3 + len(FIELDS) + 1 + len(SOURCE_ROLES) + 1 + 1 + 4 + 1
 
 
 # ---------------------------------------------------------------------------
@@ -866,11 +1193,33 @@ def _on_new(view: Any, data: Mapping[str, Any], access: Mapping[str, Any],
     nothing touched. Starts nothing."""
     decision = operator_access(request)
     if not decision.allowed:
-        return [gr.update()] * (4 + DRAWN)
+        return [gr.update()] * (5 + DRAWN)
     data = fresh_files(data)
     values = fresh_values(data)
-    return [FORM, [], None, *draw(view, data, read_job(), sv.data_slot(), FORM, values, [],
-                                  access, None, fill=True), data]
+    return [FORM, [], None, None, *draw(view, data, read_job(), sv.data_slot(), FORM, values, [],
+                                        access, None, fill=True), data]
+
+
+def _on_build_from(view: Any, data: Mapping[str, Any], selected: Any, access: Mapping[str, Any],
+                   evt: gr.EventData, request: gr.Request) -> list[Any]:
+    """**Build from these sources…** in a workspace's details (KG K01 commit 6, BACKLOG 123;
+    the K01-K03 design, D1.10; D8 first): New workspace over the source store read now
+    (`fresh_files`), each role chosen as the selected workspace's dataset record names it
+    (`build_from_values`), nothing touched. No new service: Build submits the form as any
+    other (`BuildForm` takes the digests). Starts nothing; any other act of the details'
+    clicks is not this one's."""
+    if _event_data(evt).get("act") != BUILD_FROM_ACT:
+        return [gr.update()] * (5 + DRAWN)
+    decision = operator_access(request)
+    if not decision.allowed:
+        return [gr.update()] * (5 + DRAWN)
+    data = fresh_files(data)
+    row = next((x for x in data.get("rows") or [] if x.get("name") == selected), None)
+    if row is None or not record_digests(row):
+        return [gr.update()] * (5 + DRAWN)
+    values = build_from_values(data, row)
+    return [FORM, [], None, None, *draw(view, data, read_job(), sv.data_slot(), FORM, values, [],
+                                        access, None, fill=True), data]
 
 
 def _on_field(view: Any, data: Mapping[str, Any], place: Any, touched: Sequence[str],
@@ -883,12 +1232,36 @@ def _on_field(view: Any, data: Mapping[str, Any], place: Any, touched: Sequence[
     nothing. The form's values come in `FIELDS`' order."""
     decision = operator_access(request)
     if not decision.allowed or place not in (FORM, JOB):
-        return [gr.update()] * (2 + DRAWN)
+        return [gr.update()] * (3 + DRAWN)
     values = values_of([name, mondo, hpo, phenotype_hpoa, genes_to_phenotype, num_train,
                         num_val, val_disease_fraction, sample_seed, feature_dim])
     touched = _touched(drawn, values, touched)
-    return [touched, None, *draw(view, data, read_job(), sv.data_slot(), place, values, touched,
-                                 access, None, fill=False)]
+    return [touched, None, None, *draw(view, data, read_job(), sv.data_slot(), place, values,
+                                       touched, access, None, fill=False)]
+
+
+def _on_match(view: Any, data: Mapping[str, Any], place: Any, touched: Sequence[str],
+              access: Mapping[str, Any], name: Any, mondo: Any, hpo: Any, phenotype_hpoa: Any,
+              genes_to_phenotype: Any, num_train: Any, num_val: Any, val_disease_fraction: Any,
+              sample_seed: Any, feature_dim: Any, evt: gr.EventData,
+              request: gr.Request) -> list[Any]:
+    """**Match the HPO release** (KG K01 commit 6, D1.9; D8 first): the two annotation
+    selects take the one ready file each of the chosen ontology's release, where there is
+    exactly one (`match_values`); the words beside it say how many where not, the trio line
+    and every note drawn again (the selects written: the page's own write is no pick, so this
+    draws). Reads only; starts nothing. Any other act of the trio's clicks is not this one's."""
+    if _event_data(evt).get("act") != MATCH_ACT:
+        return [gr.update()] * (2 + DRAWN)
+    decision = operator_access(request)
+    if not decision.allowed or place not in (FORM, JOB):
+        return [gr.update()] * (2 + DRAWN)
+    values = values_of([name, mondo, hpo, phenotype_hpoa, genes_to_phenotype, num_train,
+                        num_val, val_disease_fraction, sample_seed, feature_dim])
+    values, filled, words = match_values(values, data)
+    touched = sorted(set(touched or ()) | set(filled), key=FIELDS.index)
+    return [touched, words or None,
+            *draw(view, data, read_job(), sv.data_slot(), place, values, touched, access, None,
+                  fill=True, matched=words or None)]
 
 
 def _on_build(drawn: Mapping[str, Any], name: Any, mondo: Any, hpo: Any, phenotype_hpoa: Any,
@@ -955,7 +1328,8 @@ class BuildHost(NamedTuple):
     the page's data (`datasets_page.read_datasets`), the keyword arguments of the page's
     one selection group, and New workspace…, its own line and the line of a cause it shares
     with Import package… in the list's footer (the page draws them and which panel shows,
-    `datasets_page.column_updates`; the build opens its form and offers its job from them)."""
+    `datasets_page.column_updates`; the build opens its form and offers its job from them), and
+    the details' Build from these sources… (KG K01 commit 6) with the workspace selected."""
 
     access: Any
     view: Any
@@ -964,6 +1338,10 @@ class BuildHost(NamedTuple):
     new_button: Any
     new_note: Any
     both_note: Any
+    #: The details' HTML, whose Build from these sources… opens the form (KG K01 commit 6), and
+    #: the workspace it shows (the page's selection).
+    details: Any = None
+    selected: Any = None
 
 
 class BuildView(NamedTuple):
@@ -992,6 +1370,8 @@ def create_build_view(ctx: Any, host: BuildHost) -> BuildView:
     drawn = gr.State({})
     seen = gr.State(None)
     built = gr.State(None)
+    # What the last Match the HPO release left unpicked (KG K01 commit 6), until a field changes.
+    matched = gr.State(None)
 
     with gr.Column(visible=False, elem_classes=["shep-panel", "shep-sized", "shep-ds-details-panel"],
                    elem_id="shep-ds-build-panel") as panel:
@@ -1013,6 +1393,9 @@ def create_build_view(ctx: Any, host: BuildHost) -> BuildView:
                             picks.append(gr.Dropdown(label=r.SOURCE_ROLE_NAMES[role], choices=[],
                                                      value=None, elem_id=pick_id(role)))
                             pick_notes.append(plain_html("", elem_id=f"{pick_id(role)}-note"))
+                # The HPO trio line, and Match the HPO release under it (KG K01 commit 6,
+                # D1.9): its click is this block's click event (`SHOW_JS`).
+                trio_note = plain_html("", elem_id=TRIO_ID, js_on_load=SHOW_JS)
                 plain_html(f'<h3 class="shep-ds-vt shep-ds-src-gt shep-ds-gt">{SAMPLES_TITLE}</h3>',
                            elem_id="shep-ds-build-samples-title", elem_classes=[sv.GROUP_TITLE])
                 numbers = []
@@ -1035,12 +1418,12 @@ def create_build_view(ctx: Any, host: BuildHost) -> BuildView:
                 close = gr.Button(CLOSE, variant="secondary", elem_id=CLOSE_ID, scale=0)
 
     fields = [name, *picks, *numbers]
-    drawn_outputs = [head, lead, box, *fields, name_note, *pick_notes, samples_note, build,
-                     cancel, close, foot, drawn]
+    drawn_outputs = [head, lead, box, *fields, name_note, *pick_notes, trio_note, samples_note,
+                     build, cancel, close, foot, drawn]
     assert len(drawn_outputs) == DRAWN
 
-    def _redraw(view, data, place_, mine_, closed_, touched_, access, said_, drawn_, *values,
-                opening=False):
+    def _redraw(view, data, place_, mine_, closed_, touched_, access, said_, drawn_, matched_,
+                *values, opening=False):
         """The view drawn from a fresh read of the latest build and the data slot (an opening,
         a switch to it, a tick's hand-off, the read after an act), in the Datasets selection
         group; nothing while another view is shown. A build that published gives way to its
@@ -1060,13 +1443,13 @@ def create_build_view(ctx: Any, host: BuildHost) -> BuildView:
         closed_ = job.get("job_id") if published else closed_
         return [new_place, closed_, touched_, signature(job, slot), done,
                 *draw(view, data, job, slot, new_place, current, touched_, access, said_,
-                      fill=fill), data]
+                      fill=fill, matched=None if fill else matched_), data]
 
     def _opening(*args):
         return _redraw(*args, opening=True)
 
     redraw_inputs = [host.view, host.data, place, mine, closed, touched, host.access, said, drawn,
-                     *fields]
+                     matched, *fields]
     # The page's data last: the source store as this drawing read it (`fresh_files`).
     redraw_outputs = [place, closed, touched, seen, built, *drawn_outputs, host.data]
     refresh = {"fn": _opening, "inputs": redraw_inputs, "outputs": redraw_outputs,
@@ -1075,11 +1458,23 @@ def create_build_view(ctx: Any, host: BuildHost) -> BuildView:
               "show_progress": "hidden", **host.selection}
 
     host.new_button.click(_on_new, inputs=[host.view, host.data, host.access],
-                          outputs=[place, touched, said, *drawn_outputs, host.data],
+                          outputs=[place, touched, said, matched, *drawn_outputs, host.data],
                           show_progress="hidden",
                           **host.selection).then(**ctx.chip_refresh)
+    if host.details is not None:
+        # Build from these sources… in the details (KG K01 commit 6, D1.10): its click is the
+        # details' click event (`SHOW_JS`), each act answered by its own listener; the focus,
+        # whose button the form's place takes, goes to the form's first field.
+        host.details.click(_on_build_from, inputs=[host.view, host.data, host.selected,
+                                                   host.access],
+                           outputs=[place, touched, said, matched, *drawn_outputs, host.data],
+                           show_progress="hidden", **host.selection) \
+            .then(None, js=FOCUS_FORM_JS, queue=False).then(**ctx.chip_refresh)
+    trio_note.click(_on_match, inputs=[host.view, host.data, place, touched, host.access, *fields],
+                    outputs=[touched, matched, *drawn_outputs], show_progress="hidden",
+                    **host.selection).then(None, js=FOCUS_MATCH_JS, queue=False)
     field_inputs = [host.view, host.data, place, touched, drawn, host.access, *fields]
-    field_outputs = [touched, said, *drawn_outputs]
+    field_outputs = [touched, said, matched, *drawn_outputs]
     for field in fields:
         listen = (picked(field) if isinstance(field, gr.Dropdown) else field.input)
         listen(_on_field, inputs=field_inputs, outputs=field_outputs, show_progress="hidden",
@@ -1109,6 +1504,32 @@ def create_build_view(ctx: Any, host: BuildHost) -> BuildView:
 
 #: The poll's comparison (`sources_view.signature`: the slot, the job's id, status and stage).
 signature = sv.signature
+
+#: After Build from these sources… opened the form (its button gone with the details): the focus,
+#: left on nothing, goes to the form's Name field.
+FOCUS_FORM_JS = r"""() => {
+  // The panel is shown by the page's one step for the place (`datasets_page.column_updates`),
+  // which may answer after this event: wait for it, a few seconds at most.
+  let tries = 0;
+  const go = () => {
+    const name = document.querySelector('#shep-ds-build-name input');
+    const panel = document.getElementById('shep-ds-build-panel');
+    if (name && panel && panel.getClientRects().length) {
+      if (!document.activeElement || document.activeElement === document.body) { name.focus(); }
+      return;
+    }
+    if (++tries < 60) { setTimeout(go, 50); }
+  };
+  go();
+}"""
+
+#: After Match the HPO release drew the trio's lines again (its button drawn anew): the focus, left
+#: on nothing, goes back to it.
+FOCUS_MATCH_JS = r"""() => {
+  const match = document.getElementById('shep-ds-build-match');
+  if (match && match.getClientRects().length && (!document.activeElement
+      || document.activeElement === document.body)) { match.focus(); }
+}"""
 
 #: "Show it ›" in the line beside New workspace… becomes that line's click event.
 SHOW_JS = r"""
@@ -1156,11 +1577,30 @@ PAGE_CSS = f"""
 {_PAGE} .shep-ds-buildform .block.shep-html{SAYS_NOTHING} {{ display: none !important; }}
 {_PAGE} .shep-ds-buildform .shep-reason {{ margin: 0; }}
 {_PAGE} .shep-ds-buildform .shep-ds-gt {{ margin-top: var(--shep-space-3); }}
-{_PAGE} #shep-ds-ws-main .shep-link {{
+{_PAGE} #shep-ds-ws-main .shep-link, {_PAGE} #shep-ds-details .shep-ds-buildfrom .shep-link,
+{_PAGE} .shep-ds-buildform .shep-ds-matchline .shep-link {{
   border: 0; background: none; padding: 0; min-height: 24px; color: var(--shep-accent-text); font: inherit;
   cursor: pointer; white-space: nowrap;
 }}
-{_PAGE} #shep-ds-ws-main .shep-link:hover {{ text-decoration: underline; }}
+{_PAGE} #shep-ds-ws-main .shep-link:hover, {_PAGE} #shep-ds-details .shep-ds-buildfrom .shep-link:hover,
+{_PAGE} .shep-ds-buildform .shep-ds-matchline .shep-link:hover {{
+  text-decoration: underline;
+}}
+/* Build from these sources… (KG K01 commit 6): under the workspace's Sources table, dimmed with its
+   words under it while a file it needs is not ready here. */
+{_PAGE} #shep-ds-details .shep-ds-buildfrom {{ margin: 0; }}
+{_PAGE} #shep-ds-details .shep-ds-buildfrom .shep-link:disabled,
+{_PAGE} .shep-ds-buildform .shep-ds-matchline .shep-link:disabled {{
+  color: var(--shep-disabled-text); cursor: default; text-decoration: none;
+}}
+/* The chosen file's facts under its select, and the HPO trio's lines under the selects (KG K01
+   commit 6): each a line of its own, no gap of their own beyond the form's. */
+/* Each a line or two of facts (the skill's text layout: 1.3 for one or two lines), so the form
+   keeps to its body at the owner's window with every line of the change. */
+{_PAGE} .shep-ds-buildform .shep-ds-pickfacts {{ margin: 0; line-height: var(--shep-lh-compact); }}
+{_PAGE} .shep-ds-buildform .shep-ds-trio {{ display: flex; flex-direction: column; gap: var(--shep-space-1); }}
+{_PAGE} .shep-ds-buildform .shep-ds-trio .shep-reason {{ margin: 0; line-height: var(--shep-lh-compact); }}
+{_PAGE} .shep-ds-buildform .shep-ds-matchline {{ margin: 0; }}
 """
 
 
@@ -1184,6 +1624,7 @@ __all__ = [
     "PAGE_CSS",
     "SHOW_JS",
     "VIEW",
+    "build_from_html",
     "create_build_view",
     "fresh_files",
     "new_lines",

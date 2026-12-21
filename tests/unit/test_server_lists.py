@@ -2096,3 +2096,100 @@ def _checkpoint_values(listing):
     parents = tp.model_parents(listing)
     return {value for keys in ml.runs_of(parents).values()
             for _label, value in ml.checkpoint_choices(parents, keys)}
+
+
+# ---------------------------------------------------------------------------
+# A stored file's release read now (KG K01 commit 6, BACKLOG 123, 2026-12-21)
+# ---------------------------------------------------------------------------
+def _kept(store: Path, role: str, data: bytes, *, version: str | None) -> str:
+    """`data` kept as `role` by the store's own publish, with a receipt written before K01
+    (the 13 fields: no release recorded)."""
+    import hashlib
+
+    from src.kg import source_store
+
+    sha = hashlib.sha256(data).hexdigest()
+    staged = store / f".stage-{role}-{sha[:8]}"
+    staged.write_bytes(data)
+    source_store.publish(store, role, staged, source_store.Receipt(
+        role=role, sha256=sha, size_bytes=len(data),
+        filename=source_store.canonical_name(role, "obo" if role == "hpo" else None),
+        declared_version=version, verification="buildable", method="server_file",
+        locator=source_store.canonical_name(role, "obo" if role == "hpo" else None), resolved=(),
+        counts={"rows": 3}, acquired_at="2026-11-29T07:45:00Z", job_id="sources-20261129-074500-f6f6f6"))
+    return sha
+
+
+def test_a_release_read_now_reads_one_bounded_head_and_says_a_refused_read_by_its_class(
+        tmp_path, monkeypatch, caplog):
+    """**`source_release_now`** (the K01-K03 design, D1.9, D1.12): for a stored file whose
+    receipts record no release, `release-of/1` applied now and never written: HPO from its
+    receipt's declared version, no file opened; phenotype.hpoa from **one bounded head read**,
+    the first 64 KiB once and its first 64 lines only (an ``#hpo-version:`` below them is not
+    read); the gene file declares nothing. A read the system refuses is said by its class and
+    step (N3's one classification), the exception logged, never its text; a file not kept is
+    the store's refusal. Fails at dc3a42a0: no such reader."""
+    import logging
+
+    from src.config import system_refusals
+    from src.data_sources import hpo_annotations
+    from src.kg import source_store
+
+    fixture = Path(__file__).resolve().parents[1] / "fixtures" / "sources"
+    store = tmp_path / "sources"
+    store.mkdir()
+    monkeypatch.setenv("SHEPHERD_SOURCES_DIR", str(store))
+    hpoa = (fixture / "phenotype.hpoa").read_bytes().replace(b"releases/2026-09-01/hp.json",
+                                                             b"releases/2026-08-01/hp.json")
+    big = hpoa + b"\n".join([b"OMIM:1\tx\t\tHP:0000001"] * 9000)
+    assert len(big) > 2 * hpo_annotations.HEAD_BYTES
+    aug = _kept(store, "phenotype_hpoa", big, version="2026-09-02")
+    deep = _kept(store, "phenotype_hpoa",
+                 b"".join(b"#comment %d\n" % n for n in range(70)) + b"#version: 2026-09-02\n"
+                 b"#hpo-version: http://purl.obolibrary.org/obo/hp/releases/2026-09-01/hp.json\n"
+                 + hpoa.split(b"\n", 4)[-1], version="2026-09-02")
+    hp = _kept(store, "hpo", (fixture / "hp.obo").read_bytes(), version="hp/releases/2026-09-01")
+    genes = _kept(store, "genes_to_phenotype", (fixture / "genes_to_phenotype.txt").read_bytes(),
+                  version=None)
+    before = sorted(p.relative_to(store) for p in store.rglob("*"))
+    reads = []
+    real_open = open
+
+    class Spy:
+        def __init__(self, handle):
+            self.handle = handle
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            self.handle.close()
+
+        def read(self, size=-1):
+            reads.append(size)
+            return self.handle.read(size)
+
+    monkeypatch.setattr(hpo_annotations, "open", lambda path, mode="r": Spy(real_open(path, mode)),
+                        raising=False)
+    assert sl.source_release_now("phenotype_hpoa", aug) == sl.ReleaseNow("2026-08-01", "read_now")
+    assert reads == [hpo_annotations.HEAD_BYTES] == [64 * 1024]
+    assert sl.source_release_now("phenotype_hpoa", deep) == sl.ReleaseNow(None, "none")
+    assert sl.source_release_now("hpo", hp) == sl.ReleaseNow("2026-09-01", "read_now")
+    assert sl.source_release_now("genes_to_phenotype", genes) == sl.ReleaseNow(None, "none")
+    assert reads == [64 * 1024] * 2, "the ontology and the gene file are not opened"
+    assert sorted(p.relative_to(store) for p in store.rglob("*")) == before, "nothing written"
+    assert all(r.release is None for e in source_store.list_store(store) for r in e.receipts)
+
+    def refused(path):
+        raise PermissionError(13, "Permission denied", "/srv/secret/phenotype.hpoa")
+
+    monkeypatch.setattr(hpo_annotations, "head_lines_of", refused)
+    with caplog.at_level(logging.WARNING, logger=sl.__name__):
+        said = sl.source_release_now("phenotype_hpoa", aug)
+    assert said == sl.ReleaseNow(None, "not_readable", refused=system_refusals.PERMISSION,
+                                 said="permission to read it is denied",
+                                 step=system_refusals.NEXT_STEP[system_refusals.PERMISSION])
+    assert "Permission denied" not in repr(said) and "/srv" not in repr(said)
+    assert any(record.exc_info for record in caplog.records)
+    with pytest.raises(sl.ServerListRefused):
+        sl.source_release_now("phenotype_hpoa", "0" * 64)

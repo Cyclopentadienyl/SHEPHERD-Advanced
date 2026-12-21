@@ -604,7 +604,7 @@ def imported_html(row: Mapping[str, Any], *, said: bool) -> str:
 
 
 def details_html(data: Mapping[str, Any], name: Optional[str],
-                 fresh: Optional[Mapping[str, Any]] = None) -> str:
+                 fresh: Optional[Mapping[str, Any]] = None, *, allowed: bool = False) -> str:
     """The selected workspace's details: titled by its relation
     (`DETAILS_TITLE`), with its origin and record in the run bar's form
     (`renderers.dataset_marks_html`; the table shows neither); first, when a
@@ -615,7 +615,8 @@ def details_html(data: Mapping[str, Any], name: Optional[str],
     (`renderers.dataset_details_html`, as Training's popover shows it, less what
     the selected row shows), the source files it was built from
     (`sources_group_html`), its data versions and how it compares with the
-    other listed workspaces."""
+    other listed workspaces. `allowed`: D8's answer for this request, for the group's operator
+    control (Build from these sources…, KG K01 commit 6)."""
     rows = data.get("rows") or []
     row = next((x for x in rows if x["name"] == name), None)
     if row is None:
@@ -629,7 +630,7 @@ def details_html(data: Mapping[str, Any], name: Optional[str],
     # versions' disclosures are never drawn open for another one selected.
     new = (str(fresh.get("line") or "") if isinstance(fresh, Mapping)
            and fresh.get("name") == row["name"] else "")
-    group = sources_group_html(data, row)
+    group = sources_group_html(data, row, allowed=allowed)
     return (head + f'<div class="shep-panel-bd"{r.keep_as(row["name"])}>' + new
             + imported_html(row, said=bool(new) and bool(fresh.get("imported")))
             + optional_html(row, grouped=bool(group)) + body + tasks_html(row) + group
@@ -660,9 +661,45 @@ SOURCES_TITLE = "Sources"
 #: Under it, for a workspace a package brought whose source files this server does not keep
 #: (review UX-5): the one way to keep them here.
 SOURCES_NOT_KEPT_NEXT = "Import its workspace package with the source files to keep them here."
+#: **An annotation file the store no longer keeps, as its build recorded it** (KG K01 commit 6,
+#: BACKLOG 123; the K01-K03 design, D1.11; F14, P2-15): its receipts' facts in the build
+#: record's ``sources`` section, here, or where a package's workspace was built (those receipts
+#: are the origin's, never joined to this store); a role the build named by path has none (P3-7).
+RECORDED_AT_BUILD = "recorded at build"
+RECORDED_THERE = "recorded where it was built"
+BUILT_BY_PATH = "Built from files named by path: no receipt"
 
 
-def sources_group_html(data: Mapping[str, Any], row: Mapping[str, Any]) -> str:
+def recorded_version_html(row: Mapping[str, Any], role: Any, digest: Any) -> str | None:
+    """**The version a not-kept annotation file had at build** (D1.11), from the workspace's
+    build record (`WorkspaceItem.build`'s ``sources``, `artifacts.BUILD_SOURCES_RULE`; read
+    as written, never looked up in this store by its receipts' names): the version its newest
+    receipt declared, "2026-09-02, recorded at build" ("…, recorded where it was built" for a
+    workspace a package brought); "Built from files named by path: no receipt" for a role the
+    build named by path (or found by itself); None where the record says nothing of this file
+    (a workspace built before K01, a section not read, another digest): today's words then."""
+    section = (row.get("build") or {}).get("sources")
+    roles = section.get("roles") if isinstance(section, Mapping) else None
+    entry = roles.get(role) if isinstance(roles, Mapping) else None
+    if not isinstance(entry, Mapping) or entry.get("sha256") != digest:
+        return None
+    if entry.get("named_by") != "store":
+        return r.status_mark("neutral", BUILT_BY_PATH)
+    receipts = [x for x in entry.get("receipts") or () if isinstance(x, Mapping)]
+    if not receipts:
+        return None
+    imported = isinstance(row.get("imported"), Mapping) and bool(row["imported"].get("imported_at"))
+    where = RECORDED_THERE if imported else RECORDED_AT_BUILD
+    declared = receipts[-1].get("declared_version")
+    if isinstance(declared, str) and declared:
+        shown = r.release_words(declared) or declared
+        title = f' title="{r.e(declared)}"' if shown != declared else ""
+        return f"<span{title}>{r.bound_html(f'{shown}, {where}')}</span>"
+    return r.status_mark("neutral", f"{r.NOT_DECLARED}, {where}")
+
+
+def sources_group_html(data: Mapping[str, Any], row: Mapping[str, Any], *,
+                       allowed: bool = False) -> str:
     """**Sources (n)**: each source file the workspace's dataset record names
     (`workspaces.record_sources`), by role in the order a build reads them, its
     declared version, its 12-hex digest and how it was acquired, joined by digest
@@ -681,7 +718,12 @@ def sources_group_html(data: Mapping[str, Any], row: Mapping[str, Any]) -> str:
     them: whether it is kept is not known, so never "Not kept here" and no package import
     offered for it. **A kept file whose own read the system refused** (its ``unread``,
     `build_form.read_source_files`; N3 fix round 3, 2026-12-20: it read "○ Unknown") reads
-    the same, with its own words after the table."""
+    the same, with its own words after the table. **An annotation file the store no longer
+    keeps** reads its version as its build recorded it (`recorded_version_html`; KG K01 commit
+    6, D1.11), a workspace built before K01 as before. **Build from these sources…** closes the
+    group (`build_form.build_from_html`, D1.10; operator only: `allowed`, D8's answer for this
+    request), its words saying which files are not ready here, so for an operator they say
+    the one way to keep a package's files too, and `SOURCES_NOT_KEPT_NEXT` is not said again."""
     entries = ((row.get("facts") or {}).get("sources")) or []
     if not entries:
         return ""
@@ -705,19 +747,22 @@ def sources_group_html(data: Mapping[str, Any], row: Mapping[str, Any]) -> str:
             why.append(said)
         kept = not store_read or (role, digest) in store or unread
         absent += not kept
+        recorded = None
         if receipts:
             version = r.source_version_html(store[(role, digest)].get("declared_version"))
         elif role in r.ANNOTATION_ROLES:
-            version = r.source_version_html(None, known=False)
+            recorded = recorded_version_html(row, role, digest) if not kept else None
+            version = recorded or r.source_version_html(None, known=False)
         else:
             version = r.source_version_html(entry.get("declared_version"))
         body.append(r.source_row_html(role, digest, version, r.acquired_words(receipts),
-                                      kept=kept, unread=unread))
+                                      kept=kept, unread=unread, wrap=recorded is not None))
     # A workspace a package brought without its source files: the one way to keep them here.
     imported = isinstance(row.get("imported"), Mapping) and bool(row["imported"].get("imported_at"))
     after = (f'<p class="shep-ds-src-next">{r.e(SOURCES_NOT_KEPT_NEXT)}</p>'
-             if absent and imported else "")
+             if absent and imported and not allowed else "")
     after += "".join(r.marked_line("error", words) for words in why)
+    after += bf.build_from_html(data, row, allowed=allowed)
     title = (f'<h3 class="shep-ds-vt shep-ds-src-gt">{SOURCES_TITLE} '
              f'<span class="shep-muted">({len(body)})</span></h3>')
     head = ('<thead><tr><th scope="col">Role</th>'
@@ -967,7 +1012,8 @@ def create_datasets_page(ctx: Any) -> None:
                                              elem_classes=["shep-bar-note"])
             build = bf.create_build_view(ctx, bf.BuildHost(
                 access=access, view=view, data=data_state, selection=SELECTION,
-                new_button=new_button, new_note=new_note, both_note=both_note))
+                new_button=new_button, new_note=new_note, both_note=both_note,
+                details=details, selected=selected))
             packages_view = dp.create_package_panel(ctx, dp.PackageHost(
                 access=access, view=view, data=data_state, selection=SELECTION,
                 place=build.place, selected=selected, import_button=import_button,
@@ -1020,7 +1066,8 @@ def create_datasets_page(ctx: Any) -> None:
     def _workspaces(data, name, run_bar, allowed, new=None, place=bf.DETAILS):
         marked = place not in (bf.IMPORT_FORM, bf.PACKAGE_JOB)
         return [header_html(data), table_html(data, run_bar, name, marked=marked),
-                details_html(data, name, new), _use_update(data, name),
+                details_html(data, name, new, allowed=bool((allowed or {}).get("allowed"))),
+                _use_update(data, name),
                 *use_lines(data, name, allowed=bool((allowed or {}).get("allowed")))]
 
     def _refresh(current, run_bar, shown, label, handed, form_open, request: gr.Request,

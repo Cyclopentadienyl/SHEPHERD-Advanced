@@ -894,3 +894,45 @@ def test_the_build_job_type_is_a_data_job_of_the_build_script():
     assert (row.resource, row.script, row.stopped_status) == (
         tm.DATA, "scripts/build_knowledge_graph.py", "cancelled")
     assert (REPO / row.script).is_file()
+
+
+def test_build_from_these_sources_builds_what_the_cli_builds_from_the_same_digests(world,
+                                                                                   monkeypatch):
+    """**Build from these sources…** (KG K01 commit 6, BACKLOG 123, 2026-12-21; the K01-K03
+    design, D1.10; §3.6: the CLI and the UI resolve to the same receipt): a workspace the
+    command built from four stored files by ``--source``; its details' Build from these
+    sources… opens New workspace with the four digests its dataset record names
+    (`build_form.build_from_values`, the details' own reading of the list), and the form,
+    named and submitted as any other, goes through the one service (`start_build`, no new
+    service). The service's build record equals a ``--source`` build's of the same name and
+    digests by the command, `built_at` aside, and so do the workspaces' contents; the first
+    workspace's bound files are untouched (PLAN:38, two versions side by side). Every
+    download is out of reach here (the run's network is cut): a build from kept files needs
+    none (PLAN:38, offline). Fails at dc3a42a0: no `build_from_values`."""
+    from src.api.services.workspace_builds import start_build
+    from src.webui.components import build_form as bf
+    from src.webui.components import datasets_page as dsp
+
+    manager, root = world["manager"], world["root"]
+    first = _cli("--workspace", "w-a", "--sources-dir", world["sources"],
+                 *_by_source(world["digests"]), *BUDGET)
+    assert first.returncode == 0, first.stderr[-3000:]
+    bound = {p.name: p.read_bytes() for p in (root / "w-a").iterdir() if p.is_file()}
+    monkeypatch.setattr(dsp, "read_status", lambda: (None, "x"))
+    data = bf.fresh_files(dsp.read_datasets())
+    row = next(x for x in data["rows"] if x["name"] == "w-a")
+    assert "Build from these sources…" in dsp.sources_group_html(data, row, allowed=True)
+    values = bf.build_from_values(data, row)
+    assert {role: values[role] for role in ROLES} == world["digests"]
+    values.update(name="w-b", num_train=200, num_val=50, val_disease_fraction=0.2, sample_seed=42,
+                  feature_dim=64)
+    started = start_build(bf.form_of(values), names=bf.NUMBER_NAMES)
+    assert started["success"], started
+    status = _wait(manager, started["job_id"])
+    assert status["status"] == "completed", (status, _log(manager, started["job_id"]))
+    by_cli = _cli("--workspace", world["tmp"] / "cli" / "w-b", "--sources-dir", world["sources"],
+                  *_by_source(world["digests"]), *BUDGET)
+    assert by_cli.returncode == 0, by_cli.stderr[-3000:]
+    assert _record_but_the_time(root / "w-b") == _record_but_the_time(world["tmp"] / "cli" / "w-b")
+    assert _contract(root / "w-b") == _contract(root / "w-a")
+    assert {p.name: p.read_bytes() for p in (root / "w-a").iterdir() if p.is_file()} == bound
