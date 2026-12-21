@@ -737,8 +737,11 @@ def hpo_trio_verdict(ontology: str | None, phenotype_hpoa: str | None,
 
 
 def _is_file_name(value: Any) -> bool:
-    """Whether `value` is a file name: text, never a path."""
-    return isinstance(value, str) and bool(value) and "/" not in value and "\\" not in value
+    """Whether `value` is a file name: text, never a path; the name `Path` gives, as the
+    dataset record holds a file's (`provenance.source_entry`). *K01 fix round 4
+    (2026-12-21): a backslash, which a Linux file name may hold, was refused here alone,
+    so a build of such a file refused where 768e217f built it.*"""
+    return isinstance(value, str) and bool(value) and Path(value).name == value
 
 
 def _receipt_facts_problem(where: str, receipt: dict[str, Any]) -> str | None:

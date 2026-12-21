@@ -370,11 +370,11 @@ def _download(item: AcquireItem, staging: Path, policy: Any,
                                    deadline_seconds=TRANSFER_DEADLINE_SECONDS, progress=hook)
     except OntologyFetchError as exc:
         said = _fetch_words(exc.attempts) if exc.attempts else str(exc)
-        if item.release is not None and [(a.reason, a.status) for a in exc.attempts or ()] in (
-                [("http_status", 404)], [("http_status", 410)]):
-            # A release Get's one address has nothing there: the release's address is the step
-            # (K01 fix round 3, K01-P1-6, 2026-12-21).
-            said = f"{said} {_release_step(item.release)}"
+        step = _status_step(item.release, exc.attempts or ()) if item.release is not None else None
+        if step is not None:
+            # A release Get's one address answered an HTTP error: its step (K01 fix round 3,
+            # K01-P1-6, 2026-12-21: 404 and 410; fix round 4, 2026-12-21: every status).
+            said = f"{said} {step}"
         raise SourceRefused(said) from None
     result = delivered.result
     url = item.urls[delivered.attempts[-1].index - 1]
@@ -482,6 +482,24 @@ def _release_step(asked: str) -> str:
     (HTTP 404, 410). The plan's own refusal of a configured source with no release
     address says the same ("Give the release's address.")."""
     return f"Give the address of release {asked}."
+
+
+def _status_step(asked: str, attempts: Sequence[Any]) -> str | None:
+    """**The next step of a release Get whose one address answered an HTTP error**
+    (K01 fix round 4, 2026-12-21; the adversarial probe of 1889f985, F2), by what the
+    status says: nothing there (404, 410), the release's address (`_release_step`); the
+    server's own failure or a wait it asks for (5xx, 408, 429), the same Get later; any
+    other, the address refused this request, so another address of the release. None
+    for a failure that is not an HTTP status (a time-out, a refused host: a latest
+    Get's words, unchanged). At 1889f985 only 404 and 410 named a step."""
+    if len(attempts) != 1 or attempts[0].reason != "http_status" or attempts[0].status is None:
+        return None
+    status = attempts[0].status
+    if status in (404, 410):
+        return _release_step(asked)
+    if status >= 500 or status in (408, 429):
+        return f"Get release {asked} again later."
+    return f"Give another address of release {asked}."
 
 
 def _product(item: AcquireItem, locator: str | None) -> str | None:

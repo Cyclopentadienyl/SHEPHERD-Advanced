@@ -352,8 +352,10 @@ class TestEachFailureIsRefusedAtItsLevel:
         assert not result.kept
         assert result.level == level, result.reason
         assert words in result.reason, result.reason
-        # K01 fix round 3 (K01-P1-6, 2026-12-21): a release Get's step is never a latest Get's.
-        assert "Give the address of release" not in result.reason, result.reason
+        # K01 fix round 3 (K01-P1-6, 2026-12-21): a release Get's step is never a latest Get's
+        # (fix round 4, 2026-12-21: nor are the steps every other HTTP status of a release Get names).
+        for step in ("Give the address of release", "Give another address of release", "again later"):
+            assert step not in result.reason, result.reason
         for secret in SECRETS:
             assert secret not in result.reason
         after = {p: p.read_bytes() for p in root.rglob("*") if p.is_file()}
@@ -599,6 +601,34 @@ class TestAReleaseGet:
         assert http.requests == [self.PATH], "the latest address was never asked"
         assert source_store.list_store(root) == []
         assert not (root / ".incoming" / JOB).exists()
+
+    @pytest.mark.parametrize("route,status,step", [
+        (("status", 410), 410, "Give the address of release 2026-09-01."),
+        (("status", 500), 500, "Get release 2026-09-01 again later."),
+        (("status", 503), 503, "Get release 2026-09-01 again later."),
+        (("status", 429), 429, "Get release 2026-09-01 again later."),
+        (("status", 401), 401, "Give another address of release 2026-09-01."),
+        (("status", 403), 403, "Give another address of release 2026-09-01."),
+        (("status", 400), 400, "Give another address of release 2026-09-01."),
+        (("status", 451), 451, "Give another address of release 2026-09-01."),
+        (("redirect", "/e500"), 500, "Get release 2026-09-01 again later."),
+    ], ids=["410", "500", "503", "429", "401", "403", "400", "451", "redirect-to-500"])
+    def test_each_http_status_at_the_release_address_names_its_step(self, http, root, route, status, step):
+        """K01 fix round 4 (2026-12-21; the adversarial probe of 1889f985, F2): every HTTP status the release's one
+        address answers names one next step, by what the status says: nothing there (404, 410), the server's own
+        failure or a wait it asks for (5xx, 408, 429), or the address refused (any other). At 1889f985 only 404 and
+        410 named one; BACKLOG 123's fix round 3 line said each refusal did."""
+        if route[0] == "redirect":
+            http.routes["/e500"] = ("status", 500)
+            route = ("redirect", f"{http.base}/e500")
+        http.routes[self.PATH] = route
+        done = self._get(http, root)
+
+        assert done.returncode == 1, done.stdout + done.stderr
+        assert (f"HPO: not kept (none). Nothing was received: the address answered HTTP {status}. "
+                f"{step}") in done.stdout, done.stdout
+        assert http.requests[0] == self.PATH and "/obo/hp.obo" not in http.requests, "no latest, no fallback"
+        assert source_store.list_store(root) == [] and not (root / ".incoming" / JOB).exists()
 
     def test_another_declared_release_is_refused_at_format_ok(self, http, root):
         http.routes["/obo/hp/releases/2026-06-01/hp.obo"] = ("file", (FIXTURE / "hp.obo").read_bytes())

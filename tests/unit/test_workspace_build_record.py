@@ -301,6 +301,21 @@ class TestTheSourcesSection:
         read = read_workspace_build(tmp_path, "c" * 64)
         assert (read.state, read.sources, read.sources_problem) == ("recorded", _SECTION, None)
 
+    def test_a_name_that_holds_a_backslash_is_a_file_name(self, tmp_path):
+        """K01 fix round 4 (2026-12-21; the adversarial probe of 1889f985, F1): a file's name in the section is
+        what the dataset record holds as one, the name `Path` gives (`provenance.source_entry`), so a backslash,
+        which a Linux file name may hold, is part of the name; a name with "/" is still a path (``a-path``,
+        ``receipt-name-a-path``). K01 commit 2 refused a backslash in the section alone, so a build of a file
+        named ``hp\\copy.obo`` refused ("its roles.hpo.filename is not a file name"), where 768e217f built it."""
+        section = json.loads(json.dumps(_SECTION))
+        section["roles"]["hpo"]["filename"] = "hp\\copy.obo"
+        _receipt(section)["name"] = "receipt-20261221T090000Z-sources-1\\copy.json"
+        (tmp_path / WORKSPACE_BUILD_FILENAME).write_bytes(encode_workspace_build(
+            built_at="2026-10-20T00:00:00Z", code_revision=_REVISION, split_manifest_sha256="c" * 64,
+            sources=section))
+        read = read_workspace_build(tmp_path, "c" * 64)
+        assert (read.state, read.sources, read.sources_problem) == ("recorded", section, None)
+
     def test_a_write_with_no_section_writes_none(self, built):
         """The demo and every caller that names no files (`write_workspace` without `build_sources`)."""
         workspace, _, _ = built

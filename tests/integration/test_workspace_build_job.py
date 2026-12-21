@@ -660,6 +660,58 @@ def test_a_file_the_store_lists_as_buildable_is_built_with_its_receipts_as_read(
     assert _record_but_the_time(world["tmp"] / "by-source" / "fixture") == _record_but_the_time(built)
 
 
+@pytest.mark.parametrize("named", ["path", "found"])
+def test_a_file_whose_name_holds_a_backslash_is_built_as_768e217f_built_it(tmp_path, monkeypatch, capsys,
+                                                                           named):
+    """K01 fix round 4 (2026-12-21; the adversarial probe of 1889f985, F1): a Linux file name may hold a
+    backslash. Named by its path flag, or found in ``--ontology-cache-dir``, an HPO file named ``hp\\copy.obo``
+    made the build refuse since K01 commit 2 ("…its roles.hpo.filename is not a file name. Nothing was
+    written.", with no step), while the dataset record took the same name; 768e217f built and published it
+    (D1.3: the path flags stay, exit codes unchanged). The section's file name is now the dataset record's."""
+    import socket
+
+    from scripts.build_knowledge_graph import NAMED_BY_PATH, build_knowledge_graph
+    from src.evaluation.workspace_check import verify_workspace
+    from src.kg.artifacts import read_workspace_build
+    from src.utils.fingerprint import file_sha256
+
+    def explode(*_args, **_kwargs):
+        raise AssertionError("a build of files on disk touched the network")
+
+    for name in ("socket", "create_connection", "getaddrinfo", "gethostbyname"):
+        monkeypatch.setattr(socket, name, explode, raising=False)
+    files, cache, root = tmp_path / "files", tmp_path / "cache", tmp_path / "workspaces"
+    for folder in (files, cache, root):
+        folder.mkdir()
+    for role in ROLES:
+        shutil.copyfile(FIXTURE / FILES[role], files / FILES[role])
+    odd = "hp\\copy.obo"
+    if named == "path":
+        (files / "hp.obo").rename(files / odd)
+        given = {"mondo_path": files / "mondo.obo", "hpo_path": files / odd,
+                 "phenotype_hpoa_path": files / "phenotype.hpoa",
+                 "genes_to_phenotype_path": files / "genes_to_phenotype.txt"}
+    else:
+        (files / "hp.obo").rename(cache / odd)
+        (files / "mondo.obo").rename(cache / "mondo.obo")
+        given = {"ontology_cache_dir": cache}
+    capsys.readouterr()
+    build_knowledge_graph(external_dir=files, workspace=root / "fixture", generate_samples=True, num_train=200,
+                          num_val=50, val_disease_fraction=0.2, sample_seed=42, feature_dim=64, **given)
+
+    built = root / "fixture"
+    _, _, _, record = verify_workspace(built)
+    assert (record.binding, record.origin) == ("verified", "files")
+    provenance = json.loads((built / "kg.provenance.json").read_text(encoding="utf-8"))
+    assert {entry["role"]: entry["filename"] for entry in provenance["sources"]}["hpo"] == odd
+    entry = json.loads((built / "workspace_build.json").read_text(encoding="utf-8"))["sources"]["roles"]["hpo"]
+    assert (entry["filename"], entry["named_by"], entry["receipts"]) == (odd, named, None)
+    read = read_workspace_build(built, file_sha256(built / "split_manifest.json"))
+    assert (read.state, read.sources_problem) == ("recorded", None)
+    assert capsys.readouterr().out.rstrip().splitlines()[-1] == NAMED_BY_PATH.format(
+        roles="mondo, hpo, phenotype_hpoa, genes_to_phenotype")
+
+
 def test_the_build_job_type_is_a_data_job_of_the_build_script():
     import src.api.services.training_manager as tm
 
