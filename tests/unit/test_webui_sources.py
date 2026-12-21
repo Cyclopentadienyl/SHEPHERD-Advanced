@@ -1497,7 +1497,9 @@ def test_the_save_rules_words_stand_beside_the_address_field():
     assert sv.URLS_FORMAT in usable and "shep-st-error" not in usable and "refused" not in usable
     refused = sv.urls_check_html("https://purl.obolibrary.org/obo/mondo.obo\n"
                                  "https://user:secret@mirror.example/mondo.obo")
-    assert "Line 2 is refused" in refused and "secret" not in refused and ";" not in _text(refused)
+    # The words as read (K01 part 2, fix round 2, P3-4, 2026-12-21: the line is drawn by the shared
+    # renderers now, its address one unit, so its markup holds the words in pieces).
+    assert "Line 2 is refused" in _text(refused) and "secret" not in refused and ";" not in _text(refused)
     assert refused.startswith(f'<p class="shep-ds-sub2">{sv.URLS_FORMAT}</p>'), "the format first"
     assert "At most 4 addresses." in sv.urls_check_html("\n".join(
         f"https://x.test/{n}" for n in range(5)))
@@ -2900,3 +2902,35 @@ def test_get_while_the_configuration_cannot_be_read_says_the_step_that_applies(
         assert _said(drawn["line"]).endswith(step), drawn["line"]
         assert _said(drawn["line"]) == f"○ {sv.SETTINGS_UNREAD} {step}", drawn["line"]
         assert f'data-for="{sv.GET_ID}"' in drawn["line"]
+
+
+def test_a_refused_address_with_a_long_unbroken_path_is_drawn_as_one_unit_that_wraps(
+        store, monkeypatch, tmp_path):
+    """**P3-4**: a refused release address is named in its refusal's words; the address there is
+    an identifier, drawn as one unit (`renderers.ident_html`: a literal token that wraps at its
+    own separators and, as the last resort, anywhere inside its box), closed by the punctuation
+    after it, never plain text that runs past the Selected source panel (10,724 px sideways for a
+    1,500-character path); Change source…'s line refusals draw the same words the same way, and
+    an address too long for the rule (its first 80 characters) too. At ba21901c the words were
+    plain text (the second probe's P3-4)."""
+    from src.ontology import settings as settings_module
+
+    config = tmp_path / "deployment.yaml"
+    config.write_text("ontology:\n  sources:\n    mondo:\n      - https://mirror.example/mondo.obo\n")
+    monkeypatch.setattr(settings_module, "DEFAULT_CONFIG_PATH", config)
+    data = sv.read_sources(operator=True)
+    long_path = "https://mirror.example/" + "a" * 1500 + "/mondo.obo"
+    note, choose = sv.release_state(data, "mondo", "2026-11-03", long_path + "?x=1", OPERATOR)
+    unit = r.ident_html(long_path)
+    assert str(unit)[:-len("</span>")] in note, note[:400]
+    assert choose["interactive"] is False
+    import html as markup
+
+    words = markup.unescape(re.sub(r"<[^>]+>", "", note)).replace("\xa0", " ")
+    assert f"✕ The address is refused: {long_path} carries a query." in words, words[:300]
+    lines = sv.urls_check_html(long_path + "?x=1\n" + "https://m.example/" + "b" * 2100)
+    assert str(unit)[:-len("</span>")] in lines
+    assert str(r.ident_html("https://m.example/" + "b" * 62))[:-len("</span>")] in lines
+    for html in (note, lines):
+        plain = re.sub(r"<code[^>]*>.*?</code>", "", html, flags=re.S)
+        assert "a" * 100 not in plain and "b" * 60 not in plain, "no long run outside a token"

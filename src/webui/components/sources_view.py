@@ -131,7 +131,8 @@ from src.api.services import data_locations as locations
 from src.api.services import server_lists, source_acquisition
 from src.api.services.training_manager import training_manager
 from src.config import deployment_settings, server_settings, system_refusals
-from src.config.kg_sources import MAX_URLS_PER_ROLE, SOURCE_ROLES, check_source_url
+from src.config.kg_sources import (MAX_URLS_PER_ROLE, SOURCE_ROLES, check_source_url,
+                                   strip_credentials)
 from src.kg.source_store import (CANONICAL_NAMES, KEPT_RECEIPT_UNUSABLE, READ_REFUSED_LEAD,
                                  RECEIPT_IN_THE_WAY, SIZE_LIMITS, way_forward)
 from src.webui.components import renderers as r
@@ -963,6 +964,28 @@ def release_address_now(data: Mapping[str, Any], role: str, release: Any,
     return template.replace("{release}", release)
 
 
+def refused_address_html(words: str, address: str, *, control: str | None = None) -> str:
+    """**A refusal of `address`, its words with the address drawn as one unit**, an error line
+    (`renderers.marked_line`): the address as the refusal names it (`strip_credentials`, or its
+    first 80 characters for one too long) is an identifier (`renderers.ident_html`, closed by
+    the punctuation after it), which wraps at its own separators and, as the last resort,
+    anywhere inside its box, never past it (the skill's text roles). *K01 part 2, fix round 2
+    (P3-4, 2026-12-21): the words were plain text, so a refused release address with a long
+    unbroken path ran 10,724 px past the Selected source panel; Change source…'s line
+    refusals draw the same words.* Words that do not name it are drawn as they are."""
+    try:
+        named = strip_credentials(str(address).strip())
+    except ValueError:
+        named = ""
+    said = _sentences(words)
+    for unit in (named, named[:80]):
+        if unit and unit in said:
+            before, _sep, after = said.partition(unit)
+            return r.marked_line("error", r.closed_html(before, r.ident_html(unit), after),
+                                 words_html=True, control=control)
+    return r.marked_line("error", said, control=control)
+
+
 def release_refusal(data: Mapping[str, Any], role: str, address: str, *,
                     control: str | None = None) -> str:
     """**Why a release Get would not fetch `address`, beside the control it dims**, or "": the
@@ -975,7 +998,7 @@ def release_refusal(data: Mapping[str, Any], role: str, address: str, *,
     try:
         check_source_url(address)
     except ValueError as exc:
-        return r.marked_line("error", _sentences(f"The address is refused: {exc}"), control=control)
+        return refused_address_html(f"The address is refused: {exc}", address, control=control)
     hosts = ((data.get("sources") or {}).get(role) or {}).get("allowed_hosts") or ()
     refused, _by_name = locations.judge_source_urls([address], tuple(hosts))
     return unfetched_html(refused, kind="error", control=control)
@@ -1502,7 +1525,7 @@ def urls_check_html(text: Any) -> str:
         try:
             check_source_url(line)
         except ValueError as exc:
-            said.append(r.marked_line("error", _sentences(f"Line {number} is refused: {exc}")))
+            said.append(refused_address_html(f"Line {number} is refused: {exc}", line))
     return head + "".join(said)
 
 
