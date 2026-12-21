@@ -232,6 +232,64 @@ class TestEachFailureIsNamedByWhatDecidedIt:
         assert not (cache / "mondo.obo").exists(), "a rejected download was published"
         assert not [p for p in cache.iterdir() if p.name.endswith(".staged")]
 
+    @pytest.mark.parametrize("refused", ["folder", "listing", "staging"])
+    def test_a_cache_the_system_refuses_is_the_local_file_systems_outcome(
+            self, world, monkeypatch, refused):
+        """K01 part 2 close-out, R1 (2026-12-21): since fix round 4 (529921a6) the build says a
+        refusal of the download's cache (its folder made, its listing, a staging file created)
+        as `BuildRefused` by its class (`workspace_build._selected`), so this phase read it as
+        "the delivered file could not be loaded" (``failed_otherwise``) with nothing fetched; at
+        182beac2 it was the OSError, "the work directory could not be written"
+        (``local_filesystem_error``). The type and the closed reason only: no path, no text."""
+        import errno
+
+        import src.ontology.loader as loader_module
+
+        text = "REFUSED_BY_THE_SYSTEM_TEXT"
+        cache = world["work"] / "download_cache"
+        if refused == "folder":
+            real_mkdir = Path.mkdir
+
+            def mkdir(self, *args, **kwargs):
+                if self == cache:
+                    raise PermissionError(errno.EACCES, text, str(self))
+                return real_mkdir(self, *args, **kwargs)
+
+            monkeypatch.setattr(Path, "mkdir", mkdir)
+        elif refused == "listing":
+            cache.mkdir()
+            real_iterdir = Path.iterdir
+
+            def iterdir(self):
+                if self == cache:
+                    raise PermissionError(errno.EACCES, text, str(self))
+                return real_iterdir(self)
+
+            monkeypatch.setattr(Path, "iterdir", iterdir)
+        else:
+            real_create = loader_module.create_staging_file
+
+            def create(target, *args, **kwargs):
+                if Path(target).parent == cache:
+                    raise PermissionError(errno.EACCES, text, f"{cache}/.x.staged")
+                return real_create(target, *args, **kwargs)
+
+            monkeypatch.setattr(loader_module, "create_staging_file", create)
+
+        probes = _run_phase(world)
+
+        for key, name in (("G1", "mondo"), ("G2", "hpo")):
+            probe = probes[key]
+            assert probe.status == "failed"
+            assert probe.detail == f"{name}: the work directory could not be written"
+            assert probe.facts["outcome"] == "local_filesystem_error"
+            assert probe.facts["error_type"] == "BuildRefused"
+            assert probe.facts["reason"] == "kept_read_refused_permission"
+            assert probe.facts["attempts"] == []
+            said = json.dumps(probe.facts) + probe.detail
+            assert text not in said and str(world["work"]) not in said
+        assert world["calls"] == []
+
     def test_an_unreadable_configuration_is_said_once_and_the_rest_skip(self, world, monkeypatch):
         settings_module = world["settings_module"]
 

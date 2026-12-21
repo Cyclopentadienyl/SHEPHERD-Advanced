@@ -9966,7 +9966,8 @@ def phase_download(report: Report, work: Path) -> None:
     report.run("G0", "download", "the ontology configuration is readable", _before)
 
     def _download(name: str) -> Tuple[str, Dict[str, Any]]:
-        from src.kg.workspace_build import select_and_load
+        from src.kg.source_store import READ_REFUSED
+        from src.kg.workspace_build import BuildRefused, select_and_load
         from src.ontology.loader import OntologyFetchError, OntologyImportError, OntologyLoader
         from src.ontology.roles import OntologyRoleError
         from src.ontology.settings import DEFAULT_ONTOLOGY_SOURCES
@@ -10004,6 +10005,16 @@ def phase_download(report: Report, work: Path) -> None:
         except OSError as exc:
             raise failed("local_filesystem_error", "the work directory could not be written",
                          error_type=type(exc).__name__) from None
+        except BuildRefused as exc:
+            # **The system's refusal of the cache** (its check, listing or a write), which the
+            # build says by its class (`workspace_build._selected`, reason `READ_REFUSED`'s) since
+            # K01 part 2 fix round 4: the local file system's outcome, as the OSError was until
+            # then. Type and the closed reason only (K01 part 2 close-out, R1, 2026-12-21).
+            if exc.reason not in READ_REFUSED.values():
+                raise failed("failed_otherwise", "the delivered file could not be loaded",
+                             error_type=type(exc).__name__) from None
+            raise failed("local_filesystem_error", "the work directory could not be written",
+                         error_type=type(exc).__name__, reason=exc.reason) from None
         except Exception as exc:  # noqa: BLE001 — a parse failure, most likely; type only
             raise failed("failed_otherwise", "the delivered file could not be loaded",
                          error_type=type(exc).__name__) from None
