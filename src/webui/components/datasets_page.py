@@ -708,7 +708,7 @@ def _recorded_release(section: Mapping[str, Any], role: str,
 
 
 def recorded_version_html(row: Mapping[str, Any], role: Any, digest: Any, *,
-                          kept: bool = False) -> str | None:
+                          kept: bool = False, item: Mapping[str, Any] | None = None) -> str | None:
     """**The release a file had at build, as its build record says it** (D1.11), from the
     workspace's build record (`WorkspaceItem.build`'s ``sources``,
     `artifacts.BUILD_SOURCES_RULE`; read as written, never looked up in this store by its
@@ -721,8 +721,8 @@ def recorded_version_html(row: Mapping[str, Any], role: Any, digest: Any, *,
     receipt" for an annotation file not kept here that the build named by path (or found by
     itself), after its release where the record says one. None where the record says nothing of
     this file (a workspace built before K01, a section not read, another digest, a file named by
-    path with no release recorded and kept here): today's words then, the version the store's
-    receipts say it declares. *K01 part 2, fix round 1 (F1, PI-3, 2026-12-21): it was read only
+    path with no release recorded and not kept here, or kept with no listing item given): today's
+    words then, the version the store's receipts say it declares. *K01 part 2, fix round 1 (F1, PI-3, 2026-12-21): it was read only
     for an annotation file not kept here, and said the version it declared, so a kept file read
     its declared version under Sources' ⓘ, which says the release, and the release a Get asked
     for reached no page of a server that imported the workspace.* *K01 part 2, fix round 2
@@ -730,7 +730,12 @@ def recorded_version_html(row: Mapping[str, Any], role: Any, digest: Any, *,
     here, and one built from receipts written before K01, read the version they declared
     ("Disease annotations 2026-09-02") while the record's HPO trio held the release the build
     parsed (2026-09-01, 2026-08-01); every K01-built file now reads the record's release
-    (`_recorded_release`), whatever named it and whatever its receipts hold.*"""
+    (`_recorded_release`), whatever named it and whatever its receipts hold.* *K01 part 2, fix
+    round 3 (the third probe's D, 2026-12-21): a file the record holds neither a release nor
+    receipts of (named by path or found: the gene file, MONDO) that this store keeps (`item`, its
+    listing item) reads as Datasets › Sources reads it (`sources_view.release_html`); it read the
+    version it declares alone, "○ Not declared" for a gene file kept with a receipt asked
+    2026-09-01, where Sources and the build form said "2026-09-01 (asked)" and "2026-09-01".*"""
     section = (row.get("build") or {}).get("sources")
     roles = section.get("roles") if isinstance(section, Mapping) else None
     entry = roles.get(role) if isinstance(roles, Mapping) else None
@@ -756,7 +761,8 @@ def recorded_version_html(row: Mapping[str, Any], role: Any, digest: Any, *,
                 + r.e(tail))
         return f"{said} {by_path}" if by_path else said
     if not receipts:
-        return by_path or None
+        # Kept here, with nothing recorded of its release: the store's words for it, as Sources'.
+        return by_path or (sv.release_html(str(role), item) if item is not None else None)
     declared = facts["declared"]
     if isinstance(declared, str) and declared:
         shown = r.release_words(declared) or declared
@@ -818,7 +824,8 @@ def sources_group_html(data: Mapping[str, Any], row: Mapping[str, Any], *,
         kept = not store_read or (role, digest) in store or unread
         absent += not kept
         # The release its build recorded, kept here or not (K01 part 2, fix round 1, F1, PI-3).
-        recorded = recorded_version_html(row, role, digest, kept=kept and bool(receipts))
+        recorded = recorded_version_html(row, role, digest, kept=kept and bool(receipts),
+                                         item=store.get((role, digest)) if receipts else None)
         if recorded is not None:
             version = recorded
         elif receipts:

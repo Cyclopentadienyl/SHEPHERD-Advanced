@@ -4466,12 +4466,15 @@ def test_workspaces_version_reads_the_record_for_every_k01_built_file_whatever_n
                                   "2026-08-01 (asked)"]
     # Named by path flags, every file kept here: the trio's releases; MONDO, whose record holds the
     # version it declared only, and the gene file, which declares none, read today's words.
+    # K01 part 2, fix round 3 (the third probe's D, 2026-12-21): the two the record holds no release
+    # of read as Sources reads the file kept here ("(read now)", "(asked)"), no longer the version
+    # they declare alone ("2026-11-03", "○ Not declared").
     assert versions(dict(_named(d, by_path), hpo_trio=_record_trio())) == [
-        "2026-11-03", "2026-09-01", "2026-09-01", f"○ {r.NOT_DECLARED}"]
+        "2026-11-03 (read now)", "2026-09-01", "2026-09-01", "2026-09-01 (asked)"]
     # Found by the build itself (the ontologies from the roots or the cache).
     found = dict(_named(d, {**by_path, "mondo": "found", "hpo": "found"}),
                  hpo_trio=_record_trio(hpo="2026-06-01"))
-    assert versions(found)[:3] == ["2026-11-03", "2026-06-01", "2026-09-01"]
+    assert versions(found)[:3] == ["2026-11-03 (read now)", "2026-06-01", "2026-09-01"]
     # Built by --source from receipts written before K01 (no release facts): the release the
     # build parsed, the disease annotations' HPO 2026-08-01, never their own #version 2026-09-02.
     old = {"name": "receipt-20261201T000000Z-sources-x.json", "method": "download",
@@ -4509,6 +4512,37 @@ def test_workspaces_version_reads_the_record_for_every_k01_built_file_whatever_n
     html = dsp.sources_group_html(data, _ws_row(d, section=odd))
     assert "<img" not in html and "&lt;img src=x onerror=alert" in html
 
+
+
+def test_a_k01_built_file_its_record_holds_no_release_of_reads_as_sources_reads_it_kept_here(releases):
+    """**K01 part 2, fix round 3 (the third probe's D, its gene-file half; BACKLOG 123,
+    2026-12-21)**: a file of a workspace built at K01 whose build record holds no release for it
+    (named by path flags or found by the build itself, so no receipt in the record; the gene file and
+    MONDO, which the record's HPO trio does not hold) and that this store keeps reads its Version as
+    Datasets › Sources reads the same file (`sources_view.release_html` on the same listing item: the
+    release its receipts record, "(asked)", "(read now)"), never the version it declares alone. At
+    5d72071d the gene file kept with a receipt asked 2026-09-01 read "○ Not declared" where Sources
+    and the build form said "2026-09-01 (asked)" and "2026-09-01", and MONDO read "2026-11-03" where
+    Sources said "2026-11-03 (read now)"."""
+    from src.webui.components import sources_view as sv
+
+    d = releases
+    data = {**dsp.read_datasets()}
+    listed = {(f["role"], f["sha256"]): f for f in data["source_files"]}
+    by_path = dict.fromkeys(("mondo", "hpo", "phenotype_hpoa", "genes_to_phenotype"), "path")
+    found = {**by_path, "mondo": "found", "hpo": "found"}
+    files = {"MONDO": ("mondo", d["mondo"]), "Gene annotations": ("genes_to_phenotype", d["genes"])}
+    for how in (by_path, found):
+        made = _ws_row(d, section=dict(_named(d, how), hpo_trio=_record_trio()))
+        html = dsp.sources_group_html({**data, "rows": [made]}, made)
+        rows = [_words(y) for y in re.findall(r"<tr>(.*?)</tr>", html)[1:]]
+        for name, (role, digest) in files.items():
+            cell = next(x for x in rows if x.startswith(name + " "))
+            sources = _words(sv.release_html(role, listed[(role, digest)]))
+            assert cell.startswith(f"{name} {sources} {digest[:12]}"), (cell, sources)
+        assert next(x for x in rows if x.startswith("Gene annotations")).startswith(
+            "Gene annotations 2026-09-01 (asked)")
+        assert next(x for x in rows if x.startswith("MONDO")).startswith("MONDO 2026-11-03 (read now)")
 
 def test_match_and_the_options_say_a_refused_release_read_and_pick_nothing_silently(
         release_store, monkeypatch, tmp_path):
