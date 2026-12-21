@@ -1138,3 +1138,73 @@ folder that is not there (a mount not mounted), as before; the fifth probe's F7 
 deployment probe's download phase, `--force-download` with `--source` naming the path flags, a named file that is a
 loop read as not there, "Stage Check the form" for a late store refusal); still the owner's: P3-1, XL-1, PI-4 / P2-2
 and `src/kg/acquire.py`'s three reasons.
+
+### Close-out of part 2 (2026-12-21)
+
+**2026-12-21. BACKLOG 123, part 2 close-out.** The fix rounds are stopped. Two items are fixed, each at its root, each
+in its own commit with regression tests that fail at `739cb3cd` and pass at the commit: R1 (`75c11457`) and ID2-1
+(`8babc1ba`). Nothing else changed. On `wt/k`, not merged into `main`, not reviewed externally, not accepted on the
+GB10, not deployed; synthetic data only, every test and probe with only loopback up. The sections above stay as
+written.
+
+| Item | Root | Fix |
+|---|---|---|
+| R1, a regression of fix round 4 (`529921a6`): the deployment probe's download phase (`scripts/probe_deployment.py`, `G1`, `G2`) read a cache the system refuses (its check, its listing, a write) as `failed_otherwise`, "the delivered file could not be loaded", with nothing fetched. At `182beac2` a 0000 or 0555 cache read `local_filesystem_error`, "the work directory could not be written" (`PermissionError`) | Since fix round 4, `workspace_build._selected` says such a refusal as `BuildRefused` by its class, its reason a `source_store.READ_REFUSED` code. The phase's except chain knew only the `OSError` it had been | The phase reads a `BuildRefused` whose reason is a `READ_REFUSED` code as `local_filesystem_error` again, as every other reader of the class tells it (`reason in READ_REFUSED.values()`). The report carries the type (`error_type: BuildRefused`) and the closed code (`reason`), never the text or a path. Any other `BuildRefused` stays `failed_otherwise` |
+| ID2-1, the same root as fix round 4's I (`c7d46b93`): an export or import refused by `package_transfer.refused_by_system` had "An unexpected error, written to the service log … Ref: PermissionError" in its job's output tail, beside the class's words. The log record's own line, which the tail kept, named the refused file by its server path | The refusal was logged with `exc_info` but not marked as said (`system_refusals.SAID`), so `logger.JobLogFormatter` drew it as a traceback the runner's tail (`training_manager.OutputTail`) calls unexpected | Marked as said: the record and its traceback are drawn after `SAID_MARK`, which the tail keeps for the service log alone. So are the three other sites the sweep below found that a class-said refusal follows in these jobs |
+
+**2026-12-21 (close-out): the sweep.** Every logger call with `exc_info` in the modules a package export, package
+import or source Get job's child imports. The modules were traced, not guessed: each command run by the tests of
+`test_package_export`, `test_package_import`, `test_acquire_sources` and `test_acquire_http` wrote its `sys.modules`
+at exit (21 export, 39 import and 82 Get runs; 76 project modules). 27 sites, lines at `739cb3cd`:
+
+| Site | What follows it in these jobs | Marked |
+|---|---|---|
+| `package_transfer.py:387` `refused_by_system` | a `TransferRefused` by its class: the export's copy, its check's reads, a run folder's listing, the transfer folder's write, the import's gene fixture, the commands' last resort (`unnamed_refusal`) | yes (ID2-1) |
+| `package_transfer.py:414` `_registry_why` | the import's results item, by its class with its step | yes |
+| `package_transfer.py:2441` `_publish_run` | the run's item, "it could not be placed (<class>); <step>" | yes |
+| `artifacts.py:600` `verify_dataset_record` | a `DatasetRecordRefused` with its class, said by `package_transfer._checks_refused` (the export's check, the import's two) | yes |
+| `resolver.py:433`, `workspace_build.py:756`, `source_store.py:569`, `server_settings.py:463` | said by class | already (fix rounds 2 to 4) |
+| `cohort_registry.py:2805` `resolve_version` (a data version's `cohort.json` read) | not said by class by these jobs: an export passes the version over (`list_versions` keeps the refusal as a value); an import says the version here "holds other data" (`_OTHER_DATA`); only a staged version's read passes the words on (`_reason`) | no; recorded |
+| `cohort_registry.py:1401` | a checkpoint torch cannot parse; an `OSError` is raised again before the log | no |
+| `package_transfer.py:455` `_checks_said` | an unexpected check failure, said by its kind ("; Ref: <type>") by design | no |
+| `package_transfer.py:673` | a checkpoint read in a run's check, said by its kind (`refusal_line`), an `OSError` of the system included | no; recorded |
+| `checkpoint_paths.py:679`, `:1416` | a run folder's listing with no system words, a checkpoint's read: said by kind | no |
+| `file_storage.py:205`, `:209` | a tensor file that does not parse: no refusal of the system | no |
+| `deployment_settings.py:480` | the saved settings file's read: a child the service starts is given its folders by flag and reads no setting (`command_folder`, `job_write_apart`) | no (a command by hand only) |
+| `training_manager.py:533`, `:2002`, `:2443`, `:2509`, `:2540`, `:3057`, `:3477`, `:3507`, `:4039`, `:4122` | the runner's own, in the service | no |
+
+**Before and after.**
+
+| Case | At `739cb3cd` | At the head |
+|---|---|---|
+| R1: the phase with a real refusal (no `CAP_DAC_OVERRIDE`), the work directory's cache 0000, 0300, 0555 | `failed_otherwise`, "mondo: the delivered file could not be loaded", `BuildRefused`, for `G1` and `G2`; 0 requests | `local_filesystem_error`, "mondo: the work directory could not be written", `BuildRefused`, `kept_read_refused_permission`; 0 requests, `attempts` empty |
+| ID2-1: the export command, the kept HPO file's open refused (EACCES), through `OutputTail` | a WARNING line with the file's server path, then "An unexpected error … Ref: PermissionError", then "Not exported: sources/hp.obo could not be read on this server (permission to read it is denied). …" | "Not exported: …" alone; the record and its traceback after `\|: ` in the output |
+| ID2-1: the export's check, `split_manifest.json` or the dataset record refused | the same two lines before the job's words | the job's words alone |
+| ID2-1: the import command, its record's write refused | a WARNING line with the record's staging file by its server path, then "An unexpected error … Ref: PermissionError", then "Not imported: a file of this import could not be read or written (permission to read or write it is denied). …" | "Not imported: …" alone |
+
+**Where the words changed:** nowhere a guide quotes. The probe's `outcome` for a refused cache is
+`local_filesystem_error` again; the guides' `G1`/`G2` table lists neither it nor `failed_otherwise`. A package job's
+card and last words are unchanged; only the extra line is gone from its tail.
+
+**Checks**, once each, in the foreground, one process at a time: the new tests at an archive of `739cb3cd` (3 R1
+cases failed; 13 ID2-1 cases failed), all pass at the head; `test_probe_download_phase` 51 and `test_provenance_pins`
+7 passed; `test_package_export` and `test_package_import` 295 passed; `test_job_slots`, `test_source_store` and
+`test_dataset_record_required` 162 passed, 1 failed (recorded below; it fails at `739cb3cd` too). lint-imports 5 kept;
+ruff 0 new per file and rule against `0dee47b4` (9069 → 9065), on full archives.
+
+**Not checked:** Windows itself; a real `EIO` or `EMFILE` (simulated in the tests); a service run of an export or
+import job (the tail rule is the runner's own, fed the real command's output); a full deployment-probe run (the
+download phase alone); the browser; the GB10; the whole suite; an external review.
+
+**Recorded, not fixed:**
+- `test_dataset_record_required::test_the_build_stops_rather_than_record_an_input_as_missing` fails at `739cb3cd`
+  (it passes at `55cb6e32`). Its stub patches `workspace_build.select_and_load`, which `_build_into` has not called
+  since fix round 5 (`fa117fc0`: `_chosen`, `_loaded`). The guard it pins (`_check_digest`, `unidentified_source`)
+  is still called.
+- `cohort_registry.py:2805` in a package job: a refused read of a data version's `cohort.json` leaves "An unexpected
+  error … Ref: PermissionError" in a finished export's tail, and an import says that version "holds other data".
+- A checkpoint read the system refuses, in an export's or import's run check, is said by its kind ("Ref:
+  PermissionError"), not by N3's class (`package_transfer.py:673`, `checkpoint_paths.refusal_line`).
+- A package job's tail still names server paths through its own progress lines ("Exporting … into <transfer
+  folder>", "KG loaded from <path>/kg.json"), as a build's do (fix round 5's list).
+- Still the owner's: `src/kg/acquire.py`'s three reasons and the job record's shape.
